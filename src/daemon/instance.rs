@@ -3,6 +3,8 @@ use std::io::{Read, Seek, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use anyhow::Context;
+
 /// `flock` on a file next to the display socket. The D-Bus name only
 /// guards one session bus; the runtime dir (and the socket in it) can be
 /// shared by daemons on different buses. The kernel drops the lock when
@@ -13,8 +15,12 @@ pub struct InstanceLock {
 
 impl InstanceLock {
     pub fn acquire(path: &Path) -> anyhow::Result<Self> {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("create instance lock directory {}", parent.display()))?;
         }
         let mut file = OpenOptions::new()
             .read(true)
@@ -39,9 +45,16 @@ impl InstanceLock {
             }
         }
         // Informational only: the lock, not the pid, decides ownership.
-        let _ = file.set_len(0);
-        let _ = file.rewind();
-        let _ = write!(file, "{}", std::process::id());
+        if let Err(error) = file
+            .set_len(0)
+            .and_then(|()| file.rewind())
+            .and_then(|()| write!(file, "{}", std::process::id()))
+        {
+            log::warn!(
+                "write daemon pid to instance lock {}: {error}",
+                path.display()
+            );
+        }
         Ok(Self { _file: file })
     }
 }
