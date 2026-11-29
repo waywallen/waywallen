@@ -1,5 +1,6 @@
 module;
 
+#include <QtGui/QIcon>
 #include <QtQml/QQmlExtensionPlugin>
 
 Q_IMPORT_QML_PLUGIN(waywallen_uiPlugin)
@@ -24,6 +25,8 @@ int run(int argc, char** argv) {
     gui_app.setOrganizationDomain("waywallen.org");
     gui_app.setApplicationName(APP_NAME);
     gui_app.setApplicationVersion(LITO_PKG_VERSION);
+    gui_app.setWindowIcon(QIcon::fromTheme(
+        QStringLiteral(APP_ID), QIcon(QStringLiteral(":/waywallen/ui/assets/waywallen-ui.svg"))));
 
     QCommandLineParser parser;
     parser.addHelpOption();

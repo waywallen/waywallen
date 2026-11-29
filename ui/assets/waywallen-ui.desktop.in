@@ -18,3 +18,4 @@ Keywords[de]=Hintergrundbild;Hintergrund;Live-Hintergrund;Arbeitsfläche;wallpap
 Keywords[ru]=обои;живые обои;рабочий стол;wallpaper;pipewire;vulkan;
 Keywords[uk]=шпалери;живі шпалери;стільниця;робочий стіл;wallpaper;pipewire;vulkan;
 StartupNotify=true
+StartupWMClass=waywallen
