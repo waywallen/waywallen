@@ -161,6 +161,30 @@ fn spawn_wallpaper_recall(state: Arc<DaemonContext>) {
                                     tasks::TaskKind::Apply,
                                     task_name,
                                     async move {
+                                        // A wake can register the same monitor more
+                                        // than once: the superseded registration is
+                                        // already gone by the time this fires, and
+                                        // applying to its id aborts the whole recall
+                                        // (leaving every other display untouched).
+                                        // Keep only displays that are still live.
+                                        let ids = if canvas_id.is_some() {
+                                            ids
+                                        } else {
+                                            let live: HashSet<scheduler::DisplayId> = state2
+                                                .router
+                                                .snapshot_displays()
+                                                .await
+                                                .into_iter()
+                                                .map(|d| d.id)
+                                                .collect();
+                                            retain_registered(ids, &live)
+                                        };
+                                        if canvas_id.is_none() && ids.is_empty() {
+                                            log::info!(
+                                                "wallpaper recall: {wp_id} has no registered display left; skipping"
+                                            );
+                                            return Ok(());
+                                        }
                                         log::info!(
                                             "wallpaper recall: applying {wp_id} to {} display(s)",
                                             ids.len()
@@ -200,6 +224,20 @@ fn spawn_wallpaper_recall(state: Arc<DaemonContext>) {
     );
 }
 
+/// Keep only display ids that are still registered.
+///
+/// A monitor that re-registers while waking (the plugin reports it once at the
+/// right extent and once with the other output's extent) leaves both ids in the
+/// pending recall. The superseded id is unregistered before the task fires, and
+/// applying to it fails the whole recall — so the surviving monitor keeps
+/// whatever renderer it had.
+fn retain_registered(
+    ids: Vec<scheduler::DisplayId>,
+    live: &HashSet<scheduler::DisplayId>,
+) -> Vec<scheduler::DisplayId> {
+    ids.into_iter().filter(|id| live.contains(id)).collect()
+}
+
 fn record(
     state: &Arc<DaemonContext>,
     pending: &mut HashMap<RecallKey, (tokio::time::Instant, Vec<scheduler::DisplayId>)>,
@@ -232,4 +270,29 @@ fn record(
         })
         .or_insert_with(|| (tokio::time::Instant::now() + settle, Vec::new()));
     entry.1.push(snap.id);
+}
+
+#[cfg(test)]
+mod recall_targets {
+    use super::*;
+
+    fn live(ids: &[scheduler::DisplayId]) -> HashSet<scheduler::DisplayId> {
+        ids.iter().copied().collect()
+    }
+
+    #[test]
+    fn drops_ids_that_were_superseded_by_a_re_registration() {
+        // 12 was the same monitor's first registration; it is gone by fire time.
+        assert_eq!(retain_registered(vec![12, 13], &live(&[13, 14])), vec![13]);
+    }
+
+    #[test]
+    fn keeps_everything_when_all_targets_are_registered() {
+        assert_eq!(retain_registered(vec![3, 7], &live(&[3, 7])), vec![3, 7]);
+    }
+
+    #[test]
+    fn returns_empty_when_no_target_survived() {
+        assert!(retain_registered(vec![9], &live(&[1, 2])).is_empty());
+    }
 }
