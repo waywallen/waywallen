@@ -2957,58 +2957,58 @@ Unsaved frame state may be lost.</source>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="135" />
         <source>Preset applied, but the running renderer could not be updated</source>
-        <translation type="unfinished" />
+        <translation>Пресет применён, но запущенный рендерер не удалось обновить</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="137" />
         <source>Preset applied</source>
-        <translation type="unfinished" />
+        <translation>Пресет применён</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="143" />
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="145" />
         <source>Preset operation failed</source>
-        <translation type="unfinished" />
+        <translation>Не удалось выполнить действие с пресетом</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="274" />
         <source>Could not refresh wallpaper properties</source>
-        <translation type="unfinished" />
+        <translation>Не удалось обновить свойства обоев</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="393" />
         <source>Retry loading presets</source>
-        <translation type="unfinished" />
+        <translation>Повторить загрузку пресетов</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="393" />
         <source>Loading presets…</source>
-        <translation type="unfinished" />
+        <translation>Загрузка пресетов…</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="408" />
         <source>Save current settings…</source>
-        <translation type="unfinished" />
+        <translation>Сохранить текущие настройки…</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="419" />
         <source>Manage presets…</source>
-        <translation type="unfinished" />
+        <translation>Управление пресетами…</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="489" />
         <source>Property update failed</source>
-        <translation type="unfinished" />
+        <translation>Не удалось изменить свойство</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="492" />
         <source>Preset operation canceled: %1</source>
-        <translation type="unfinished" />
+        <translation>Действие с пресетом отменено: %1</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="1074" />
         <source>Presets</source>
-        <translation type="unfinished" />
+        <translation>Пресеты</translation>
     </message>
 </context>
 <context>
@@ -3894,74 +3894,74 @@ Unsaved frame state may be lost.</source>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="31" />
         <source>Save preset</source>
-        <translation type="unfinished" />
+        <translation>Сохранить пресет</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="32" />
         <source>Apply preset</source>
-        <translation type="unfinished" />
+        <translation>Применить пресет</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="33" />
         <source>Update preset</source>
-        <translation type="unfinished" />
+        <translation>Обновить пресет</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="34" />
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="144" />
         <source>Rename preset</source>
-        <translation type="unfinished" />
+        <translation>Переименовать пресет</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="35" />
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="153" />
         <source>Delete preset</source>
-        <translation type="unfinished" />
+        <translation>Удалить пресет</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="36" />
         <source>Manage presets</source>
-        <translation type="unfinished" />
+        <translation>Управление пресетами</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="135" />
         <source>Update from current values</source>
-        <translation type="unfinished" />
+        <translation>Обновить текущими значениями</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="168" />
         <source>Preset name</source>
-        <translation type="unfinished" />
+        <translation>Название пресета</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="180" />
         <source>Apply "%1" and replace current settings not saved in a preset?</source>
-        <translation type="unfinished" />
+        <translation>Применить «%1»? Текущие настройки, не сохранённые в пресете, будут заменены.</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="181" />
         <source>Replace the saved values in "%1" with the current property values?</source>
-        <translation type="unfinished" />
+        <translation>Заменить сохранённые в «%1» значения текущими значениями свойств?</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="182" />
         <source>Delete preset "%1"?</source>
-        <translation type="unfinished" />
+        <translation>Удалить пресет «%1»?</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="190" />
         <source>Refresh properties</source>
-        <translation type="unfinished" />
+        <translation>Обновить свойства</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="203" />
         <source>Close</source>
-        <translation type="unfinished" />
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="203" />
         <source>Cancel</source>
-        <translation type="unfinished" />
+        <translation>Отмена</translation>
     </message>
 </context>
 </TS>
