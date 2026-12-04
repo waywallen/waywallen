@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru_RU">
 <context>
+    <name>BrowserLoginButton</name>
+    <message><source>This browser is unavailable.</source><translation>Этот браузер недоступен.</translation></message>
+    <message><source>Browser: %1</source><translation>Браузер: %1</translation></message>
+    <message><source>Refresh browsers</source><translation>Обновить список браузеров</translation></message>
+    <message><source>%1: %2</source><translation>%1: %2</translation></message>
+</context>
+<context>
     <name>BrowserLoginDialog</name>
     <message><source>Opening the sign-in window…</source><translation>Открытие окна входа…</translation></message>
     <message><source>Verifying sign-in…</source><translation>Проверка входа…</translation></message>
@@ -319,6 +326,7 @@
 </context>
 <context>
     <name>DiscoverPage</name>
+    <message><source>Login action failed</source><translation>Не удалось выполнить вход</translation></message>
     <message>
         <source>Retry</source>
         <translation>Повторить</translation>
@@ -2920,6 +2928,16 @@ Unsaved frame state may be lost.</source>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="804"/>
         <source>Reset to defaults</source>
         <translation>Вернуть значения по умолчанию</translation>
+    </message>
+    <message>
+        <location filename="../qml/page/WallpaperDetailPanel.qml" line="1110"/>
+        <source>Expanded</source>
+        <translation>Развёрнуто</translation>
+    </message>
+    <message>
+        <location filename="../qml/page/WallpaperDetailPanel.qml" line="1110"/>
+        <source>Collapsed</source>
+        <translation>Свёрнуто</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="954"/>

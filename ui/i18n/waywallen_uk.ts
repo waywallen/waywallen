@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="uk_UA">
 <context>
+    <name>BrowserLoginButton</name>
+    <message><source>This browser is unavailable.</source><translation type="unfinished"></translation></message>
+    <message><source>Browser: %1</source><translation type="unfinished"></translation></message>
+    <message><source>Refresh browsers</source><translation type="unfinished"></translation></message>
+    <message><source>%1: %2</source><translation type="unfinished"></translation></message>
+</context>
+<context>
     <name>BrowserLoginDialog</name>
     <message><source>Opening the sign-in window…</source><translation>Відкриття вікна входу…</translation></message>
     <message><source>Verifying sign-in…</source><translation>Перевірка входу…</translation></message>
@@ -319,6 +326,7 @@
 </context>
 <context>
     <name>DiscoverPage</name>
+    <message><source>Login action failed</source><translation type="unfinished"></translation></message>
     <message>
         <source>Retry</source>
         <translation>Повторити</translation>
@@ -2920,6 +2928,16 @@ Unsaved frame state may be lost.</source>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="804"/>
         <source>Reset to defaults</source>
         <translation>Повернути типові значення</translation>
+    </message>
+    <message>
+        <location filename="../qml/page/WallpaperDetailPanel.qml" line="1110"/>
+        <source>Expanded</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../qml/page/WallpaperDetailPanel.qml" line="1110"/>
+        <source>Collapsed</source>
+        <translation type="unfinished" />
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="954"/>
