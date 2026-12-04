@@ -42,7 +42,7 @@ pub(super) fn parse_ts_messages(context: &str) -> Result<Vec<(String, Option<Str
             .ok_or_else(|| "<message> missing <translation>".to_string())?;
 
         if raw_source.contains('<') || raw_translation.contains('<') {
-            return Err("nested XML is not supported in TrayMenu messages".to_string());
+            return Err("nested XML is not supported in daemon messages".to_string());
         }
 
         let source = decode_xml_text(raw_source.trim())?;
@@ -60,7 +60,7 @@ pub(super) fn parse_ts_messages(context: &str) -> Result<Vec<(String, Option<Str
     }
 
     if messages.is_empty() {
-        return Err("TrayMenu context contains no messages".to_string());
+        return Err("context contains no messages".to_string());
     }
     Ok(messages)
 }

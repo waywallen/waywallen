@@ -22,4 +22,13 @@ namespace
     QT_TRANSLATE_NOOP("TrayMenu", "Shuffle"),
     QT_TRANSLATE_NOOP("TrayMenu", "Unmute"),
 };
+
+[[maybe_unused]] constexpr const char* kDaemonNotificationTranslationSources[] = {
+    QT_TRANSLATE_NOOP("DaemonNotification", "%1 is available."),
+    QT_TRANSLATE_NOOP("DaemonNotification", "%1 more"),
+    QT_TRANSLATE_NOOP("DaemonNotification", "%1 plugin updates available"),
+    QT_TRANSLATE_NOOP("DaemonNotification", "Available: %1."),
+    QT_TRANSLATE_NOOP("DaemonNotification", "Display connection failed"),
+    QT_TRANSLATE_NOOP("DaemonNotification", "Plugin update available"),
+};
 } // namespace
