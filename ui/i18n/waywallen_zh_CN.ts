@@ -420,6 +420,21 @@
         <source>No wallpapers found</source>
         <translation>未找到壁纸</translation>
     </message>
+    <message>
+        <location filename="../qml/page/DiscoverPage.qml" line="643"/>
+        <source>Details</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../qml/page/DiscoverPage.qml" line="663"/>
+        <source>Copy</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../qml/page/DiscoverPage.qml" line="668"/>
+        <source>Copied to clipboard</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>DisplayEditDialog</name>

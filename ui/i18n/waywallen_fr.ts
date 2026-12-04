@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="fr_FR">
 <context>
+    <name>BrowserLoginButton</name>
+    <message><source>This browser is unavailable.</source><translation type="unfinished"></translation></message>
+    <message><source>Browser: %1</source><translation type="unfinished"></translation></message>
+    <message><source>Refresh browsers</source><translation type="unfinished"></translation></message>
+    <message><source>%1: %2</source><translation type="unfinished"></translation></message>
+</context>
+<context>
     <name>BrowserLoginDialog</name>
     <message><source>Opening the sign-in window…</source><translation>Ouverture de la fenêtre de connexion…</translation></message>
     <message><source>Verifying sign-in…</source><translation>Vérification de la connexion…</translation></message>
@@ -318,6 +325,7 @@
 </context>
 <context>
     <name>DiscoverPage</name>
+    <message><source>Login action failed</source><translation type="unfinished"></translation></message>
     <message>
         <source>Retry</source>
         <translation>Réessayer</translation>
@@ -3009,6 +3017,16 @@ L'état d'image non enregistré risque d'être perdu.</translation>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="848"/>
         <source>Reset to defaults</source>
         <translation>Rétablir les valeurs par défaut</translation>
+    </message>
+    <message>
+        <location filename="../qml/page/WallpaperDetailPanel.qml" line="1110"/>
+        <source>Expanded</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../qml/page/WallpaperDetailPanel.qml" line="1110"/>
+        <source>Collapsed</source>
+        <translation type="unfinished" />
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="993"/>
