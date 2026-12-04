@@ -562,11 +562,15 @@ MD.Page {
                             return label.length > 0 ? label : qsTr("Log in to %1").arg(root.sourceName(root.sourceId));
                         }
                         readonly property bool needsLogin: loginAction !== null
+                        readonly property string errorDetails: hasError && !needsLogin && !sourceUnavailable ? searchQuery.errorText : ""
+                        property bool showDetails: false
 
                         anchors.centerIn: parent
                         spacing: 12
                         visible: m_grid.count === 0
                         width: Math.min(parent.width - 48, 420)
+
+                        onErrorDetailsChanged: showDetails = false
 
                         MD.BusyIndicator {
                             Layout.alignment: Qt.AlignHCenter
@@ -596,9 +600,9 @@ MD.Page {
                             font.capitalization: Font.MixedCase
                             horizontalAlignment: Text.AlignHCenter
                             maximumLineCount: 4
-                            text: parent.needsLogin ? parent.loginDescription : parent.sourceUnavailable ? qsTr("This source is no longer available.") : searchQuery.errorText
+                            text: parent.needsLogin ? parent.loginDescription : qsTr("This source is no longer available.")
                             typescale: MD.Token.typescale.body_medium
-                            visible: parent.needsLogin || parent.hasError
+                            visible: parent.needsLogin || parent.sourceUnavailable
                             wrapMode: Text.WordWrap
                         }
                         MD.Button {
@@ -631,6 +635,38 @@ MD.Page {
                             visible: parent.hasError && !parent.needsLogin
 
                             onClicked: parent.sourceUnavailable ? root.reloadAll() : searchQuery.retry()
+                        }
+                        MD.Button {
+                            Layout.alignment: Qt.AlignHCenter
+                            icon.name: parent.showDetails ? MD.Token.icon.expand_less : MD.Token.icon.expand_more
+                            mdState.type: MD.Enum.BtText
+                            text: qsTr("Details")
+                            visible: parent.errorDetails.length > 0
+
+                            onClicked: parent.showDetails = !parent.showDetails
+                        }
+                        MD.Text {
+                            Layout.fillWidth: true
+                            color: MD.Token.color.on_surface_variant
+                            elide: Text.ElideRight
+                            maximumLineCount: 12
+                            text: parent.errorDetails
+                            textFormat: Text.PlainText
+                            typescale: MD.Token.typescale.body_small
+                            visible: parent.showDetails && parent.errorDetails.length > 0
+                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                        }
+                        MD.Button {
+                            Layout.alignment: Qt.AlignHCenter
+                            icon.name: MD.Token.icon.content_copy
+                            mdState.type: MD.Enum.BtText
+                            text: qsTr("Copy")
+                            visible: parent.showDetails && parent.errorDetails.length > 0
+
+                            onClicked: {
+                                W.Action.copyToClipboard(parent.errorDetails);
+                                W.Action.toast(qsTr("Copied to clipboard"), 2000);
+                            }
                         }
                         MD.Label {
                             Layout.alignment: Qt.AlignHCenter
