@@ -2363,6 +2363,7 @@ message PluginInfo {
   string update = 7;
   PluginUpdateInfo update_info = 8;
   PluginCompat compat = 9;
+  PluginMessage name_text = 10;
 }
 
 message PluginListRequest {}

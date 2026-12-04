@@ -74,7 +74,7 @@ fn plugin_info(
     renderers.sort();
     Ok(PluginArchiveInfo {
         id: manifest.plugin.id.clone(),
-        name: manifest.plugin.name.clone(),
+        name: manifest.plugin.name.text().to_string(),
         version: manifest.plugin.version.clone(),
         update: manifest.plugin.update.clone(),
         has_source: manifest.plugin.entry.is_some(),

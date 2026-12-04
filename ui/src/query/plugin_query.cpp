@@ -104,6 +104,7 @@ void PluginListQuery::reload() {
                 QVariantMap m;
                 m[u"id"_s]         = p.id_proto();
                 m[u"name"_s]       = p.name();
+                m[u"nameText"_s]   = pluginMessageFromPb(p.nameText(), p.name());
                 m[u"version"_s]    = p.version();
                 m[u"update"_s]     = p.update();
                 m[u"hasSource"_s]  = p.hasSource();
