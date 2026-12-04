@@ -422,6 +422,21 @@
         <source>This source is no longer available.</source>
         <translation>Це джерело більше недоступне.</translation>
     </message>
+    <message>
+        <location filename="../qml/page/DiscoverPage.qml" line="643"/>
+        <source>Details</source>
+        <translation>Подробиці</translation>
+    </message>
+    <message>
+        <location filename="../qml/page/DiscoverPage.qml" line="663"/>
+        <source>Copy</source>
+        <translation>Копіювати</translation>
+    </message>
+    <message>
+        <location filename="../qml/page/DiscoverPage.qml" line="668"/>
+        <source>Copied to clipboard</source>
+        <translation>Скопійовано до буфера обміну</translation>
+    </message>
 </context>
 <context>
     <name>DisplayEditDialog</name>
