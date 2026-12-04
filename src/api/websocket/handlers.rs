@@ -341,7 +341,8 @@ pub(super) async fn dispatch_inner(
                     crate::plugin::update::snapshot_for_package(&state.plugin_updates, &pkg).await;
                 plugins.push(pb::PluginInfo {
                     id: pkg.id.clone(),
-                    name: pkg.name.clone(),
+                    name: pkg.name.text().to_string(),
+                    name_text: crate::control_proto::plugin_message_to_proto(&pkg.name),
                     version: pkg.version.clone(),
                     has_source: pkg.has_entry,
                     renderers,
@@ -394,7 +395,7 @@ pub(super) async fn dispatch_inner(
             let existing_name = existing_user
                 .as_ref()
                 .map(|p| p.name.clone())
-                .or_else(|| active_existing.as_ref().map(|p| p.name.clone()))
+                .or_else(|| active_existing.as_ref().map(|p| p.name.text().to_string()))
                 .unwrap_or_default();
             let existing_system = if existing_user.is_some() {
                 false

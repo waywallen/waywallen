@@ -97,7 +97,7 @@ async fn notify_new_plugin_updates(
         .read()
         .await
         .iter()
-        .map(|pkg| (pkg.id.clone(), pkg.name.clone()))
+        .map(|pkg| (pkg.id.clone(), pkg.name.text().to_string()))
         .collect::<HashMap<_, _>>();
     let (summary, body) = plugin_update_notification_text(&available, &plugin_names);
     if let Err(e) =

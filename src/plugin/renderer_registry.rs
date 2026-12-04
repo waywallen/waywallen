@@ -4,7 +4,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use crate::catalog::entry::WallpaperType;
-use crate::plugin::i18n::{LocalizedTextDef, PluginTranslationDocument, PluginTranslationMeta};
+use crate::plugin::i18n::{
+    LocalizedText, LocalizedTextDef, ManifestText, PluginTranslationDocument, PluginTranslationMeta,
+};
 use crate::plugin::web_helper_registry::{WebHelperDeclaration, WebHelperDef};
 
 // ---------------------------------------------------------------------------
@@ -27,8 +29,8 @@ pub struct PluginManifest {
 pub struct PluginMeta {
     /// Domain-style unique id, e.g. `org.waywallen.image`.
     pub id: String,
-    /// Human-readable display name.
-    pub name: String,
+    /// Human-readable display name, plain or `{ msgid = "..." }`.
+    pub name: ManifestText,
     #[serde(default = "default_version")]
     pub version: String,
     /// URL of a remote JSON update manifest for this plugin package.
@@ -184,7 +186,7 @@ impl PluginScan {
             .iter()
             .map(|m| PluginPackageMeta {
                 id: m.id.clone(),
-                name: m.name.clone(),
+                name: m.name.resolve(&m.id),
                 version: m.version.clone(),
                 update: m.update.clone(),
                 has_entry: self.entries.iter().any(|s| s.plugin_id == m.id),
@@ -214,7 +216,7 @@ impl PluginScan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginPackageMeta {
     pub id: String,
-    pub name: String,
+    pub name: LocalizedText,
     pub version: String,
     pub update: Option<String>,
     pub has_entry: bool,
@@ -1012,7 +1014,7 @@ pub fn scan_plugins(dir: &Path, system: bool) -> PluginScan {
 
         log::info!(
             "loaded plugin: {} ({}) v{} ({} files)",
-            meta.name,
+            meta.name.text(),
             meta.id,
             meta.version,
             meta.files.len()
@@ -1284,7 +1286,7 @@ types = ["image"]
     fn plugin_meta(id: &str, version: &str, system: bool) -> PluginMeta {
         PluginMeta {
             id: id.to_string(),
-            name: id.to_string(),
+            name: ManifestText::Raw(id.to_string()),
             version: version.to_string(),
             update: None,
             entry: None,
@@ -1812,6 +1814,24 @@ directory = "../i18n"
         let m: PluginManifest = toml::from_str(src).expect("manifest parses");
         let r = &m.renderers["waywallen-video"];
         assert_eq!(r.type_labels["video"].msgid, "Video");
+    }
+
+    #[test]
+    fn manifest_name_accepts_a_msgid() {
+        let src = r#"
+            [plugin]
+            id = "org.waywallen.video"
+            name = { msgid = "Video" }
+        "#;
+        let m: PluginManifest = toml::from_str(src).expect("manifest parses");
+        let name = m.plugin.name.resolve(&m.plugin.id);
+        assert!(name.is_translated());
+        assert_eq!(name.text(), "Video");
+
+        let plain: PluginManifest =
+            toml::from_str("[plugin]\nid = \"org.test\"\nname = \"Test\"\n").unwrap();
+        assert!(!plain.plugin.name.resolve("org.test").is_translated());
+        assert_eq!(plain.plugin.name.text(), "Test");
     }
 
     #[test]

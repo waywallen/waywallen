@@ -464,7 +464,7 @@ MD.Page {
                 width: parent.width
                 radius: 12
                 mdState.backgroundColor: MD.Token.color.surface_container
-                text: modelData.name || modelData.id || ""
+                text: W.I18n.tr(modelData.nameText) || modelData.id || ""
                 supportText: modelData.id
                 leader: MD.Icon {
                     name: MD.Token.icon.extension
