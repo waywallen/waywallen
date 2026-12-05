@@ -1,0 +1,122 @@
+{
+  "@@locale": "en",
+  "canvas_apply": "Apply",
+  "canvas_number": "Canvas {index}",
+  "@canvas_number": {"placeholders": {"index":{"type":"int"}}},
+  "canvas_name": "Canvas name",
+  "canvas_delete_question": "Delete canvas?",
+  "canvas_delete_hint": "The canvas layout will be removed. Its displays become independent again.",
+  "canvas_confirm_delete": "OK",
+  "original_size": "Original {size}",
+  "width": "Width",
+  "height": "Height",
+  "unlock_aspect": "Unlock aspect ratio",
+  "lock_aspect": "Lock aspect ratio",
+  "reset_original_size": "Reset to original size",
+  "@original_size": { "placeholders": { "size": { "type": "String" } } },
+  "displays": "Displays",
+  "no_displays": "No displays registered",
+  "display_number": "Display #{id}",
+  "@display_number": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "unnamed_canvas": "Unnamed canvas",
+  "canvas": "Canvas",
+  "overlapping_displays": "{count} overlapping displays",
+  "@overlapping_displays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "offline": "Offline",
+  "empty": "Empty",
+  "layout": "Layout",
+  "wallpaper_override": "Wallpaper override",
+  "revert_layout": "Revert to global default",
+  "revert_layout_question": "Revert layout settings?",
+  "revert_layout_hint": "The settings for this layout will be reverted to the global default. Your custom configuration will be lost.",
+  "fill_mode": "Fill mode",
+  "horizontal": "Horizontal",
+  "vertical": "Vertical",
+  "rotation": "Rotation",
+  "flip": "Flip",
+  "stretch": "Stretch",
+  "fit": "Fit",
+  "crop": "Crop",
+  "center": "Center",
+  "none": "None",
+  "both": "Both",
+  "condition_loading": "Loading",
+  "condition_waiting": "Waiting",
+  "condition_hang": "Hang",
+  "condition_issue": "Issue",
+  "refresh_displays": "Refresh displays",
+  "create_canvas": "Create canvas",
+  "close": "Close",
+  "edit_display": "Edit display",
+  "edit_canvas": "Edit canvas",
+  "delete_canvas": "Delete canvas",
+  "pause": "Pause display",
+  "resume": "Resume display",
+  "paused": "Paused",
+  "automatically_paused": "Automatically paused",
+  "target_id": "ID: {target}",
+  "@target_id": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "members_online": "{total} total, {online} online",
+  "@members_online": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      },
+      "online": {
+        "type": "int"
+      }
+    }
+  },
+  "connected": "Connected",
+  "assigned": "Assigned",
+  "idle": "Idle",
+  "github": "GitHub",
+  "kde_store": "KDE Store",
+  "kde_install": "KDE Plasma needs the waywallen-display wallpaper extension to bridge wallpapers to the desktop. Install it from either source:",
+  "kde_configure": "Then right-click the desktop → Configure Desktop and Wallpaper… and pick the Waywallen wallpaper plugin.",
+  "gnome_install": "GNOME Shell needs the waywallen-display extension to bridge wallpapers to the desktop. Install it from GitHub:",
+  "this_desktop": "This desktop",
+  "layer_flatpak": "{desktop} uses the waywallen-layer-shell display backend. The daemon is running inside Flatpak{sandbox}, where layer-shell Wayland protocols are not available. Start and keep waywallen-layer-shell running outside Flatpak.",
+  "@layer_flatpak": {
+    "placeholders": {
+      "desktop": {
+        "type": "String"
+      },
+      "sandbox": {
+        "type": "String"
+      }
+    }
+  },
+  "layer_missing": "{desktop} uses the waywallen-layer-shell display backend, but the daemon could not find its binary. Install it from GitHub:",
+  "@layer_missing": {
+    "placeholders": {
+      "desktop": {
+        "type": "String"
+      }
+    }
+  },
+  "layer_flatpak_help": "Install waywallen-layer-shell from GitHub and start it on the host. Example: waywallen-layer-shell --socket $XDG_RUNTIME_DIR/waywallen/display.sock",
+  "layer_missing_help": "Put a binary named waywallen-layer-shell in PATH or next to the waywallen daemon, then restart waywallen. Manual test: waywallen-layer-shell --socket $XDG_RUNTIME_DIR/waywallen/display.sock",
+  "display_name": "Display name",
+  "save": "Save",
+  "cancel": "Cancel",
+  "reset": "Reset"
+}

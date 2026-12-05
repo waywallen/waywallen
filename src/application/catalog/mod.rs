@@ -16,8 +16,9 @@ mod watch;
 pub use libraries::{add_library, edit_library, relocate_library, rename_library};
 pub use query::ordered_entry_ids;
 pub use remote::{
-    download_remote, publish_remote_download_progress, remote_capability,
-    remove_wallpaper_entry_files_and_db, resolve_remote_source_id,
+    download_remote, lookup_installed_remote_wallpaper, publish_remote_download_progress,
+    remote_capability, remove_wallpaper_entry_files_and_db, resolve_remote_source_id,
+    InstalledRemoteWallpaper,
 };
 pub use watch::run_library_watcher;
 

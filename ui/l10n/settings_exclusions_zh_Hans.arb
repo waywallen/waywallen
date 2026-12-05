@@ -1,0 +1,13 @@
+{
+  "@@locale": "zh-Hans",
+  "application_id": "应用 ID",
+  "window_title": "窗口标题",
+  "help": "匹配区分大小写。通配符 * 匹配任意数量的字符，? 匹配一个字符，其他字符按字面匹配。",
+  "new_exclusion": "新增排除规则",
+  "add": "添加",
+  "type": "类型",
+  "exclusions": "排除规则",
+  "remove": "移除",
+  "empty": "暂无排除的窗口",
+  "unsupported": "{display} 无法应用全部窗口排除规则。请更新其显示客户端或使用受支持的规则类型。"
+}

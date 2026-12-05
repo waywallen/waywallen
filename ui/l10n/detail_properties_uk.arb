@@ -1,0 +1,15 @@
+{
+  "@@locale": "uk",
+  "properties": "Властивості",
+  "user_properties": "Власні параметри",
+  "reset_to_defaults": "Повернути типові значення",
+  "expanded": "Expanded",
+  "collapsed": "Collapsed",
+  "scheme_color": "Колірна схема",
+  "enable_audio": "Увімкнути звук",
+  "playback_speed": "Швидкість відтворення",
+  "mouse_parallax": "Паралакс від миші",
+  "apply": "Застосувати",
+  "unsupported": "({value} — поки що не підтримується)",
+  "property_update_failed": "Property update failed"
+}

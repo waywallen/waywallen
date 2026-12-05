@@ -1,0 +1,20 @@
+{
+  "@@locale": "en",
+  "application_id": "Application ID",
+  "window_title": "Window title",
+  "help": "Matching is case-sensitive. Wildcards: * matches any number of characters, ? matches one character. Other characters are literal.",
+  "new_exclusion": "New exclusion",
+  "add": "Add",
+  "type": "Type",
+  "exclusions": "Exclusions",
+  "remove": "Remove",
+  "empty": "No excluded windows",
+  "unsupported": "{display} cannot apply all window exclusions. Update its display client or use supported rule types.",
+  "@unsupported": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  }
+}

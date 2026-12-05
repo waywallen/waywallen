@@ -520,6 +520,41 @@ pub(super) async fn dispatch_inner(
             Res::WallpaperLookup(pb::WallpaperLookupResponse { wallpapers })
         }
 
+        Req::RemoteWallpaperLookup(r) => {
+            if r.source_id.trim().is_empty() || r.external_id.trim().is_empty() {
+                return Err(Error::InvalidArgument(
+                    "source_id and external_id are required".into(),
+                ));
+            }
+            use application::InstalledRemoteWallpaper;
+            let match_result = application::lookup_installed_remote_wallpaper(
+                &state.db,
+                &r.source_id,
+                &r.external_id,
+            )
+            .await?;
+            let (wallpaper, ambiguous) = match match_result {
+                InstalledRemoteWallpaper::Found(entry) => (
+                    Some(entry_to_pb(
+                        &entry,
+                        entry.tags.clone(),
+                        String::new(),
+                        String::new(),
+                        None,
+                        false,
+                        false,
+                    )),
+                    false,
+                ),
+                InstalledRemoteWallpaper::Missing => (None, false),
+                InstalledRemoteWallpaper::Ambiguous => (None, true),
+            };
+            Res::RemoteWallpaperLookup(pb::RemoteWallpaperLookupResponse {
+                wallpaper,
+                ambiguous,
+            })
+        }
+
         Req::WallpaperGet(r) => {
             let entry = match r.wallpaper_id.parse::<i64>() {
                 Ok(iid) => repo::get_entry(&state.db, iid).await?,

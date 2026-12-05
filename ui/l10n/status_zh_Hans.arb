@@ -1,0 +1,105 @@
+{
+  "@@locale": "zh-Hans",
+  "status": "状态",
+  "plugins": "插件",
+  "settings": "设置",
+  "about": "关于",
+  "logs": "日志",
+  "exit": "退出",
+  "failed_to_stop_daemon": "停止守护进程失败",
+  "unknown": "未知",
+  "healthy": "正常",
+  "starting": "启动中",
+  "playing": "播放中",
+  "paused": "已暂停",
+  "muted": "已静音",
+  "stopping": "停止中",
+  "stopped": "已停止",
+  "killed": "已终止",
+  "failed": "失败",
+  "kill_renderer": "终止渲染器？",
+  "kill_message": "停止渲染器进程\n“{renderer}”？\n未保存的帧状态可能会丢失。",
+  "@kill_message": {
+    "placeholders": {
+      "renderer": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon": "后台",
+  "service": "服务：",
+  "state": "状态：",
+  "renderers": "渲染器",
+  "mute_all": "全部静音",
+  "pause_all": "全部暂停",
+  "stop_all": "全部停止",
+  "no_renderers": "没有渲染器",
+  "keep": "保留",
+  "components": "组件",
+  "supported_types": "支持的类型：{types}",
+  "@supported_types": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "no_components": "没有组件",
+  "daemon_log": "后台日志",
+  "refresh": "刷新",
+  "copy": "复制",
+  "copied_to_clipboard": "已复制到剪贴板",
+  "the_log_is_empty": "日志为空。",
+  "loading": "正在加载",
+  "waiting": "等待中",
+  "hang": "卡住",
+  "issue": "问题",
+  "waiting_for_the_first_frame": "正在等待第一帧",
+  "waiting_for_a_display_to_release_a_frame": "正在等待显示端释放帧",
+  "renderer_stopped_producing_frames": "渲染器已停止生成帧",
+  "display_release_state_could_not_be_recovered": "无法恢复显示端的释放状态",
+  "runtime_detail": "运行问题：{reason}",
+  "@runtime_detail": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "runtime_issue": "运行问题",
+  "related_display": "\n相关显示器：#{display}",
+  "@related_display": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_driver": "驱动：{driver}",
+  "@gpu_driver": {
+    "placeholders": {
+      "driver": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_pci": "PCI：{pci}",
+  "@gpu_pci": {
+    "placeholders": {
+      "pci": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_node": "渲染节点：{node}",
+  "@gpu_node": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "取消",
+  "close": "关闭",
+  "ok": "确定"
+}

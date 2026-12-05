@@ -1,0 +1,13 @@
+{
+  "@@locale": "es",
+  "application_id": "ID de aplicación",
+  "window_title": "Título de la ventana",
+  "help": "La coincidencia distingue entre mayúsculas y minúsculas. Comodines: * coincide con cualquier número de caracteres y ? con un solo carácter. El resto de caracteres se toman literalmente.",
+  "new_exclusion": "Nueva exclusión",
+  "add": "Añadir",
+  "type": "Tipo",
+  "exclusions": "Exclusiones",
+  "remove": "Quitar",
+  "empty": "No hay ventanas excluidas",
+  "unsupported": "{display} no puede aplicar todas las exclusiones de ventanas. Actualiza su cliente de pantalla o usa tipos de regla compatibles."
+}

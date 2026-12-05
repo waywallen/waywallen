@@ -1,0 +1,13 @@
+{
+  "@@locale": "fr",
+  "application_id": "ID de l'application",
+  "window_title": "Titre de la fenêtre",
+  "help": "La correspondance est sensible à la casse. Jokers : * remplace un nombre quelconque de caractères, ? remplace un seul caractère. Les autres caractères sont pris littéralement.",
+  "new_exclusion": "Nouvelle exclusion",
+  "add": "Ajouter",
+  "type": "Type",
+  "exclusions": "Exclusions",
+  "remove": "Retirer",
+  "empty": "Aucune fenêtre exclue",
+  "unsupported": "{display} ne peut pas appliquer toutes les exclusions de fenêtres. Mettez à jour son client d'affichage ou utilisez des types de règles pris en charge."
+}

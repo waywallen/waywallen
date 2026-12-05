@@ -1,0 +1,66 @@
+{
+  "@@locale": "en",
+  "hide": "Hide {count}",
+  "@hide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhide": "Unhide {count}",
+  "@unhide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remove": "Remove {count}",
+  "@remove": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hidden": "Hidden {count}",
+  "@hidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhidden": "Unhidden {count}",
+  "@unhidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removed": "Removed {count}",
+  "@removed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "new_playlist": "New playlist",
+  "add_playlist": "Add to playlist",
+  "name": "Name",
+  "create": "Create",
+  "untitled": "Untitled",
+  "no_manual": "No manual playlists found",
+  "apply": "Apply",
+  "created": "Playlist created",
+  "added": "Added to playlist",
+  "playlist_updated": "Playlist updated",
+  "hide_failed": "Hide failed",
+  "remove_failed": "Remove failed",
+  "create_failed": "Playlist creation failed",
+  "playlist_update_failed": "Playlist update failed",
+  "playlist_unavailable": "Playlist unavailable"
+}

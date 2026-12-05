@@ -1,0 +1,50 @@
+{
+  "@@locale": "es",
+  "title": "Listas de reproducción",
+  "hidden": "Fondos de pantalla ocultos",
+  "create": "Crear lista de reproducción",
+  "create_smart": "Crear lista de reproducción inteligente",
+  "smart": "Lista de reproducción inteligente",
+  "empty": "No se han encontrado listas de reproducción",
+  "all_tip": "Incluye las pantallas que se conecten después",
+  "untitled": "Sin título",
+  "no_targets": "Sin pantallas",
+  "play": "Reproducir lista de reproducción",
+  "pause": "Pausar lista de reproducción",
+  "edit": "Editar lista de reproducción",
+  "edit_wallpapers": "Editar fondos de pantalla",
+  "remove": "Eliminar lista de reproducción",
+  "all": "Todos",
+  "canvas_members": "{first} de {second} miembros conectados",
+  "@canvas_members": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "waiting": "Esperando fondos de pantalla coincidentes",
+  "new_playlist": "Nueva lista de reproducción",
+  "created": "Lista de reproducción creada",
+  "create_failed": "Error al crear la lista de reproducción",
+  "deleted": "Lista de reproducción eliminada",
+  "delete_failed": "Error al actualizar la lista de reproducción",
+  "playback_failed": "Error al reproducir la lista de reproducción",
+  "refresh": "Recargar",
+  "unhide": "Mostrar",
+  "unhidden": "Mostrado",
+  "unhide_failed": "Error al mostrar",
+  "hidden_empty": "No hay fondos de pantalla ocultos",
+  "hidden_load_failed": "Error al cargar los fondos de pantalla ocultos",
+  "wallpaper_count": "{count, plural, one {# fondo de pantalla} other {# fondos de pantalla}}",
+  "@wallpaper_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

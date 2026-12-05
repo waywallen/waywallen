@@ -1,0 +1,263 @@
+export module waywallen.vui_ui:window.navigation;
+import :icons.slots;
+import :l10n.discover;
+import :l10n.plugins;
+import :l10n.settings;
+import :l10n.window;
+import :settings.preferences;
+import :window.brand;
+import rstd;
+import vui;
+import vui.material3;
+import vui.material3.adaptive;
+
+using namespace rstd::prelude;
+using namespace rstd::literals;
+using vui::Alignment;
+using vui::NodeStyleBuilder;
+using vui::Scalar;
+using vui::Size;
+
+namespace cx = vui::compose;
+namespace mat = vui::material3;
+
+namespace waywallen::vui_ui {
+export enum class RootPage { Wallpapers, Discover, Displays, Status };
+
+export auto root_page_title(RootPage page) -> String {
+    using namespace l10n::window;
+    switch (page) {
+    case RootPage::Wallpapers: return wallpapers();
+    case RootPage::Discover: return discover();
+    case RootPage::Displays: return displays();
+    case RootPage::Status: return status();
+    }
+    return wallpapers();
+}
+
+export struct RootNavigationInputs {
+    vui::state::Value<RootPage> selection;
+    cx::Action<void(RootPage)> select;
+    vui::state::Value<AppearancePreferences> preferences;
+    mat::ClickAction open_plugins, open_settings, open_about;
+    vui::state::Value<bool> can_back;
+    mat::ClickAction back;
+};
+
+namespace {
+constexpr Scalar collapsed_width = 96, expanded_width = 220, embedded_minimum = 1200;
+constexpr RootPage root_pages[]{RootPage::Wallpapers, RootPage::Discover, RootPage::Displays, RootPage::Status};
+enum class RailMode { Compact, Modal, Embedded };
+
+auto rail_mode(Scalar window_width) -> RailMode {
+    if (window_width < mat::adaptive::MediumWidthLowerBound) return RailMode::Compact;
+    return window_width < embedded_minimum ? RailMode::Modal : RailMode::Embedded;
+}
+
+struct RailState {
+    RailMode mode;
+    bool auto_expand, expanded, drawer_open{}, drawer_presented{};
+
+    void sync(RailMode next, bool automatic) {
+        if (mode != next) {
+            mode = next;
+            expanded = mode == RailMode::Embedded && automatic;
+            drawer_open = false;
+            if (mode == RailMode::Compact) drawer_presented = false;
+        } else if (! auto_expand && automatic && mode == RailMode::Embedded) {
+            expanded = true;
+        }
+        auto_expand = automatic;
+    }
+
+    friend auto operator==(const RailState&, const RailState&) -> bool = default;
+};
+
+template<class F>
+void edit_rail(cx::State<RailState> state, F update) {
+    auto observed = vui::state::read(state.value());
+    if (! observed) return;
+    auto next = observed->value();
+    update(next);
+    if (next != observed->value()) (void)state.set(next);
+}
+
+auto page_symbol(RootPage page) -> mat::VectorIcon {
+    switch (page) {
+    case RootPage::Wallpapers: return icons::wallpaper();
+    case RootPage::Discover: return icons::explore();
+    case RootPage::Displays: return icons::monitor();
+    case RootPage::Status: return icons::monitor_heart();
+    }
+    return icons::wallpaper();
+}
+
+[[vui::compose]]
+auto title_block(bool expanded, bool can_back, mat::ClickAction action) -> cx::Element {
+    const auto theme = cx::require(mat::current_theme());
+    const auto alignment = expanded ? Alignment::Start : Alignment::Center;
+    auto label = can_back ? l10n::discover::back() : l10n::window::menu();
+    auto icon = mat::icon_button(label.clone(), icons::slot(can_back ? icons::arrow_back() : expanded ? icons::menu_open() : icons::menu()), action);
+    auto button = mat::tooltip_box(rstd::move(icon), mat::TooltipContent{
+        [label = rstd::move(label)](const mat::TooltipScope&) { return mat::plain_tooltip(label.clone()); }});
+    auto brand = cx::elements({brand_logo(32)});
+    if (expanded)
+        brand.push(cx::text("waywallen"_str).format(theme.typography.get(mat::TypographyRole::TitleLarge).format())
+                       .color(theme.colors.on_surface).style(NodeStyleBuilder{}.vertical(Alignment::Center).build()));
+    auto menu = cx::Stack{rstd::move(button)}
+                    .style(NodeStyleBuilder{}.horizontal(alignment).transform({.tx = expanded ? Scalar(24) : 0, .ty = 4}).build());
+    auto wordmark = cx::row(rstd::move(brand))
+                        .style(NodeStyleBuilder{}.horizontal(alignment).transform({.tx = expanded ? Scalar(32) : 0})
+                                   .gap(12).build());
+    return cx::Column{rstd::move(menu), rstd::move(wordmark)}
+        .style(NodeStyleBuilder{}.width(expanded ? expanded_width : collapsed_width).gap(16).build());
+}
+
+[[vui::compose]]
+auto bottom_bar(RootPage selected, cx::Action<void(RootPage)> select) -> cx::Element {
+    Vec<cx::Element> items;
+    for (const auto page : root_pages) {
+        const auto key = cx::Key{vui::Serial(page)};
+        auto group = cx::group(key);
+        items.push(mat::navigation_bar_item(root_page_title(page), icons::slot(page_symbol(page), page == selected),
+            page == selected, mat::ClickAction{[select, page] { select(page); }}).key(key));
+    }
+    const auto theme = cx::require(mat::current_theme());
+    return mat::navigation_bar(rstd::move(items), {.container_color = Some(vui::Color(theme.colors.surface_container))});
+}
+
+[[vui::compose]]
+auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, mat::ClickAction toggle,
+               cx::Action<void(RootPage)> select, mat::ClickAction open_plugins,
+               mat::ClickAction open_settings, mat::ClickAction open_about)
+    -> cx::Element {
+    const auto state = cx::read(rail.value()).value();
+    const auto selection = cx::read(inputs.selection).value();
+    const auto theme = cx::require(mat::current_theme());
+    const bool wide = state.drawer_presented ? state.drawer_open : state.expanded;
+    Vec<cx::Element> items;
+    for (const auto page : root_pages) {
+        const auto key = cx::Key{vui::Serial(page)};
+        auto group = cx::group(key);
+        items.push(mat::wide_navigation_rail_item(root_page_title(page), icons::slot(page_symbol(page), page == selection),
+            page == selection, mat::ClickAction{[select, page] { select(page); }},
+            {.icon_position = wide ? mat::NavigationItemIconPosition::Start : mat::NavigationItemIconPosition::Top})
+            .key(key));
+    }
+    const bool can_back = cx::read(inputs.can_back).value();
+    auto header = mat::tooltip_host(cx::Content{[wide, can_back, click = can_back ? inputs.back : toggle]
+        [[vui::compose]] { return title_block(wide, can_back, click); }});
+    auto footer = cx::elements({});
+    if (wide) {
+        footer.push(mat::wide_navigation_rail_item(l10n::plugins::title(), icons::slot(icons::extension()), false,
+            open_plugins, {.icon_position = mat::NavigationItemIconPosition::Start}));
+        footer.push(mat::wide_navigation_rail_item(l10n::window::settings(), icons::slot(icons::settings()), false,
+            open_settings, {.icon_position = mat::NavigationItemIconPosition::Start}));
+        footer.push(mat::wide_navigation_rail_item(l10n::settings::about(), icons::slot(icons::info()), false,
+            open_about, {.icon_position = mat::NavigationItemIconPosition::Start}));
+    } else {
+        footer.push(mat::icon_button(l10n::plugins::title(), icons::slot(icons::extension()), open_plugins));
+        footer.push(mat::icon_button(l10n::window::settings(), icons::slot(icons::settings()), open_settings));
+    }
+    auto footer_column = cx::column(rstd::move(footer))
+        .style(NodeStyleBuilder{}.width(wide ? expanded_width : collapsed_width)
+            .horizontal(Alignment::Stretch).gap(wide ? 0 : 12).build())
+        .linear_layout({.cross_axis_alignment = wide ? None<Alignment>() : Some(Alignment::Center)});
+    auto content = mat::wide_navigation_rail(rstd::move(items), wide,
+        {.insets = {0, 0, 0, 12}, .header = Some(rstd::move(header)),
+         .container_color = Some(vui::Color(theme.colors.surface_container)),
+         .expanded_width = Some(Scalar(expanded_width)), .top_padding = 12, .modal = state.drawer_presented,
+         .footer = Some(rstd::move(footer_column)),
+         .collapsed_arrangement = Some(mat::WideNavigationRailArrangement::Center),
+         .header_spacing = Some(Scalar(16))});
+    return cx::scroll_view(rstd::move(content), {.axes = {false, true}, .motion = {.enabled = true},
+                .viewport_layout = {.fit_width = true}})
+        .style(NodeStyleBuilder{}.width(wide ? expanded_width : collapsed_width)
+                    .vertical(Alignment::Stretch).build());
+}
+} // namespace
+
+export [[vui::compose]]
+auto root_navigation(Size window, RootNavigationInputs inputs, cx::ContentFor<Size> content,
+                     cx::ContentFor<Scalar> overlays) -> cx::Element {
+    const auto mode = rail_mode(window.width);
+    const auto automatic = cx::read(inputs.preferences).value().sidebar_auto_expand;
+    const auto rail = cx::state(RailState{mode, automatic, mode == RailMode::Embedded && automatic});
+    const auto state = cx::read(rail.value()).value();
+    if (state.mode != mode || state.auto_expand != automatic)
+        cx::effect({cx::Key{vui::Serial(mode)}, cx::Key{vui::Serial(automatic)}},
+            [mode, automatic, rail](cx::CommittedContext&) {
+                edit_rail(rail, [=](RailState& next) { next.sync(mode, automatic); });
+                return cx::EffectLease{};
+            });
+
+    const auto close_drawer = mat::ClickAction{[rail] {
+        edit_rail(rail, [](RailState& next) { next.drawer_open = false; });
+    }};
+    const auto close_finished = mat::ClickAction{[rail] {
+        edit_rail(rail, [](RailState& next) { if (! next.drawer_open) next.drawer_presented = false; });
+    }};
+    const auto open_drawer = mat::ClickAction{[rail] {
+        edit_rail(rail, [](RailState& next) {
+            if (next.mode == RailMode::Modal) next.drawer_open = next.drawer_presented = true;
+        });
+    }};
+    const auto toggle = mat::ClickAction{[rail] {
+        edit_rail(rail, [](RailState& next) {
+            if (next.mode == RailMode::Modal) {
+                next.drawer_open = ! next.drawer_open;
+                next.drawer_presented = true;
+            } else if (next.mode == RailMode::Embedded) {
+                next.expanded = ! next.expanded;
+            }
+        });
+    }};
+    const auto select = cx::Action<void(RootPage)>{[select = inputs.select, close_drawer](RootPage page) {
+        close_drawer();
+        select(page);
+    }};
+    const auto plugins = mat::ClickAction{[open = inputs.open_plugins, close_drawer] { close_drawer(); open(); }};
+    const auto settings = mat::ClickAction{[open = inputs.open_settings, close_drawer] { close_drawer(); open(); }};
+    const auto about = mat::ClickAction{[open = inputs.open_about, close_drawer] { close_drawer(); open(); }};
+    const auto retained = cx::remember<cx::MovableContent>([inputs, rail, toggle, select, plugins, settings, about] {
+        return cx::MovableContent{[inputs, rail, toggle, select, plugins, settings, about] [[vui::compose]] () -> cx::Element {
+            return wide_rail(inputs, rail, toggle, select, plugins, settings, about);
+        }};
+    });
+    const auto shared = *cx::require(retained.get());
+    const auto theme = cx::require(mat::current_theme());
+    const auto viewport = cx::node();
+    const bool compact = mode == RailMode::Compact;
+    const bool floating = ! compact && state.drawer_presented;
+    const auto rail_width = compact ? Scalar(0) : floating || !state.expanded ? collapsed_width : expanded_width;
+    const Size page_size{window.width - rail_width, window.height - (compact ? mat::navigation_bar_height() : 0)};
+
+    Vec<cx::Element> row;
+    if (! compact) {
+        if (floating)
+            row.push(cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder{}.width(collapsed_width)
+                         .vertical(Alignment::Stretch).background(theme.colors.surface_container).build()));
+        else
+            row.push(shared());
+    }
+    row.push(cx::Stack{content.compose(cx::Key{"root-page-content"_str}, page_size)}
+        .style(NodeStyleBuilder{}.width(page_size.width).height(page_size.height).hit_self(false).build())
+        .key(cx::Key{"root-page-viewport"_str}));
+    Vec<cx::Element> frame = cx::elements({cx::row(rstd::move(row))
+        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build()).weight(1)});
+    if (compact)
+        frame.push(bottom_bar(cx::read(inputs.selection).value(), select));
+
+    auto body = cx::column(rstd::move(frame)).style(NodeStyleBuilder{}.width(window.width).height(window.height)
+                    .background(theme.colors.surface_container).build()).reference(viewport);
+    Vec<cx::Element> layers;
+    if (! compact)
+        layers.push(mat::modal_wide_navigation_rail(cx::Content{[shared, floating]() -> cx::Element {
+            return floating ? shared() : cx::Element{};
+        }}, state.drawer_open && mode == RailMode::Modal, viewport, close_drawer,
+            {.reveal = mat::ModalNavigationDrawerReveal::Expand, .on_closed = Some(mat::ClickAction(close_finished)),
+             .swipe = mode == RailMode::Modal ? Some(mat::ModalNavigationDrawerSwipe{open_drawer}) : None()}));
+    layers.push(overlays.compose(cx::Key{"root-navigation-overlays"_str}, page_size.width));
+    return cx::window_popup_host(rstd::move(body), rstd::move(layers));
+}
+} // namespace waywallen::vui_ui

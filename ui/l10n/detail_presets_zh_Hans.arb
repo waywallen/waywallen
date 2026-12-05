@@ -1,0 +1,46 @@
+{
+  "@@locale": "zh-Hans",
+  "presets": "预设",
+  "loading": "正在加载预设…",
+  "retry": "重试加载预设",
+  "menu_save": "保存当前设置…",
+  "menu_manage": "管理预设…",
+  "failed": "预设操作失败",
+  "applied": "已应用预设",
+  "applied_renderer_failed": "已应用预设，但未能更新正在运行的渲染器",
+  "save": "保存预设",
+  "apply": "应用预设",
+  "update": "更新预设",
+  "rename": "重命名预设",
+  "remove": "删除预设",
+  "manage": "管理预设",
+  "update_current": "用当前设置更新",
+  "preset_name": "预设名称",
+  "refresh": "刷新属性",
+  "close": "关闭",
+  "cancel": "取消",
+  "confirm_apply": "应用「{name}」并覆盖当前未另存的设置？",
+  "@confirm_apply": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "confirm_update": "用当前属性替换「{name}」中保存的设置？",
+  "@confirm_update": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "confirm_remove": "删除预设「{name}」？",
+  "@confirm_remove": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
+}

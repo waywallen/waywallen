@@ -160,7 +160,7 @@ struct State {
     State(Arc<rstd::net::TcpStream> socket, WebSocket websocket, Duration timeout)
         : socket(rstd::move(socket)), websocket(rstd::move(websocket)), timeout(timeout) {}
 };
-Client::Client(Arc<State> state): state_(rstd::move(state)) {}
+Client::Client(Box<State> state): state_(rstd::move(state)) {}
 Client::Client(Client&&) noexcept                    = default;
 auto Client::operator=(Client&&) noexcept -> Client& = default;
 Client::~Client()                                    = default;
@@ -207,20 +207,20 @@ auto Client::connect(Options options) -> coro<Result<Client>> {
         co_return Err(failure("cannot start WebSocket driver"_str));
     }
     co_return Ok(Client(
-        Arc<State>::make(rstd::move(socket), rstd::move(websocket).unwrap(), options.timeout)));
+        Box<State>::make(rstd::move(socket), rstd::move(websocket).unwrap(), options.timeout)));
 }
 
-auto exchange(Arc<State> state, pb::M_Request request) -> coro<Result<pb::M_Response>> {
-    request.f_request_id  = state->next_id++;
+auto exchange(State& state, pb::M_Request request) -> coro<Result<pb::M_Response>> {
+    request.f_request_id  = state.next_id++;
     auto expected_id      = request.f_request_id;
     auto expected_payload = request.o_payload->tag();
     auto encoded          = liproto::encode_to_vec(request, message_limit);
     if (encoded.is_err()) co_return Err(failure("cannot encode control request"_str));
-    auto sent = co_await state->websocket.send(
+    auto sent = co_await state.websocket.send(
         { liwebsocketo::Kind::Binary, Bytes::copy_from_slice(encoded->as_slice()) });
     if (sent.is_err() || sent->is_err()) co_return Err(failure("WebSocket send failed"_str));
     for (;;) {
-        auto received = co_await state->websocket.receive();
+        auto received = co_await state.websocket.receive();
         if (received.is_err() || received->is_err())
             co_return Err(failure("daemon disconnected before replying"_str));
         auto message = rstd::move(*received).unwrap();
@@ -233,7 +233,7 @@ auto exchange(Arc<State> state, pb::M_Request request) -> coro<Result<pb::M_Resp
         if (frame.is_event()) {
             auto& event = *frame.as_event();
             if (event.o_payload.is_some() && event.o_payload->is_status_sync())
-                state->status = Some(rstd::move(*event.o_payload->as_status_sync()));
+                state.status = Some(rstd::move(*event.o_payload->as_status_sync()));
             continue;
         }
         auto response = rstd::move(*frame.as_response());
@@ -254,7 +254,7 @@ auto Client::request(pb::M_Request request) -> coro<Result<pb::M_Response>> {
     if (state_->closed || request.o_payload.is_none())
         co_return Err(failure("client is closed or request is empty"_str));
     auto result = co_await async::timeout(
-        async::into_future(exchange(state_.clone(), rstd::move(request))), state_->timeout);
+        async::into_future(exchange(*state_, rstd::move(request))), state_->timeout);
     if (result.is_err()) {
         state_->websocket.cancel();
         co_return Err(

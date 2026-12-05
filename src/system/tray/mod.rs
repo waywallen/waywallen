@@ -1,6 +1,7 @@
 pub mod dbusmenu;
 mod i18n;
 mod sni;
+mod translations;
 
 use std::sync::Arc;
 

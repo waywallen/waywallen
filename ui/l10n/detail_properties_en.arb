@@ -1,0 +1,22 @@
+{
+  "@@locale": "en",
+  "properties": "Properties",
+  "user_properties": "User properties",
+  "reset_to_defaults": "Reset to defaults",
+  "expanded": "Expanded",
+  "collapsed": "Collapsed",
+  "scheme_color": "Scheme color",
+  "enable_audio": "Enable audio",
+  "playback_speed": "Playback speed",
+  "mouse_parallax": "Mouse parallax",
+  "apply": "Apply",
+  "unsupported": "({value} — not yet supported)",
+  "property_update_failed": "Property update failed",
+  "@unsupported": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  }
+}

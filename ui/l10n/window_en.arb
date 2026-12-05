@@ -1,0 +1,32 @@
+{
+  "@@locale": "en",
+  "menu": "Menu",
+  "wallpapers": "Wallpapers",
+  "discover": "Discover",
+  "displays": "Displays",
+  "status": "Status",
+  "settings": "Settings",
+  "filters": "Filters",
+  "filters_load_failed": "Couldn’t load saved filters",
+  "retry": "Retry",
+  "status_connecting": "Connecting to Waywallen",
+  "status_waiting": "Waiting for the daemon.",
+  "status_starting": "Waywallen is starting",
+  "status_offline": "Not connected",
+  "status_retrying": "Will retry the daemon connection.",
+  "status_incompatible": "Incompatible daemon",
+  "status_incompatible_help": "Use a daemon version compatible with this app.",
+  "status_stopped": "Wallpapers stopped",
+  "status_paused": "Wallpapers paused",
+  "status_ready": "Daemon ready",
+  "status_scanning": "Scanning wallpaper libraries.",
+  "status_active_tasks": "{count, plural, one {# active task} other {# active tasks}}",
+  "status_unavailable": "This page is not yet available in the Vui preview.",
+  "@status_active_tasks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

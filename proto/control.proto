@@ -112,6 +112,7 @@ message Request {
     BrowserLoginCancelRequest   browser_login_cancel = 98;
     AudioOutputListRequest      audio_output_list = 99;
     WallpaperPresetRequest      wallpaper_preset = 100;
+    RemoteWallpaperLookupRequest remote_wallpaper_lookup = 101;
   }
 }
 
@@ -211,6 +212,7 @@ message Response {
     BrowserLoginCancelResponse   browser_login_cancel = 98;
     AudioOutputListResponse      audio_output_list = 99;
     WallpaperPresetResponse      wallpaper_preset = 100;
+    RemoteWallpaperLookupResponse remote_wallpaper_lookup = 101;
   }
 }
 
@@ -661,6 +663,18 @@ message WallpaperLookupRequest {
 }
 message WallpaperLookupResponse {
   repeated WallpaperEntry wallpapers = 1;
+}
+
+// Resolve an installed item by the exact source and external ID, without
+// calling the source plugin or exposing remotely managed libraries.
+message RemoteWallpaperLookupRequest {
+  string source_id = 1;
+  string external_id = 2;
+}
+message RemoteWallpaperLookupResponse {
+  WallpaperEntry wallpaper = 1;
+  // Multiple rows matched. No wallpaper is returned in this case.
+  bool ambiguous = 2;
 }
 
 // Fetch the freshest view of a single wallpaper (snapshot entry +

@@ -1,0 +1,105 @@
+{
+  "@@locale": "es",
+  "status": "Estado",
+  "plugins": "Plugins",
+  "settings": "Ajustes",
+  "about": "Acerca de",
+  "logs": "Registros",
+  "exit": "Salir",
+  "failed_to_stop_daemon": "Error al detener el daemon",
+  "unknown": "desconocido",
+  "healthy": "correcto",
+  "starting": "iniciando",
+  "playing": "reproduciendo",
+  "paused": "en pausa",
+  "muted": "silenciado",
+  "stopping": "deteniéndose",
+  "stopped": "detenido",
+  "killed": "cerrado a la fuerza",
+  "failed": "fallido",
+  "kill_renderer": "¿Forzar el cierre del renderizador?",
+  "kill_message": "¿Detener el proceso del renderizador\n«{renderer}»?\nPuede perderse el estado de fotograma sin guardar.",
+  "@kill_message": {
+    "placeholders": {
+      "renderer": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon": "Daemon",
+  "service": "Servicio:",
+  "state": "Estado:",
+  "renderers": "Renderizadores",
+  "mute_all": "Silenciar todo",
+  "pause_all": "Pausar todo",
+  "stop_all": "Detener todo",
+  "no_renderers": "No hay renderizadores",
+  "keep": "mantener",
+  "components": "Componentes",
+  "supported_types": "Tipos admitidos: {types}",
+  "@supported_types": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "no_components": "No hay componentes",
+  "daemon_log": "Registro del daemon",
+  "refresh": "Recargar",
+  "copy": "Copiar",
+  "copied_to_clipboard": "Copiado al portapapeles",
+  "the_log_is_empty": "El registro está vacío.",
+  "loading": "Cargando",
+  "waiting": "Esperando",
+  "hang": "Bloqueado",
+  "issue": "Problema",
+  "waiting_for_the_first_frame": "Esperando el primer fotograma",
+  "waiting_for_a_display_to_release_a_frame": "Esperando a que una pantalla libere un fotograma",
+  "renderer_stopped_producing_frames": "El renderizador ha dejado de producir fotogramas",
+  "display_release_state_could_not_be_recovered": "No se ha podido recuperar el estado de liberación de la pantalla",
+  "runtime_detail": "Problema en tiempo de ejecución: {reason}",
+  "@runtime_detail": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "runtime_issue": "Problema en tiempo de ejecución",
+  "related_display": "\nPantalla relacionada: #{display}",
+  "@related_display": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_driver": "Controlador: {driver}",
+  "@gpu_driver": {
+    "placeholders": {
+      "driver": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_pci": "PCI: {pci}",
+  "@gpu_pci": {
+    "placeholders": {
+      "pci": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_node": "Nodo de renderizado: {node}",
+  "@gpu_node": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "Cancelar",
+  "close": "Cerrar",
+  "ok": "Aceptar"
+}

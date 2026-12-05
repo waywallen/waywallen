@@ -1,0 +1,89 @@
+{
+  "@@locale": "en",
+  "types": "Types",
+  "visibility": "Visibility",
+  "not_hidden": "Not hidden",
+  "hidden_only": "Hidden only",
+  "all": "All",
+  "rules": "Rules",
+  "reset": "Reset",
+  "edit_tags": "Edit tags",
+  "no_tags": "No tags available",
+  "increase": "Increase",
+  "decrease": "Decrease",
+  "filters": "Filters",
+  "wallpaper_filters": "Wallpaper filters",
+  "field": "Field",
+  "field_name": "Name",
+  "field_type": "Type",
+  "field_library": "Library",
+  "field_width": "Width",
+  "field_height": "Height",
+  "field_size": "Size",
+  "field_content_rating": "Content rating",
+  "field_tags": "Tags",
+  "condition": "Condition",
+  "includes": "Includes",
+  "excludes": "Excludes",
+  "has_none": "Has none",
+  "has_any": "Has any",
+  "is": "Is",
+  "is_not": "Is not",
+  "contains": "Contains",
+  "contains_not": "Does not contain",
+  "equal": "Equal to",
+  "not_equal": "Not equal to",
+  "less": "Less than",
+  "less_equal": "At most",
+  "greater": "Greater than",
+  "greater_equal": "At least",
+  "type_image": "Image",
+  "type_video": "Video",
+  "type_scene": "Scene",
+  "type_web": "Web",
+  "unavailable_library": "Unavailable library #{id}",
+  "@unavailable_library": {
+    "placeholders": {
+      "id": {
+        "type": "int"
+      }
+    }
+  },
+  "select_library": "Select library",
+  "select_tags": "Select tags",
+  "select_type": "Select type",
+  "select_rating": "Select rating",
+  "tag_count": "{count, plural, one {# tag} other {# tags}}",
+  "@tag_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "enter_value": "Enter value",
+  "value": "Value",
+  "done": "Done",
+  "remove": "Remove",
+  "logic_and": "AND",
+  "logic_or": "OR",
+  "add_rule": "Add rule",
+  "delete_group": "Delete group",
+  "group_number": "Group {number}",
+  "@group_number": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "add_group": "Add group",
+  "clear_all": "Clear all",
+  "no_rules": "No filter rules. Add a group to narrow the results.",
+  "applying": "Applying…",
+  "apply": "Apply",
+  "cancel": "Cancel",
+  "loading_saved": "Loading saved filters…",
+  "close": "Close",
+  "retry": "Retry"
+}

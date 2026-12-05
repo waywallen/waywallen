@@ -1,0 +1,15 @@
+{
+  "@@locale": "de",
+  "title": "{value} einrichten",
+  "general": "Allgemein",
+  "reset": "Zurücksetzen",
+  "apply": "Anwenden",
+  "auto_": "Automatisch",
+  "custom": "Benutzerdefiniert",
+  "origin": "Original",
+  "restart": "Neustart des Renderers erforderlich",
+  "back": "Zurück",
+  "driver": "Treiber: {value}",
+  "pci": "PCI: {value}",
+  "render_node": "Render-Knoten: {value}"
+}

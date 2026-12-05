@@ -1,0 +1,50 @@
+{
+  "@@locale": "uk",
+  "title": "Плейлисти",
+  "hidden": "Приховані шпалери",
+  "create": "Створити плейлист",
+  "create_smart": "Створити розумний плейлист",
+  "smart": "Розумний плейлист",
+  "empty": "Плейлистів не знайдено",
+  "all_tip": "Включно з моніторами, підключеними пізніше",
+  "untitled": "Без назви",
+  "no_targets": "Немає моніторів",
+  "play": "Відтворити плейлист",
+  "pause": "Призупинити плейлист",
+  "edit": "Редагувати плейлист",
+  "edit_wallpapers": "Змінити шпалери",
+  "remove": "Видалити плейлист",
+  "all": "До всіх",
+  "canvas_members": "Учасників у мережі: {first} з {second}",
+  "@canvas_members": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "waiting": "Очікування відповідних шпалер",
+  "new_playlist": "Новий плейлист",
+  "created": "Плейлист створено",
+  "create_failed": "Не вдалося створити плейлист",
+  "deleted": "Плейлист видалено",
+  "delete_failed": "Не вдалося оновити плейлист",
+  "playback_failed": "Не вдалося запустити плейлист",
+  "refresh": "Оновити",
+  "unhide": "Показати",
+  "unhidden": "Знову показано",
+  "unhide_failed": "Не вдалося показати",
+  "hidden_empty": "Прихованих шпалер немає",
+  "hidden_load_failed": "Не вдалося завантажити приховані шпалери",
+  "wallpaper_count": "{count, plural, one {Шпалер: #} few {Шпалер: #} many {Шпалер: #} other {Шпалер: #}}",
+  "@wallpaper_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

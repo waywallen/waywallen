@@ -1,0 +1,13 @@
+{
+  "@@locale": "de",
+  "application_id": "Anwendungs-ID",
+  "window_title": "Fenstertitel",
+  "help": "Groß- und Kleinschreibung wird beachtet. Platzhalter: * steht für beliebig viele Zeichen, ? für genau ein Zeichen. Alle anderen Zeichen gelten wörtlich.",
+  "new_exclusion": "Neue Ausnahme",
+  "add": "Hinzufügen",
+  "type": "Typ",
+  "exclusions": "Ausnahmen",
+  "remove": "Entfernen",
+  "empty": "Keine ausgenommenen Fenster",
+  "unsupported": "{display} kann nicht alle Fensterausnahmen anwenden. Aktualisieren Sie den Anzeige-Client oder verwenden Sie unterstützte Regeltypen."
+}

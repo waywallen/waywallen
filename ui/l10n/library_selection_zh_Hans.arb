@@ -1,0 +1,66 @@
+{
+  "@@locale": "zh-Hans",
+  "hide": "隐藏 {count}",
+  "@hide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhide": "取消隐藏 {count}",
+  "@unhide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remove": "移除 {count}",
+  "@remove": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hidden": "已隐藏 {count}",
+  "@hidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhidden": "已取消隐藏 {count}",
+  "@unhidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removed": "已移除 {count}",
+  "@removed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "new_playlist": "新建播放列表",
+  "add_playlist": "添加到播放列表",
+  "name": "名称",
+  "create": "创建",
+  "untitled": "未命名",
+  "no_manual": "没有可手动添加壁纸的播放列表",
+  "apply": "应用",
+  "created": "已创建播放列表",
+  "added": "已添加到播放列表",
+  "playlist_updated": "已更新播放列表",
+  "hide_failed": "隐藏失败",
+  "remove_failed": "移除失败",
+  "create_failed": "创建播放列表失败",
+  "playlist_update_failed": "播放列表更新失败",
+  "playlist_unavailable": "播放列表不可用"
+}

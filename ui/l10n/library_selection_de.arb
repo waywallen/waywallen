@@ -1,0 +1,66 @@
+{
+  "@@locale": "de",
+  "hide": "{count} ausblenden",
+  "@hide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhide": "{count} einblenden",
+  "@unhide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remove": "{count} entfernen",
+  "@remove": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hidden": "{count} ausgeblendet",
+  "@hidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhidden": "{count} eingeblendet",
+  "@unhidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removed": "{count} entfernt",
+  "@removed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "new_playlist": "Neue Wiedergabeliste",
+  "add_playlist": "Zur Wiedergabeliste hinzufügen",
+  "name": "Name",
+  "create": "Erstellen",
+  "untitled": "Unbenannt",
+  "no_manual": "Keine normalen Wiedergabelisten gefunden",
+  "apply": "Anwenden",
+  "created": "Wiedergabeliste erstellt",
+  "added": "Zur Wiedergabeliste hinzugefügt",
+  "playlist_updated": "Wiedergabeliste aktualisiert",
+  "hide_failed": "Ausblenden fehlgeschlagen",
+  "remove_failed": "Entfernen fehlgeschlagen",
+  "create_failed": "Erstellen der Wiedergabeliste fehlgeschlagen",
+  "playlist_update_failed": "Aktualisierung der Wiedergabeliste fehlgeschlagen",
+  "playlist_unavailable": "Wiedergabeliste nicht verfügbar"
+}

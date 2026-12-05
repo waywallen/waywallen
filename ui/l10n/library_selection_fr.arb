@@ -1,0 +1,66 @@
+{
+  "@@locale": "fr",
+  "hide": "Masquer {count}",
+  "@hide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhide": "Réafficher {count}",
+  "@unhide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remove": "Retirer {count}",
+  "@remove": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hidden": "{count} masqué",
+  "@hidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhidden": "{count} réaffiché",
+  "@unhidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removed": "{count} supprimé",
+  "@removed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "new_playlist": "Nouvelle liste de lecture",
+  "add_playlist": "Ajouter à la liste de lecture",
+  "name": "Nom",
+  "create": "Créer",
+  "untitled": "Sans titre",
+  "no_manual": "Aucune liste de lecture manuelle",
+  "apply": "Appliquer",
+  "created": "Liste de lecture créée",
+  "added": "Ajouté à la liste de lecture",
+  "playlist_updated": "Liste de lecture mise à jour",
+  "hide_failed": "Échec du masquage",
+  "remove_failed": "Échec du retrait",
+  "create_failed": "Échec de la création de la liste de lecture",
+  "playlist_update_failed": "Échec de la mise à jour de la liste de lecture",
+  "playlist_unavailable": "Liste de lecture indisponible"
+}

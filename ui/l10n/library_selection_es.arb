@@ -1,0 +1,66 @@
+{
+  "@@locale": "es",
+  "hide": "Ocultar {count}",
+  "@hide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhide": "Mostrar {count}",
+  "@unhide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remove": "Quitar {count}",
+  "@remove": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hidden": "{count} oculto",
+  "@hidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhidden": "{count} mostrado",
+  "@unhidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removed": "{count} quitado",
+  "@removed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "new_playlist": "Nueva lista de reproducción",
+  "add_playlist": "Añadir a una lista de reproducción",
+  "name": "Nombre",
+  "create": "Crear",
+  "untitled": "Sin título",
+  "no_manual": "No se han encontrado listas de reproducción manuales",
+  "apply": "Aplicar",
+  "created": "Lista de reproducción creada",
+  "added": "Añadido a la lista de reproducción",
+  "playlist_updated": "Lista de reproducción actualizada",
+  "hide_failed": "Error al ocultar",
+  "remove_failed": "Error al quitar",
+  "create_failed": "Error al crear la lista de reproducción",
+  "playlist_update_failed": "Error al actualizar la lista de reproducción",
+  "playlist_unavailable": "Lista de reproducción no disponible"
+}

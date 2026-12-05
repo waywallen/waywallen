@@ -1,0 +1,105 @@
+{
+  "@@locale": "uk",
+  "status": "Стан",
+  "plugins": "Плагіни",
+  "settings": "Налаштування",
+  "about": "Про програму",
+  "logs": "Журнали",
+  "exit": "Вихід",
+  "failed_to_stop_daemon": "Не вдалося зупинити демон",
+  "unknown": "невідомо",
+  "healthy": "у нормі",
+  "starting": "запускається",
+  "playing": "відтворюється",
+  "paused": "на паузі",
+  "muted": "без звуку",
+  "stopping": "зупиняється",
+  "stopped": "зупинено",
+  "killed": "завершено примусово",
+  "failed": "збій",
+  "kill_renderer": "Завершити рендерер?",
+  "kill_message": "Зупинити процес рендерера\n«{renderer}»?\nНезбережений стан кадрів може бути втрачено.",
+  "@kill_message": {
+    "placeholders": {
+      "renderer": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon": "Демон",
+  "service": "Служба:",
+  "state": "Стан:",
+  "renderers": "Рендерери",
+  "mute_all": "Вимкнути звук усюди",
+  "pause_all": "Призупинити все",
+  "stop_all": "Зупинити все",
+  "no_renderers": "Рендерерів немає",
+  "keep": "збережено",
+  "components": "Компоненти",
+  "supported_types": "Підтримувані типи: {types}",
+  "@supported_types": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "no_components": "Компонентів немає",
+  "daemon_log": "Журнал демона",
+  "refresh": "Оновити",
+  "copy": "Копіювати",
+  "copied_to_clipboard": "Скопійовано до буфера обміну",
+  "the_log_is_empty": "Журнал порожній.",
+  "loading": "Завантаження",
+  "waiting": "Очікування",
+  "hang": "Зависання",
+  "issue": "Проблема",
+  "waiting_for_the_first_frame": "Очікування першого кадру",
+  "waiting_for_a_display_to_release_a_frame": "Очікування, поки монітор звільнить кадр",
+  "renderer_stopped_producing_frames": "Рендерер перестав видавати кадри",
+  "display_release_state_could_not_be_recovered": "Не вдалося відновити стан звільнення кадрів",
+  "runtime_detail": "Проблема в роботі: {reason}",
+  "@runtime_detail": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "runtime_issue": "Проблема в роботі",
+  "related_display": "\nПов’язаний монітор: №{display}",
+  "@related_display": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_driver": "Драйвер: {driver}",
+  "@gpu_driver": {
+    "placeholders": {
+      "driver": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_pci": "PCI: {pci}",
+  "@gpu_pci": {
+    "placeholders": {
+      "pci": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_node": "Вузол рендерингу: {node}",
+  "@gpu_node": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "Скасувати",
+  "close": "Закрити",
+  "ok": "Гаразд"
+}

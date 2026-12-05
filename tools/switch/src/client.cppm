@@ -1,6 +1,6 @@
 export module waywallen.switcher:client;
 export import rstd;
-export import proto.p_control;
+export import waywallen.control;
 
 using namespace rstd::prelude;
 
@@ -32,8 +32,8 @@ struct Options {
 struct State;
 // Use from one task and await close() after the last request, before destroying the runtime.
 class Client {
-    rstd::sync::Arc<State> state_;
-    explicit Client(rstd::sync::Arc<State> state);
+    Box<State> state_;
+    explicit Client(Box<State> state);
 
 public:
     Client(Client&&) noexcept;

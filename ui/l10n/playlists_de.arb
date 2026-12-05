@@ -1,0 +1,50 @@
+{
+  "@@locale": "de",
+  "title": "Wiedergabelisten",
+  "hidden": "Ausgeblendete Hintergrundbilder",
+  "create": "Wiedergabeliste erstellen",
+  "create_smart": "Intelligente Wiedergabeliste erstellen",
+  "smart": "Intelligente Wiedergabeliste",
+  "empty": "Keine Wiedergabelisten gefunden",
+  "all_tip": "Gilt auch für später angeschlossene Bildschirme",
+  "untitled": "Unbenannt",
+  "no_targets": "Keine Bildschirme",
+  "play": "Wiedergabeliste abspielen",
+  "pause": "Wiedergabeliste anhalten",
+  "edit": "Wiedergabeliste bearbeiten",
+  "edit_wallpapers": "Hintergrundbilder bearbeiten",
+  "remove": "Wiedergabeliste löschen",
+  "all": "Alle",
+  "canvas_members": "{first} von {second} Mitgliedern verbunden",
+  "@canvas_members": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "waiting": "Warten auf passende Hintergrundbilder",
+  "new_playlist": "Neue Wiedergabeliste",
+  "created": "Wiedergabeliste erstellt",
+  "create_failed": "Erstellen der Wiedergabeliste fehlgeschlagen",
+  "deleted": "Wiedergabeliste gelöscht",
+  "delete_failed": "Aktualisierung der Wiedergabeliste fehlgeschlagen",
+  "playback_failed": "Wiedergabe der Wiedergabeliste fehlgeschlagen",
+  "refresh": "Aktualisieren",
+  "unhide": "Einblenden",
+  "unhidden": "Eingeblendet",
+  "unhide_failed": "Einblenden fehlgeschlagen",
+  "hidden_empty": "Keine ausgeblendeten Hintergrundbilder",
+  "hidden_load_failed": "Ausgeblendete Hintergrundbilder konnten nicht geladen werden",
+  "wallpaper_count": "{count, plural, one {# Hintergrundbild} other {# Hintergrundbilder}}",
+  "@wallpaper_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

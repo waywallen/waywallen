@@ -1,0 +1,105 @@
+{
+  "@@locale": "de",
+  "status": "Status",
+  "plugins": "Plugins",
+  "settings": "Einstellungen",
+  "about": "Über",
+  "logs": "Protokolle",
+  "exit": "Beenden",
+  "failed_to_stop_daemon": "Daemon konnte nicht beendet werden",
+  "unknown": "unbekannt",
+  "healthy": "in Ordnung",
+  "starting": "startet",
+  "playing": "läuft",
+  "paused": "angehalten",
+  "muted": "stumm",
+  "stopping": "wird beendet",
+  "stopped": "beendet",
+  "killed": "zwangsbeendet",
+  "failed": "fehlgeschlagen",
+  "kill_renderer": "Renderer beenden?",
+  "kill_message": "Den Renderer-Prozess\n„{renderer}“ beenden?\nUngespeicherter Bildzustand kann verloren gehen.",
+  "@kill_message": {
+    "placeholders": {
+      "renderer": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon": "Daemon",
+  "service": "Dienst:",
+  "state": "Status:",
+  "renderers": "Renderer",
+  "mute_all": "Alle stummschalten",
+  "pause_all": "Alle anhalten",
+  "stop_all": "Alle stoppen",
+  "no_renderers": "Keine Renderer",
+  "keep": "behalten",
+  "components": "Komponenten",
+  "supported_types": "Unterstützte Typen: {types}",
+  "@supported_types": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "no_components": "Keine Komponenten",
+  "daemon_log": "Daemon-Protokoll",
+  "refresh": "Aktualisieren",
+  "copy": "Kopieren",
+  "copied_to_clipboard": "In die Zwischenablage kopiert",
+  "the_log_is_empty": "Das Protokoll ist leer.",
+  "loading": "Wird geladen",
+  "waiting": "Wartet",
+  "hang": "Hängt",
+  "issue": "Problem",
+  "waiting_for_the_first_frame": "Warten auf das erste Bild",
+  "waiting_for_a_display_to_release_a_frame": "Warten, bis ein Bildschirm ein Bild freigibt",
+  "renderer_stopped_producing_frames": "Der Renderer liefert keine Bilder mehr",
+  "display_release_state_could_not_be_recovered": "Der Freigabezustand des Bildschirms konnte nicht wiederhergestellt werden",
+  "runtime_detail": "Laufzeitproblem: {reason}",
+  "@runtime_detail": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "runtime_issue": "Laufzeitproblem",
+  "related_display": "\nBetroffener Bildschirm: #{display}",
+  "@related_display": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_driver": "Treiber: {driver}",
+  "@gpu_driver": {
+    "placeholders": {
+      "driver": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_pci": "PCI: {pci}",
+  "@gpu_pci": {
+    "placeholders": {
+      "pci": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_node": "Render-Knoten: {node}",
+  "@gpu_node": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "Abbrechen",
+  "close": "Schließen",
+  "ok": "OK"
+}

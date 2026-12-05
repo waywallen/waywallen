@@ -1,0 +1,105 @@
+{
+  "@@locale": "ru",
+  "status": "Состояние",
+  "plugins": "Плагины",
+  "settings": "Настройки",
+  "about": "О программе",
+  "logs": "Журналы",
+  "exit": "Выход",
+  "failed_to_stop_daemon": "Не удалось остановить демон",
+  "unknown": "неизвестно",
+  "healthy": "в норме",
+  "starting": "запускается",
+  "playing": "воспроизводится",
+  "paused": "на паузе",
+  "muted": "без звука",
+  "stopping": "останавливается",
+  "stopped": "остановлен",
+  "killed": "завершён принудительно",
+  "failed": "сбой",
+  "kill_renderer": "Завершить рендерер?",
+  "kill_message": "Остановить процесс рендерера\n«{renderer}»?\nНесохранённое состояние кадров может быть потеряно.",
+  "@kill_message": {
+    "placeholders": {
+      "renderer": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon": "Демон",
+  "service": "Служба:",
+  "state": "Состояние:",
+  "renderers": "Рендереры",
+  "mute_all": "Заглушить всё",
+  "pause_all": "Приостановить всё",
+  "stop_all": "Остановить всё",
+  "no_renderers": "Рендереров нет",
+  "keep": "сохранён",
+  "components": "Компоненты",
+  "supported_types": "Поддерживаемые типы: {types}",
+  "@supported_types": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "no_components": "Компонентов нет",
+  "daemon_log": "Журнал демона",
+  "refresh": "Обновить",
+  "copy": "Копировать",
+  "copied_to_clipboard": "Скопировано в буфер обмена",
+  "the_log_is_empty": "Журнал пуст.",
+  "loading": "Загрузка",
+  "waiting": "Ожидание",
+  "hang": "Зависание",
+  "issue": "Проблема",
+  "waiting_for_the_first_frame": "Ожидание первого кадра",
+  "waiting_for_a_display_to_release_a_frame": "Ожидание, пока монитор освободит кадр",
+  "renderer_stopped_producing_frames": "Рендерер перестал выдавать кадры",
+  "display_release_state_could_not_be_recovered": "Не удалось восстановить состояние освобождения кадров",
+  "runtime_detail": "Проблема в работе: {reason}",
+  "@runtime_detail": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "runtime_issue": "Проблема в работе",
+  "related_display": "\nСвязанный монитор: №{display}",
+  "@related_display": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_driver": "Драйвер: {driver}",
+  "@gpu_driver": {
+    "placeholders": {
+      "driver": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_pci": "PCI: {pci}",
+  "@gpu_pci": {
+    "placeholders": {
+      "pci": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_node": "Узел рендеринга: {node}",
+  "@gpu_node": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "Отмена",
+  "close": "Закрыть",
+  "ok": "ОК"
+}

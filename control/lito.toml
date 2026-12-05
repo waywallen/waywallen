@@ -1,0 +1,20 @@
+[package]
+name = "waywallen-control"
+version.workspace = true
+
+[lib]
+name = "waywallen-control"
+module = "waywallen.control"
+archive = "waywallen_control"
+path = "src/mod.cppm"
+source-root = "src"
+
+[dependencies]
+liproto = { version = "0.1.1", pub = true }
+liproto-codegen = { version = "0.1.1", usage = "tool" }
+
+[external-sources.waywallen-control]
+workspace = true
+
+[build-tools.protoc]
+path = "protoc"

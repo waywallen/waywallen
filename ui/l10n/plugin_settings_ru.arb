@@ -1,0 +1,15 @@
+{
+  "@@locale": "ru",
+  "title": "Настройка: {value}",
+  "general": "Основные",
+  "reset": "Сбросить",
+  "apply": "Применить",
+  "auto_": "Авто",
+  "custom": "Своё",
+  "origin": "Исходное",
+  "restart": "Требуется перезапуск рендерера",
+  "back": "Назад",
+  "driver": "Драйвер: {value}",
+  "pci": "PCI: {value}",
+  "render_node": "Узел рендеринга: {value}"
+}

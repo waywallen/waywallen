@@ -11,7 +11,7 @@ pub(crate) fn spawn_ui(state: &DaemonContext) -> bool {
 
 /// Raise an existing UI if present, otherwise spawn one.
 /// Uses a pending SNI xdg-activation token when the tray host provided one
-/// (Wayland). On X11 the token is empty and Raise still restores via Qt.
+/// On X11 the token is empty and the UI restores its window directly.
 pub(crate) async fn open_or_raise_ui(state: &DaemonContext) -> bool {
     let token = state
         .xdg_activation_token
