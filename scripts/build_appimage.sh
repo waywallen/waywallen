@@ -313,6 +313,7 @@ cp -rv "$CONDA_PREFIX/lib/qt6/plugins/wayland-graphics-integration-client" "$APP
 cp -v "$CONDA_PREFIX/lib/libstdc++.so.6" "$APPDIR/usr/lib/"
 cp -v "$CONDA_PREFIX/lib/libgcc_s.so.1" "$APPDIR/usr/lib/"
 cp -v "$CONDA_PREFIX/lib/libopenal.so.1" "$APPDIR/usr/lib/"
+cp -v "$CONDA_PREFIX/lib/liblz4.so.1" "$APPDIR/usr/lib/"
 
 pushd "$APPDIR"
 rm -rf ./usr/lib/qt6
