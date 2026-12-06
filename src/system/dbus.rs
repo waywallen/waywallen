@@ -1,8 +1,9 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::StreamExt;
-use zbus::fdo::RequestNameFlags;
+use zbus::fdo::{self, DBusProxy, RequestNameFlags};
 use zbus::names::WellKnownName;
 use zbus::{interface, Connection, SignalContext};
 
@@ -11,8 +12,14 @@ use crate::model::repo::WallpaperSelector;
 use crate::tasks::TaskState;
 use crate::DaemonContext;
 
+use super::is_flatpak;
+
 pub const BUS_NAME: &str = "org.waywallen.waywallen.Daemon";
 pub const OBJECT_PATH: &str = "/org/waywallen/waywallen/Daemon";
+
+const FLATPAK_DOCUMENTS_MOUNT: &str = "/run/flatpak/doc";
+const HANDOFF_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
+const HANDOFF_EXIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Daemon1 {
     app: Arc<DaemonContext>,
@@ -224,6 +231,33 @@ impl Daemon1 {
         self.app.shutdown_now();
     }
 
+    /// A new Flatpak sandbox can replace this instance after its document
+    /// portal mount disconnects. Inspect the mount from this sandbox.
+    async fn prepare_flatpak_handoff(&self) -> bool {
+        if !is_flatpak() {
+            return false;
+        }
+        if *self.app.shutdown_subscribe().borrow() {
+            return true;
+        }
+
+        match tokio::fs::metadata(FLATPAK_DOCUMENTS_MOUNT).await {
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(libc::ENOTCONN | libc::ECONNABORTED)
+                ) =>
+            {
+                log::info!(
+                    "Flatpak document portal mount disconnected; handing off to a new instance"
+                );
+                self.app.shutdown_now();
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Snapshot of background tasks tracked by the daemon. Returns one
     /// row per task; rows are not sorted (the registry is a HashMap).
     fn cancel_task(&self, id: u64) -> bool {
@@ -270,12 +304,17 @@ pub async fn acquire_or_handoff(ui_path: Option<&Path>) -> Connection {
     };
 
     let name: WellKnownName<'_> = WellKnownName::try_from(BUS_NAME).expect("valid bus name");
-    // zbus 4 maps `Exists` / `InQueue` to error variants; only the
-    // primary-owner reply means this process owns the name.
-    match conn
-        .request_name_with_flags(name, RequestNameFlags::DoNotQueue.into())
-        .await
-    {
+    let flags = RequestNameFlags::DoNotQueue.into();
+    let mut claimed = conn.request_name_with_flags(name.clone(), flags).await;
+    if matches!(claimed, Err(zbus::Error::NameTaken)) && is_flatpak() {
+        claimed = match wait_for_flatpak_handoff(&conn, &name).await {
+            Ok(true) => conn.request_name_with_flags(name, flags).await,
+            Ok(false) => claimed,
+            Err(error) => Err(error),
+        };
+    }
+
+    match claimed {
         Ok(_) => conn,
         Err(zbus::Error::NameTaken) => {
             let Some(ui) = ui_path else {
@@ -289,10 +328,73 @@ pub async fn acquire_or_handoff(ui_path: Option<&Path>) -> Connection {
             std::process::exit(1);
         }
         Err(e) => {
-            eprintln!("waywallen: dbus RequestName failed: {e}");
+            eprintln!("waywallen: failed to acquire daemon name: {e}");
             std::process::exit(1);
         }
     }
+}
+
+/// Return whether the contender should retry claiming the daemon name.
+async fn wait_for_flatpak_handoff(
+    conn: &Connection,
+    name: &WellKnownName<'_>,
+) -> zbus::Result<bool> {
+    let mount = tokio::time::timeout(
+        HANDOFF_CHECK_TIMEOUT,
+        tokio::fs::metadata(FLATPAK_DOCUMENTS_MOUNT),
+    )
+    .await;
+    if !matches!(mount, Ok(Ok(metadata)) if metadata.is_dir()) {
+        return Ok(false);
+    }
+
+    let bus = DBusProxy::new(conn).await?;
+    // Subscribe before asking the old daemon to exit so a quick shutdown
+    // cannot be missed. Address the request to that exact instance.
+    let mut changes = bus
+        .receive_name_owner_changed_with_args(&[(0, name.as_str())])
+        .await?;
+    let owner = match bus.get_name_owner(name.clone().into()).await {
+        Ok(owner) => owner,
+        Err(fdo::Error::NameHasNoOwner(_)) => return Ok(true),
+        Err(error) => return Err(error.into()),
+    };
+    let daemon = zbus::Proxy::new(
+        conn,
+        owner.clone(),
+        OBJECT_PATH,
+        "org.waywallen.waywallen.Daemon1",
+    )
+    .await?;
+    let response = tokio::time::timeout(
+        HANDOFF_CHECK_TIMEOUT,
+        daemon.call::<_, _, bool>("PrepareFlatpakHandoff", &()),
+    )
+    .await;
+    match response {
+        Ok(Ok(true)) => {}
+        Ok(Ok(false)) => return Ok(false),
+        Ok(Err(error)) => {
+            // An older daemon may lack the method, or an exiting daemon may
+            // have lost its connection before it could answer.
+            log::debug!("Flatpak daemon handoff check failed: {error}");
+            return Ok(true);
+        }
+        Err(_) => return Ok(false),
+    }
+
+    tokio::time::timeout(HANDOFF_EXIT_TIMEOUT, async {
+        while let Some(change) = changes.next().await {
+            if change.args()?.old_owner.as_ref() == Some(&owner) {
+                return Ok(true);
+            }
+        }
+        Err(zbus::Error::Failure(
+            "D-Bus disconnected during Flatpak daemon handoff".into(),
+        ))
+    })
+    .await
+    .map_err(|_| zbus::Error::Failure("timed out waiting for old Flatpak daemon to exit".into()))?
 }
 
 /// Publish the `Daemon1` interface on a connection that already owns

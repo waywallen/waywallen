@@ -5,7 +5,8 @@ use ashpd::desktop::background::Background;
 use crate::error::{Error, Result};
 use crate::settings::SettingsStore;
 
-const FLATPAK_ID_ENV: &str = "FLATPAK_ID";
+use super::is_flatpak;
+
 const AUTOSTART_COMMAND: [&str; 2] = ["waywallen", "--no-ui"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,10 +120,6 @@ pub struct Status {
     pub enabled: bool,
     pub supported: bool,
     pub unavailable_reason: String,
-}
-
-fn is_flatpak() -> bool {
-    std::env::var_os(FLATPAK_ID_ENV).is_some_and(|id| !id.is_empty())
 }
 
 #[cfg(test)]
