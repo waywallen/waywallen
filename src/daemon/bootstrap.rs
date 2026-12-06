@@ -645,9 +645,10 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
         None => log::info!("waywallen-ui not found, running headless"),
     }
 
-    // Publish the Daemon1 interface on the connection we already own.
+    // Keep the original connection alive until after the instance lock is
+    // released, so a waiting Flatpak can claim both without racing cleanup.
     let dbus_conn = system::dbus::serve(
-        dbus_conn,
+        dbus_conn.clone(),
         state.clone(),
         display_sock_path.to_string_lossy().into_owned(),
     )
