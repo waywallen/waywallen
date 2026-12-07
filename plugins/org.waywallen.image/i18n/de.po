@@ -15,7 +15,7 @@ msgstr "Immer hell"
 
 #: plugin.toml
 msgid "Custom resolution"
-msgstr ""
+msgstr "Benutzerdefinierte Auflösung"
 
 #: main.lua:16
 msgid "Desktop wallpapers"
