@@ -1,4 +1,5 @@
 helpers/waywallen-sketchfab-prepare
+i18n/pt-BR.po
 i18n/zh-CN.po
 main.lua
 plugin.toml

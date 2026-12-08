@@ -16,6 +16,7 @@ lito.install({
     { source = "main.lua", destination = plugin_path("main.lua") },
     { source = "gltf/source.lua", destination = plugin_path("gltf/source.lua") },
     { source = "gltf/wallpaper.lua", destination = plugin_path("gltf/wallpaper.lua") },
+    { source = "i18n/pt-BR.po", destination = plugin_path("i18n/pt-BR.po") },
     { source = "i18n/zh-CN.po", destination = plugin_path("i18n/zh-CN.po") },
   },
   inventories = {

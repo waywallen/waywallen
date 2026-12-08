@@ -30,6 +30,7 @@ qt.translations({
     "i18n/waywallen_fr.ts",
     "i18n/waywallen_es.ts",
     "i18n/waywallen_uk.ts",
+    "i18n/waywallen_pt_BR.ts",
   },
   resource_prefix = "/i18n",
 })

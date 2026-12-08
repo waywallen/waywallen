@@ -1,6 +1,7 @@
 ../../../../bin/waywallen-gltf-renderer
 gltf/source.lua
 gltf/wallpaper.lua
+i18n/pt-BR.po
 i18n/zh-CN.po
 main.lua
 plugin.toml
