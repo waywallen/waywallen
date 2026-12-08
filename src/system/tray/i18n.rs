@@ -23,9 +23,11 @@ fn catalog_for(language: &str) -> Option<Catalog> {
         return None;
     }
 
-    // Qt shortens the default Simplified Chinese locale to `zh` in BCP 47 tags.
-    if normalized == "zh" {
-        normalized = "zh_cn".to_string();
+    // Qt drops the default region from BCP 47 tags: `zh_CN` becomes `zh`, `pt_BR` becomes `pt`.
+    match normalized.as_str() {
+        "zh" => normalized = "zh_cn".to_string(),
+        "pt" => normalized = "pt_br".to_string(),
+        _ => {}
     }
 
     loop {
@@ -131,7 +133,9 @@ mod tests {
     fn catalog_selection_does_not_fall_back_to_another_region() {
         assert_eq!(catalog_for("zh"), catalog_for("zh-CN"));
         assert!(catalog_for("zh").is_some());
-        for language in ["zh-TW", "zh-HK", "zh-SG", "zh-Hant-TW"] {
+        assert_eq!(catalog_for("pt"), catalog_for("pt-BR"));
+        assert!(catalog_for("pt").is_some());
+        for language in ["zh-TW", "zh-HK", "zh-SG", "zh-Hant-TW", "pt-PT"] {
             assert!(catalog_for(language).is_none(), "{language}");
         }
         assert_eq!(catalog_for("de-AT"), catalog_for("de"));
