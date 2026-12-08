@@ -257,7 +257,11 @@ APPRUN_TMP="$(mktemp -t waywallen-AppRun.XXXXXX)"
 trap 'rm -f "$APPRUN_TMP"' EXIT
 cat > "$APPRUN_TMP" <<'APPEOF'
 #!/usr/bin/env bash
-HERE="$(dirname "$(readlink -f "$0")")"
+SELF="$(readlink -f "$0")"
+HERE="$(dirname "$SELF")"
+# Login startup must go through this script: an extracted AppDir has no $APPIMAGE,
+# and the bare binary starts without the library path that plugin renderers need.
+export WAYWALLEN_LAUNCHER="$SELF"
 export LD_LIBRARY_PATH="$HERE/usr/lib:${LD_LIBRARY_PATH:-}"
 export QT_PLUGIN_PATH="$HERE/usr/plugins:${QT_PLUGIN_PATH:-}"
 export QML2_IMPORT_PATH="$HERE/usr/qml:${QML2_IMPORT_PATH:-}"
