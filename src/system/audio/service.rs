@@ -19,7 +19,7 @@ use crate::wallframe::routing::Router;
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const DISPATCH_INTERVAL: Duration = Duration::from_millis(33);
 const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(5);
-const INACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(100);
+const PLAYBACK_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,10 +212,7 @@ impl AudioService {
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
                     }
-                    _ = dispatch.tick() => {
-                        if !capture_enabled {
-                            continue;
-                        }
+                    _ = dispatch.tick(), if capture_enabled && capture_demand => {
                         let Some(frame) = frame_rx.borrow_and_update().clone() else {
                             continue;
                         };
@@ -350,6 +347,23 @@ async fn send_end(manager: &RendererManager, generation: u64, sequence: u64) {
     }
 }
 
+fn time_until(deadline: Option<Instant>) -> Option<Duration> {
+    deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()))
+}
+
+/// Without a timeout, the worker sleeps until the next command.
+fn wait_for_command<T>(
+    commands: &std::sync::mpsc::Receiver<T>,
+    timeout: Option<Duration>,
+) -> Result<T, std::sync::mpsc::RecvTimeoutError> {
+    match timeout {
+        Some(timeout) => commands.recv_timeout(timeout),
+        None => commands
+            .recv()
+            .map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected),
+    }
+}
+
 fn run_worker<F>(
     commands: std::sync::mpsc::Receiver<CaptureWorkerCommand>,
     frames: watch::Sender<Option<AudioPcmWindow>>,
@@ -368,15 +382,14 @@ fn run_worker<F>(
     let mut unavailable_latched = false;
 
     loop {
-        let timeout = if demand {
-            ACTIVE_POLL_INTERVAL
+        let timeout = if !demand {
+            time_until(idle_deadline)
+        } else if backend.is_some() {
+            Some(ACTIVE_POLL_INTERVAL)
         } else {
-            idle_deadline
-                .map(|deadline| deadline.saturating_duration_since(Instant::now()))
-                .unwrap_or(INACTIVE_POLL_INTERVAL)
-                .min(INACTIVE_POLL_INTERVAL)
+            time_until(retry_deadline)
         };
-        match commands.recv_timeout(timeout) {
+        match wait_for_command(&commands, timeout) {
             Ok(CaptureWorkerCommand::Configure {
                 enabled: next_enabled,
                 demanded,
@@ -462,6 +475,7 @@ fn run_worker<F>(
                     log::warn!("audio response unavailable: {error}");
                     unavailable_latched = permanent;
                     if permanent {
+                        retry_deadline = None;
                         states.send_replace(AudioServiceState::Closed);
                     } else {
                         retry_deadline = Some(Instant::now() + backoff);
@@ -509,7 +523,14 @@ fn run_playback_worker<F>(
     let mut unavailable_latched = false;
 
     loop {
-        match commands.recv_timeout(INACTIVE_POLL_INTERVAL) {
+        let timeout = if !demand {
+            None
+        } else if backend.is_some() {
+            Some(PLAYBACK_POLL_INTERVAL)
+        } else {
+            time_until(retry_deadline)
+        };
+        match wait_for_command(&commands, timeout) {
             Ok(PlaybackWorkerCommand::Demand(next)) => {
                 if next == demand {
                     continue;
@@ -553,7 +574,9 @@ fn run_playback_worker<F>(
                     );
                     log::warn!("other audio unavailable: {error}");
                     unavailable_latched = permanent;
-                    if !permanent {
+                    if permanent {
+                        retry_deadline = None;
+                    } else {
                         retry_deadline = Some(Instant::now() + backoff);
                         backoff = (backoff * 2).min(MAX_BACKOFF);
                     }
@@ -852,5 +875,82 @@ mod tests {
         assert_eq!(attempts.load(Ordering::Relaxed), 2);
         commands_tx.send(CaptureWorkerCommand::Shutdown).unwrap();
         worker.join().unwrap();
+    }
+
+    // The first open fails temporarily, the second one for good.
+    fn failing_open(attempts: &AtomicUsize) -> CaptureError {
+        let kind = match attempts.fetch_add(1, Ordering::Relaxed) {
+            0 => CaptureErrorKind::ServerUnavailable,
+            _ => CaptureErrorKind::LibraryUnavailable,
+        };
+        CaptureError {
+            kind,
+            message: "unavailable".into(),
+        }
+    }
+
+    fn thread_cpu_time() -> Duration {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        assert_eq!(
+            unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) },
+            0
+        );
+        Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+    }
+
+    #[test]
+    fn capture_retries_after_backoff_then_sleeps_when_latched() {
+        let (commands_tx, commands_rx) = std::sync::mpsc::channel();
+        let (frames_tx, _) = watch::channel(None);
+        let (states_tx, _) = watch::channel(AudioServiceState::Closed);
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let test_attempts = Arc::clone(&attempts);
+        let worker = std::thread::spawn(move || {
+            run_worker(
+                commands_rx,
+                frames_tx,
+                states_tx,
+                Duration::from_millis(10),
+                move || Err(failing_open(&test_attempts)),
+            );
+            thread_cpu_time()
+        });
+        configure_capture(&commands_tx, true, true);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(attempts.load(Ordering::Relaxed), 1);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(attempts.load(Ordering::Relaxed), 2);
+
+        // Closing the channel ends a sleeping worker.
+        drop(commands_tx);
+        assert!(worker.join().unwrap() < Duration::from_millis(200));
+    }
+
+    #[test]
+    fn playback_retries_after_backoff_then_sleeps_when_latched() {
+        let (commands_tx, commands_rx) = std::sync::mpsc::channel();
+        let (states_tx, _states_rx) = watch::channel(false);
+        let (_ownership_tx, ownership_rx) = watch::channel(Default::default());
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let test_attempts = Arc::clone(&attempts);
+        let worker = std::thread::spawn(move || {
+            run_playback_worker(commands_rx, states_tx, ownership_rx, move || {
+                Err(failing_open(&test_attempts))
+            });
+            thread_cpu_time()
+        });
+        commands_tx
+            .send(PlaybackWorkerCommand::Demand(true))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(attempts.load(Ordering::Relaxed), 1);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(attempts.load(Ordering::Relaxed), 2);
+
+        drop(commands_tx);
+        assert!(worker.join().unwrap() < Duration::from_millis(200));
     }
 }
