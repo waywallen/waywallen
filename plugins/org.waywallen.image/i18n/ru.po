@@ -15,7 +15,7 @@ msgstr "Всегда светлый"
 
 #: plugin.toml
 msgid "Custom resolution"
-msgstr ""
+msgstr "Своё разрешение"
 
 #: main.lua:16
 msgid "Desktop wallpapers"

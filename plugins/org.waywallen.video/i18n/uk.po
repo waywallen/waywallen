@@ -11,7 +11,7 @@ msgstr "Звук"
 
 #: plugin.toml
 msgid "Custom resolution"
-msgstr ""
+msgstr "Власна роздільна здатність"
 
 #: plugin.toml
 msgid "Decoding"
