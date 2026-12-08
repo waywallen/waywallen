@@ -1,0 +1,254 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.sketchfab 0.1.0\nLanguage: uk\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage-Team: Ukrainian\nLast-Translator: Waywallen contributors\nPO-Revision-Date: 2026-12-07 00:00+0000\n"
+
+#: main.lua:44
+msgid "API Token"
+msgstr "API-токен"
+
+#: sketchfab/session.lua:79
+msgid "API Token expired"
+msgstr "Термін дії API-токена сплив"
+
+#: sketchfab/session.lua:61
+msgid "API Token not verified"
+msgstr "API-токен не перевірено"
+
+#: sketchfab/session.lua:85
+msgid "API Token verification failed"
+msgstr "Не вдалося перевірити API-токен"
+
+#: sketchfab/api.lua:12
+msgid "Animals & Pets"
+msgstr "Тварини й улюбленці"
+
+#: sketchfab/api.lua:58 sketchfab/api.lua:60
+msgid "Animated only"
+msgstr "Лише анімовані"
+
+#: sketchfab/map.lua:209
+msgid "Animations"
+msgstr "Анімації"
+
+#: sketchfab/api.lua:13
+msgid "Architecture"
+msgstr "Архітектура"
+
+#: sketchfab/api.lua:14
+msgid "Art & Abstract"
+msgstr "Мистецтво й абстракція"
+
+#: sketchfab/api.lua:37
+msgid "CC Attribution"
+msgstr "CC Зазначення авторства"
+
+#: sketchfab/api.lua:39
+msgid "CC Attribution-NoDerivs"
+msgstr "CC Зазначення авторства - Без похідних"
+
+#: sketchfab/api.lua:40
+msgid "CC Attribution-NonCommercial"
+msgstr "CC Зазначення авторства - Некомерційна"
+
+#: sketchfab/api.lua:42
+msgid "CC Attribution-NonCommercial-NoDerivs"
+msgstr "CC Зазначення авторства - Некомерційна - Без похідних"
+
+#: sketchfab/api.lua:41
+msgid "CC Attribution-NonCommercial-ShareAlike"
+msgstr "CC Зазначення авторства - Некомерційна - Поширення на тих самих умовах"
+
+#: sketchfab/api.lua:38
+msgid "CC Attribution-ShareAlike"
+msgstr "CC Зазначення авторства - Поширення на тих самих умовах"
+
+#: sketchfab/api.lua:43
+msgid "CC0 Public Domain"
+msgstr "CC0 Суспільне надбання"
+
+#: sketchfab/api.lua:15
+msgid "Cars & Vehicles"
+msgstr "Автомобілі й транспорт"
+
+#: sketchfab/map.lua:205
+msgid "Categories"
+msgstr "Категорії"
+
+#: sketchfab/api.lua:9
+msgid "Category"
+msgstr "Категорія"
+
+#: sketchfab/api.lua:16
+msgid "Characters & Creatures"
+msgstr "Персонажі й істоти"
+
+#: main.lua:45
+msgid "Copy the API Token from Sketchfab Settings → Password & API."
+msgstr "Скопіюйте API-токен у налаштуваннях Sketchfab → Password & API."
+
+#: sketchfab/session.lua:86
+msgid "Could not verify the Sketchfab API Token. Try again later."
+msgstr "Не вдалося перевірити API-токен Sketchfab. Спробуйте пізніше."
+
+#: sketchfab/api.lua:17
+msgid "Cultural Heritage & History"
+msgstr "Культурна спадщина й історія"
+
+#: sketchfab/map.lua:210
+msgid "Downloadable"
+msgstr "Можна завантажити"
+
+#: sketchfab/api.lua:18
+msgid "Electronics & Gadgets"
+msgstr "Електроніка й гаджети"
+
+#: sketchfab/map.lua:208
+msgid "Faces"
+msgstr "Грані"
+
+#: sketchfab/api.lua:19
+msgid "Fashion & Style"
+msgstr "Мода й стиль"
+
+#: sketchfab/api.lua:20
+msgid "Food & Drink"
+msgstr "Їжа й напої"
+
+#: sketchfab/api.lua:21
+msgid "Furniture & Home"
+msgstr "Меблі й дім"
+
+#: sketchfab/map.lua:212
+msgid "GLB archive"
+msgstr "Архів GLB"
+
+#: sketchfab/session.lua:132 sketchfab/session.lua:59 sketchfab/session.lua:9
+msgid "Guest mode"
+msgstr "Гостьовий режим"
+
+#: sketchfab/api.lua:53
+msgid "Last 31 days"
+msgstr "За останній 31 день"
+
+#: sketchfab/api.lua:52
+msgid "Last 7 days"
+msgstr "За останні 7 днів"
+
+#: sketchfab/api.lua:51
+msgid "Last day"
+msgstr "За останню добу"
+
+#: sketchfab/api.lua:34 sketchfab/map.lua:202
+msgid "License"
+msgstr "Ліцензія"
+
+#: sketchfab/map.lua:203
+msgid "License requirements"
+msgstr "Умови ліцензії"
+
+#: main.lua:35
+msgid "Log in to Sketchfab"
+msgstr "Увійти до Sketchfab"
+
+#: main.lua:14
+msgid "Log in with a Sketchfab API Token to download models."
+msgstr "Щоб завантажувати моделі, увійдіть з API-токеном Sketchfab."
+
+#: main.lua:13
+msgid "Login required"
+msgstr "Потрібен вхід"
+
+#: main.lua:73
+msgid "Most liked"
+msgstr "Найбільше вподобань"
+
+#: main.lua:74
+msgid "Most viewed"
+msgstr "Найбільше переглядів"
+
+#: sketchfab/api.lua:22
+msgid "Music"
+msgstr "Музика"
+
+#: sketchfab/api.lua:23
+msgid "Nature & Plants"
+msgstr "Природа й рослини"
+
+#: sketchfab/api.lua:24
+msgid "News & Politics"
+msgstr "Новини й політика"
+
+#: sketchfab/api.lua:25
+msgid "People"
+msgstr "Люди"
+
+#: sketchfab/api.lua:26
+msgid "Places & Travel"
+msgstr "Місця й подорожі"
+
+#: sketchfab/api.lua:48
+msgid "Publication date"
+msgstr "Дата публікації"
+
+#: main.lua:72
+msgid "Recently published"
+msgstr "Нещодавно опубліковані"
+
+#: main.lua:71
+msgid "Relevance"
+msgstr "За релевантністю"
+
+#: main.lua:55
+msgid "Remove API Token"
+msgstr "Видалити API-токен"
+
+#: sketchfab/api.lua:27
+msgid "Science & Technology"
+msgstr "Наука й технології"
+
+#: sketchfab/api.lua:70 sketchfab/api.lua:72
+msgid "Show restricted content"
+msgstr "Показувати вміст для дорослих"
+
+#: sketchfab/session.lua:127 sketchfab/session.lua:90
+msgid "Signed in as %1"
+msgstr "Ви увійшли як %1"
+
+#: main.lua:46
+msgid "Sketchfab API Token"
+msgstr "API-токен Sketchfab"
+
+#: main.lua:8
+msgid "Sketchfab account"
+msgstr "Обліковий запис Sketchfab"
+
+#: sketchfab/api.lua:28
+msgid "Sports & Fitness"
+msgstr "Спорт і фітнес"
+
+#: sketchfab/api.lua:64 sketchfab/api.lua:66
+msgid "Staff picks only"
+msgstr "Лише вибір редакції"
+
+#: main.lua:25
+msgid "Status"
+msgstr "Стан"
+
+#: sketchfab/map.lua:214
+msgid "USDZ archive"
+msgstr "Архів USDZ"
+
+#: main.lua:36
+msgid "Use your Sketchfab API Token from https://sketchfab.com/settings/password. Do not enter your password or Epic Games token."
+msgstr "Використовуйте API-токен Sketchfab зі сторінки https://sketchfab.com/settings/password. Не вводьте пароль або токен Epic Games."
+
+#: sketchfab/map.lua:207
+msgid "Vertices"
+msgstr "Вершини"
+
+#: sketchfab/api.lua:29
+msgid "Weapons & Military"
+msgstr "Зброя й армія"
+
+#: sketchfab/map.lua:213
+msgid "glTF archive"
+msgstr "Архів glTF"
