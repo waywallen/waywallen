@@ -1,0 +1,70 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.image 0.6.2\nLanguage: pl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: main.lua:20
+msgid "A directory containing image files. Subdirectories up to two levels deep are also scanned. Supported formats: PNG, JPEG, WebP, BMP, TIFF, AVIF, GIF. Auto-detect also finds installed KDE and GNOME system wallpapers."
+msgstr "Katalog z plikami obrazów. Skanowane są również podkatalogi do dwóch poziomów w głąb. Obsługiwane formaty: PNG, JPEG, WebP, BMP, TIFF, AVIF, GIF. Automatyczne wykrywanie znajduje też zainstalowane systemowe tapety KDE i GNOME."
+
+#: image/wallpaper.lua:17
+msgid "Always dark"
+msgstr "Zawsze ciemny"
+
+#: image/wallpaper.lua:16
+msgid "Always light"
+msgstr "Zawsze jasny"
+
+#: plugin.toml
+msgid "Custom resolution"
+msgstr "Własna rozdzielczość"
+
+#: main.lua:16
+msgid "Desktop wallpapers"
+msgstr "Tapety pulpitu"
+
+#: plugin.toml
+msgid "Frame rate"
+msgstr "Liczba klatek na sekundę"
+
+#: main.lua:19
+msgid "Image Folder"
+msgstr "Katalog obrazów"
+
+#: main.lua:16
+msgid "Image files"
+msgstr "Pliki obrazów"
+
+#: plugin.toml
+msgid "Render node"
+msgstr "Węzeł renderowania"
+
+#: plugin.toml
+msgid "Rendering"
+msgstr "Renderowanie"
+
+#: plugin.toml
+msgid "Resolution"
+msgstr "Rozdzielczość"
+
+#: main.lua:17
+msgid "Scan image files or desktop wallpaper definitions such as KDE and GNOME wallpapers."
+msgstr "Skanuj pliki obrazów lub definicje tapet pulpitu, takie jak tapety KDE i GNOME."
+
+#: main.lua:17
+msgid "Scan mode"
+msgstr "Tryb skanowania"
+
+#: image/wallpaper.lua:6
+msgid "Scheme color"
+msgstr "Kolor schematu"
+
+#: image/wallpaper.lua:15
+msgid "Simulated day and night"
+msgstr "Symulacja dnia i nocy"
+
+#: image/wallpaper.lua:13
+msgid "Wallpaper variant"
+msgstr "Wariant tapety"
+
+#: plugin.toml
+msgid "Image"
+msgstr "Obraz"
