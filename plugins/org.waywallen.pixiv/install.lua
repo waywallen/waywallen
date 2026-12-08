@@ -8,7 +8,12 @@ local files = {
     "pixiv/session_login.lua",
     "pixiv/map.lua",
     "pixiv/discover.lua",
+    "i18n/de.po",
+    "i18n/es.po",
+    "i18n/fr.po",
     "i18n/pt-BR.po",
+    "i18n/ru.po",
+    "i18n/uk.po",
     "i18n/zh-CN.po",
 }
 local installed = {}

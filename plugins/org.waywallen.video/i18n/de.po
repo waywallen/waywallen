@@ -11,7 +11,7 @@ msgstr "Audio"
 
 #: plugin.toml
 msgid "Custom resolution"
-msgstr ""
+msgstr "Benutzerdefinierte Auflösung"
 
 #: plugin.toml
 msgid "Decoding"

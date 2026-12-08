@@ -22,7 +22,12 @@ lito.install({
         { source = "sketchfab/session.lua", destination = plugin_path("sketchfab/session.lua") },
         { source = "sketchfab/source.lua", destination = plugin_path("sketchfab/source.lua") },
         { source = "sketchfab/wallpaper.lua", destination = plugin_path("sketchfab/wallpaper.lua") },
+        { source = "i18n/de.po", destination = plugin_path("i18n/de.po") },
+        { source = "i18n/es.po", destination = plugin_path("i18n/es.po") },
+        { source = "i18n/fr.po", destination = plugin_path("i18n/fr.po") },
         { source = "i18n/pt-BR.po", destination = plugin_path("i18n/pt-BR.po") },
+        { source = "i18n/ru.po", destination = plugin_path("i18n/ru.po") },
+        { source = "i18n/uk.po", destination = plugin_path("i18n/uk.po") },
         { source = "i18n/zh-CN.po", destination = plugin_path("i18n/zh-CN.po") },
     },
     inventories = {

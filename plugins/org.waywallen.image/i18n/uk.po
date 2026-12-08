@@ -15,7 +15,7 @@ msgstr "Завжди світлий"
 
 #: plugin.toml
 msgid "Custom resolution"
-msgstr ""
+msgstr "Власна роздільна здатність"
 
 #: main.lua:16
 msgid "Desktop wallpapers"
