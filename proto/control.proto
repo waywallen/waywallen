@@ -415,6 +415,35 @@ message RendererInstance {
   repeated RuntimeCondition conditions = 10;
   repeated RendererRuntimeTag runtime_tags = 11;
   RendererState state = 17;
+  // Frame-interval statistics measured by the daemon on arrival. Absent when
+  // the renderer has not delivered a frame yet.
+  FramePacing frame_pacing = 18;
+}
+
+// Rolling frame-interval statistics for one renderer. The daemon timestamps
+// each delivered frame on arrival, so these numbers describe the cadence seen
+// by the daemon without any tracing or extra IPC traffic.
+//
+// `window_frames` is the validity flag: when it is 0 the window holds no
+// interval (the renderer just started, or every gap so far was a
+// discontinuity) and the percentiles below are meaningless zeros. Gaps longer
+// than two seconds are discontinuities, not cadence: they are counted in
+// `dropped_intervals` and never enter the window.
+message FramePacing {
+  // Every frame recorded since the last reset, including the first one.
+  uint64 frames = 1;
+  // Intervals currently in the window.
+  uint32 window_frames = 2;
+  double mean_ms = 3;
+  double p50_ms = 4;
+  double p95_ms = 5;
+  double p99_ms = 6;
+  double max_ms = 7;
+  // Sum of the intervals in the window, in seconds. Divide this by
+  // `window_frames` for the window's mean rate.
+  double window_secs = 8;
+  // Gaps discarded as discontinuities since the last reset.
+  uint64 dropped_intervals = 9;
 }
 
 message RendererPlayRequest  { string renderer_id = 1; }

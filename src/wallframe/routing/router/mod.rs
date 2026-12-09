@@ -389,6 +389,9 @@ pub struct RendererSnapshot {
     pub texture_height: u32,
     pub runtime_tags: Vec<RendererRuntimeTag>,
     pub conditions: Vec<RuntimeCondition>,
+    /// Arrival cadence of the frames this renderer delivered. Zeroed until the
+    /// first frame arrives.
+    pub frame_pacing: crate::wallframe::renderer_manager::FramePacingSnapshot,
 }
 
 /// Read-only view of a registered display. Returned from
@@ -3165,6 +3168,10 @@ impl Router {
                 .get(id)
                 .cloned()
                 .unwrap_or_default(),
+            frame_pacing: handle
+                .as_ref()
+                .map(|handle| handle.frame_pacing())
+                .unwrap_or_default(),
         })
     }
 
@@ -3200,6 +3207,10 @@ impl Router {
                         .renderer_conditions
                         .get(&id)
                         .cloned()
+                        .unwrap_or_default(),
+                    frame_pacing: handle
+                        .as_ref()
+                        .map(|handle| handle.frame_pacing())
                         .unwrap_or_default(),
                 })
             })

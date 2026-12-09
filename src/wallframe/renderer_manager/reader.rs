@@ -16,6 +16,7 @@ pub(super) fn run_reader(
     pending_configure: Arc<StdMutex<Option<u32>>>,
     reported_state: Arc<StdMutex<RendererReportedState>>,
     progress: Arc<StdMutex<RendererProgress>>,
+    frame_pacing: Arc<StdMutex<FramePacing>>,
     reap_tx: tokio::sync::mpsc::UnboundedSender<(RendererId, RendererProcessGeneration)>,
 ) {
     // Any reader exit enqueues renderer eviction so stale ids do not remain
@@ -127,6 +128,11 @@ pub(super) fn run_reader(
                     state.first_frame_at = None;
                     state.last_frame_at = None;
                 }
+                // A new pool starts a new playback run; keep its cadence
+                // samples separate from the previous wallpaper's.
+                if let Ok(mut pacing) = frame_pacing.lock() {
+                    pacing.reset();
+                }
                 // A rebind retires acquire fences from the previous
                 // buffer_generation.
                 if let Ok(mut guard) = sync_fds.lock() {
@@ -150,6 +156,9 @@ pub(super) fn run_reader(
                 }
             }
         } else if let EventMsg::FrameReady { ref frame } = msg {
+            if let Ok(mut pacing) = frame_pacing.lock() {
+                pacing.record(Instant::now());
+            }
             // frame_ready always carries exactly one sync_fd: the codec
             // enforced expected_fds() == 1 before handing us `fds`.
             let mut taken = fds;
