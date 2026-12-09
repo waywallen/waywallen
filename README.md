@@ -25,6 +25,23 @@ It started life as a Wallpaper Engine plugin for KDE.
 
 ### Install
 
+**Autoinstall Script (KDE Only)**  
+Installs Waywallen, `waywallen-display` (KDE Plasma integration), and builds the `open-wallpaper-engine` plugin ZIP on Fedora, Debian/Ubuntu, and Arch-based distributions. Run as a normal user, not root:
+
+- **Stable release** ([install-waywallen-stable-KDE.sh](install-waywallen-stable-KDE.sh)): builds the latest release (or set `WAYWALLEN_TAG=vX.Y.Z`).
+- **Git / Upgrade** ([install-waywallen-git-KDE.sh](install-waywallen-git-KDE.sh)): builds from git `HEAD` and upgrades dependencies, toolchain, and installed Waywallen components when re-run.
+
+```bash
+# Stable release 
+curl -fsSL https://raw.githubusercontent.com/waywallen/waywallen/main/install-waywallen-stable-KDE.sh | bash
+
+# Git version (installs or upgrades everything)
+curl -fsSL https://raw.githubusercontent.com/waywallen/waywallen/main/install-waywallen-git-KDE.sh | bash
+```
+
+> [!NOTE]
+> After the script finishes, import the generated `org.waywallen.open-wallpaper-engine*.zip` from your `Downloads` directory in Waywallen's Plugins page.
+
 **Prebuilt binaries**  
 grab the latest AppImage from the [Releases page](https://github.com/waywallen/waywallen/releases).
 
