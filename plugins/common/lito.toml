@@ -6,12 +6,12 @@ version.workspace = true
 name = "waywallen-plugin-common"
 module = "waywallen.bridge"
 archive = "waywallen-plugin-common"
-sources = ["Bridge.cppm", "RunLoop.cppm", "RunLoop.cpp", "FrameRateLimit.cppm"]
+sources = ["Bridge.cppm", "RunLoop.cppm", "RunLoop.cpp", "FrameRateLimit.cppm", "AudioClockSmoother.cppm"]
 
 [[test]]
 name = "run-loop"
 module = "waywallen.plugin.tests"
-sources = ["tests/main.cppm", "tests/run_loop.cpp"]
+sources = ["tests/main.cppm", "tests/run_loop.cpp", "tests/audio_clock.cpp"]
 
 [usage]
 threads = true

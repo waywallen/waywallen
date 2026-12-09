@@ -18,6 +18,7 @@ import rstd.log;
 import wavsen.video;
 import wavsen.audio;
 import waywallen.bridge;
+import waywallen.plugin.audio_clock;
 import waywallen.plugin.frame_rate_limit;
 import waywallen.plugin.run_loop;
 
@@ -1513,12 +1514,15 @@ int run(int argc, char** argv) {
     rstd_info("waywallen-video-renderer: decoder mode = {}", kind_label(decoder->get()->kind()));
 
     /* --- Main loop ----------------------------------------------------- */
-    wavsen::video::Presenter presenter; // PTS-driven pacing.
+    waywallen::plugin::AudioClockSmoother audio_clock; // Smooth the quantised device clock.
+    wavsen::video::Presenter              presenter;   // PTS-driven pacing.
     (void)presenter.set_playback_rate(
         rstd::f64(static_cast<double>(host.playback_rate.load(std::memory_order_acquire))));
     if (auto* player = current_av_player()) {
-        presenter.set_external_clock([p = player] {
-            return p->current_time_seconds();
+        presenter.set_external_clock([p = player, &audio_clock, &host] {
+            const auto raw = p->current_time_seconds().to_primitive();
+            return rstd::f64(audio_clock.sample(
+                raw, static_cast<double>(host.playback_rate.load(std::memory_order_acquire))));
         });
     }
     wavsen::video::Nv12Frame frame;
@@ -1575,6 +1579,7 @@ int run(int argc, char** argv) {
                 decoder->get()->set_loop(host.loop_value.load(std::memory_order_acquire));
                 // Loop toggled — let the presenter re-baseline on next frame.
                 presenter.reset();
+                audio_clock.reset();
             }
 
             /* Runtime audio controls do not reopen the media decoder. */
@@ -1607,6 +1612,7 @@ int run(int argc, char** argv) {
                                          prev_pts,
                                          audio_runtime.volume_pct);
                 presenter.reset();
+                audio_clock.reset();
             }
             const bool audio_gate_open = host.audio_gate_open.load(std::memory_order_acquire);
             const bool paused_now      = host.paused.load(std::memory_order_acquire);
@@ -1629,6 +1635,7 @@ int run(int argc, char** argv) {
                 frame_rate_limit.reset();
                 pause_resume_pts = rstd::f64(-1.0);
                 presenter.reset();
+                audio_clock.reset();
             }
 
             /* hwdec change requested — apply at this loop boundary by
@@ -1680,6 +1687,7 @@ int run(int argc, char** argv) {
                         frame_rate_limit.reset();
                         hwaccel = new_h;
                         presenter.reset();
+                        audio_clock.reset();
                         // Video reopened at PTS 0 — keep audio aligned.
                         if (auto* player = current_av_player()) player->seek_to_start();
                         prev_pts = rstd::f64(-1.0);
@@ -1787,6 +1795,7 @@ int run(int argc, char** argv) {
                 frame_rate_limit.reset();
                 if (auto* player = current_av_player()) player->seek_to_start();
                 presenter.reset();
+                audio_clock.reset();
             }
             prev_pts = frame_pts;
 
