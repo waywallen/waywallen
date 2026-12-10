@@ -6,11 +6,16 @@ umask 022
 # Waywallen installer for Fedora, Debian/Ubuntu and Arch based distributions
 # with KDE Plasma. Run as a normal desktop user, never as root.
 #
+# Options:
+#   --skip-system-package-updates   Skip distribution package installation/updates
+#   -h, --help                      Show this help message and exit
+#
 # Environment overrides:
-#   WAYWALLEN_TAG=latest|vX.Y.Z   Waywallen release to build (default: latest).
-#                                 Pinned sub-repos are only used when the chosen
-#                                 release equals PINNED_TAG.
-#   LITO_PROFILE=plain|release    Lito build profile (default: plain)
+#   WAYWALLEN_TAG=latest|vX.Y.Z     Waywallen release to build (default: latest).
+#                                   Pinned sub-repos are only used when the chosen
+#                                   release equals PINNED_TAG.
+#   LITO_PROFILE=plain|release      Lito build profile (default: plain)
+#   SKIP_SYSTEM_PACKAGE_UPDATES=0|1 Skip distribution package steps (default: 0)
 
 # ------------------------------------------------------------
 # Configuration
@@ -40,6 +45,7 @@ LUA_SHA256='1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce'
 
 WAYWALLEN_TAG=${WAYWALLEN_TAG:-latest}
 LITO_PROFILE=${LITO_PROFILE:-plain}
+SKIP_SYSTEM_PACKAGE_UPDATES=${SKIP_SYSTEM_PACKAGE_UPDATES:-0}
 
 WORKDIR=''
 CURRENT_STEP='Initialisation'
@@ -54,6 +60,43 @@ LLVM_BIN_DIR=''
 error() { printf '%s[ERROR]%s %s\n' "$RED" "$NC" "$*" >&2; }
 warn() { printf '%s[WARN]%s %s\n' "$YELLOW" "$NC" "$*" >&2; }
 info() { printf '%s[INFO]%s %s\n' "$GREEN" "$NC" "$*"; }
+
+usage() {
+        cat <<'EOF'
+Usage: install-waywallen-stable-KDE.sh [OPTIONS]
+
+Options:
+  --skip-system-package-updates   Skip distro package manager upgrades/installs
+  -h, --help                      Show this help message and exit
+
+Environment overrides:
+  WAYWALLEN_TAG                   Waywallen release to build (default: latest)
+  LITO_PROFILE                    Lito build profile: plain|release (default: plain)
+  SKIP_SYSTEM_PACKAGE_UPDATES     Set to 1 to skip distro package steps (default: 0)
+EOF
+}
+
+parse_args() {
+        while (($# > 0)); do
+                case "$1" in
+                --skip-system-package-updates | --skip-system-packages)
+                        SKIP_SYSTEM_PACKAGE_UPDATES=1
+                        ;;
+                -h | --help)
+                        usage
+                        exit 0
+                        ;;
+                *)
+                        error "Unknown option: $1"
+                        usage >&2
+                        exit 1
+                        ;;
+                esac
+                shift
+        done
+}
+
+parse_args "$@"
 
 # ------------------------------------------------------------
 # Cleanup and signal handling
@@ -681,14 +724,21 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 CURRENT_STEP='Installing distribution dependencies'
 
-case "$DISTRO_FAMILY" in
-fedora) install_deps_fedora ;;
-debian) install_deps_debian ;;
-arch) install_deps_arch ;;
-*) warn "Skipping dependency installation (unknown distribution)." ;;
-esac
+if ((SKIP_SYSTEM_PACKAGE_UPDATES)); then
+        info "Skipping system package updates/installation (--skip-system-package-updates)."
+else
+        case "$DISTRO_FAMILY" in
+        fedora) install_deps_fedora ;;
+        debian) install_deps_debian ;;
+        arch) install_deps_arch ;;
+        *) warn "Skipping dependency installation (unknown distribution)." ;;
+        esac
+fi
 
 # Prefer the versioned LLVM toolchain when it was installed separately.
+if [[ -z "$LLVM_BIN_DIR" && -d "/usr/lib/llvm-${LLVM_APT_VERSION}/bin" ]]; then
+        LLVM_BIN_DIR="/usr/lib/llvm-${LLVM_APT_VERSION}/bin"
+fi
 if [[ -n "$LLVM_BIN_DIR" && -d "$LLVM_BIN_DIR" ]]; then
         export PATH="$LLVM_BIN_DIR:$PATH"
 fi

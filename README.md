@@ -39,6 +39,8 @@ curl -fsSL https://raw.githubusercontent.com/waywallen/waywallen/main/install-wa
 curl -fsSL https://raw.githubusercontent.com/waywallen/waywallen/main/install-waywallen-git-KDE.sh | bash
 ```
 
+Pass `--skip-system-package-updates` (e.g. `./install-waywallen-git-KDE.sh --skip-system-package-updates` or `curl -fsSL <url> | bash -s -- --skip-system-package-updates`) to skip system package installs/upgrades.
+
 > [!NOTE]
 > After the script finishes, import the generated `org.waywallen.open-wallpaper-engine*.zip` from your `Downloads` directory in Waywallen's Plugins page.
 
