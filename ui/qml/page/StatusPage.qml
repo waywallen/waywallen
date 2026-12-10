@@ -157,16 +157,28 @@ MD.Page {
     }
 
     function desktopLabel(value) {
-        const raw = (value || "").trim();
+        const raw = (value || "").trim().replace(/^x-/i, "");
         if (!raw.length)
             return "";
         const key = raw.toLowerCase();
         if (key === "cosmic")
             return "COSMIC";
+        if (key === "dde")
+            return "DDE";
         if (key === "gnome")
             return "GNOME";
         if (key === "kde")
             return "KDE";
+        if (key === "labwc")
+            return "labwc";
+        if (key === "lxde")
+            return "LXDE";
+        if (key === "lxqt")
+            return "LXQt";
+        if (key === "mate")
+            return "MATE";
+        if (key === "ukui")
+            return "UKUI";
         if (key === "hyprland")
             return "Hyprland";
         if (key === "niri")
