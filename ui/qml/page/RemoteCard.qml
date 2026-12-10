@@ -27,6 +27,11 @@ Item {
 
     signal clicked
 
+    Accessible.role: Accessible.Button
+    Accessible.name: m_title.text
+    Accessible.description: acquisitionBadge.visible ? m_badge.text : ""
+    Accessible.onPressAction: root.clicked()
+
     implicitHeight: Math.max(64, width / m_thumb.aspectRatio)
 
     Item {
