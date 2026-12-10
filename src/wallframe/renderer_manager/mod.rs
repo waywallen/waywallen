@@ -30,6 +30,7 @@ use crate::catalog::entry::WallpaperType;
 use crate::plugin::renderer_registry::{RendererActivityMode, RendererDef, RendererRegistry};
 use crate::settings::SettingsStore;
 
+mod frame_pacing;
 mod handshake;
 mod pointer;
 mod reader;
@@ -38,6 +39,7 @@ mod reported_state;
 mod subscriptions;
 mod writer;
 
+pub use frame_pacing::{FramePacing, FramePacingSnapshot};
 use handshake::validate_renderer_spawn_version;
 pub(crate) use handshake::{build_init_msg, run_init_handshake};
 use reader::run_reader;
@@ -521,6 +523,10 @@ pub struct RendererHandle {
     >,
     progress: Arc<StdMutex<RendererProgress>>,
 
+    /// Arrival cadence of the frames this renderer delivered, exposed to the
+    /// control protocol so benchmarks do not need to trace the process.
+    frame_pacing: Arc<StdMutex<FramePacing>>,
+
     /// Latest immutable pool published by the renderer.
     published_pool: Arc<StdMutex<Option<Arc<PublishedPool>>>>,
 
@@ -589,6 +595,21 @@ impl RendererHandle {
                 first_frame_at: None,
                 last_frame_at: None,
             })
+    }
+
+    /// Forget pacing samples. Called when playback transitions so a pause
+    /// or a resume never shows up as a gap in the frame cadence.
+    pub fn reset_frame_pacing(&self) {
+        if let Ok(mut pacing) = self.frame_pacing.lock() {
+            pacing.reset();
+        }
+    }
+
+    pub fn frame_pacing(&self) -> FramePacingSnapshot {
+        self.frame_pacing
+            .lock()
+            .map(|pacing| pacing.snapshot())
+            .unwrap_or_default()
     }
 
     pub fn spawn_request(&self) -> SpawnRequest {
@@ -1192,6 +1213,7 @@ impl RendererManager {
         }));
         let reader_render_target = Arc::clone(&render_target);
         let progress = Arc::new(StdMutex::new(RendererProgress::new()));
+        let frame_pacing = Arc::new(StdMutex::new(FramePacing::new()));
 
         let reader_stream = std_stream
             .try_clone()
@@ -1215,6 +1237,7 @@ impl RendererManager {
         let reader_pending = pending_configure.clone();
         let reader_reported_state = Arc::clone(&reported_state);
         let reader_progress = Arc::clone(&progress);
+        let reader_frame_pacing = Arc::clone(&frame_pacing);
         let reader_id = id.clone();
         let reader_reap_tx = self.reap_tx.clone();
 
@@ -1250,6 +1273,7 @@ impl RendererManager {
             _release_events_tx: release_events_tx.clone(),
             release_events_rx: StdMutex::new(Some(release_events_rx)),
             progress,
+            frame_pacing,
             published_pool,
             sync_fds,
             latest_frame,
@@ -1321,6 +1345,7 @@ impl RendererManager {
                 reader_pending,
                 reader_reported_state,
                 reader_progress,
+                reader_frame_pacing,
                 reader_reap_tx,
             );
         });
@@ -1448,6 +1473,9 @@ impl RendererManager {
         handle: &RendererHandle,
         msg: ControlMsg,
     ) -> Result<()> {
+        if matches!(msg, ControlMsg::Play { .. } | ControlMsg::Pause { .. }) {
+            handle.reset_frame_pacing();
+        }
         let writer = handle.writer.clone();
         let write = tokio::task::spawn_blocking(move || writer.send_blocking(msg, None))
             .await
@@ -2064,6 +2092,7 @@ impl RendererHandle {
             _release_events_tx: release_events_tx,
             release_events_rx: StdMutex::new(Some(release_events_rx)),
             progress: Arc::new(StdMutex::new(RendererProgress::new())),
+            frame_pacing: Arc::new(StdMutex::new(FramePacing::new())),
             published_pool: Arc::new(StdMutex::new(None)),
             sync_fds: Arc::new(StdMutex::new(std::collections::VecDeque::new())),
             latest_frame: Arc::new(StdMutex::new(None)),
@@ -3164,6 +3193,7 @@ mod reuse_tests {
             _release_events_tx: release_events_tx,
             release_events_rx: StdMutex::new(Some(release_events_rx)),
             progress: Arc::new(StdMutex::new(RendererProgress::new())),
+            frame_pacing: Arc::new(StdMutex::new(FramePacing::new())),
             published_pool: Arc::new(StdMutex::new(None)),
             sync_fds: Arc::new(StdMutex::new(std::collections::VecDeque::new())),
             latest_frame: Arc::new(StdMutex::new(None)),

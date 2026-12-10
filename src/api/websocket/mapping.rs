@@ -1181,6 +1181,17 @@ pub(super) fn renderer_snapshot_to_pb(
             .map(runtime_condition_to_pb)
             .collect(),
         state: Some(pb::RendererState { kind: Some(state) }),
+        frame_pacing: (s.frame_pacing.frames > 0).then(|| pb::FramePacing {
+            frames: s.frame_pacing.frames,
+            window_frames: s.frame_pacing.window_frames,
+            mean_ms: s.frame_pacing.mean_ms,
+            p50_ms: s.frame_pacing.p50_ms,
+            p95_ms: s.frame_pacing.p95_ms,
+            p99_ms: s.frame_pacing.p99_ms,
+            max_ms: s.frame_pacing.max_ms,
+            window_secs: s.frame_pacing.window_secs,
+            dropped_intervals: s.frame_pacing.dropped_intervals,
+        }),
     }
 }
 

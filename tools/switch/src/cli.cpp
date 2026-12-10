@@ -24,6 +24,7 @@ enum class Command
     PropertySet,
     PropertyReset,
     Displays,
+    Renderers,
     Canvases,
     Playlists,
     PlaylistStatus,
@@ -277,6 +278,15 @@ Examples:
         "List displays and their selectable IDs"_str,
         0);
     root.add_subcommand(rstd::move(display));
+    auto renderer_command = ap::Command::make("renderer"_str);
+    renderer_command.about("Inspect renderers and their frame pacing"_str).require_subcommand();
+    add(renderer_command,
+        Some(renderer_command.key()),
+        Command::Renderers,
+        "list"_str,
+        "List renderers with the arrival cadence of their frames"_str,
+        0);
+    root.add_subcommand(rstd::move(renderer_command));
     auto canvas = ap::Command::make("canvas"_str);
     canvas.about("Inspect canvases"_str).require_subcommand();
     add(canvas,
@@ -520,6 +530,10 @@ auto make_request(const Invocation& invocation) -> pb::M_Request {
     case Command::Displays:
         request.o_payload = Some(Payload::make_display_list(Box<pb::M_DisplayListRequest>::make()));
         break;
+    case Command::Renderers:
+        request.o_payload =
+            Some(Payload::make_renderer_list(Box<pb::M_RendererListRequest>::make()));
+        break;
     case Command::Canvases:
         request.o_payload = Some(Payload::make_canvas_list(Box<pb::M_CanvasListRequest>::make()));
         break;
@@ -620,6 +634,14 @@ auto execute(const Invocation& invocation) -> coro<CliResult<Value>> {
     co_return rstd::move(result);
 }
 auto table_cell(const Value& value) -> String {
+    if (value.is_Null()) return String::make("-"_str);
+    if (auto real = value.as_f64(); real.is_some()) {
+        const f64 number = *real;
+        // Counters are whole numbers; measured milliseconds read better with
+        // two decimals than with the shortest round-trip spelling.
+        if (number.floor() == number) return rstd::format("{}", i64(number.to_primitive()));
+        return rstd::format("{:.2}", number);
+    }
     auto    string = value.as_str();
     auto    source = string.is_some() ? String::make(*string) : rstd::json::to_string(value);
     Vec<u8> bytes;
@@ -642,6 +664,18 @@ bool human_output(Command command, const Value& result) {
         key = "displays"_str;
         select_columns(
             "id"_str, "name"_str, "width"_str, "height"_str, "canvas_id"_str, "selectable"_str);
+        break;
+    case Command::Renderers:
+        key = "renderers"_str;
+        select_columns("id"_str,
+                       "name"_str,
+                       "fps"_str,
+                       "window_frames"_str,
+                       "p50_ms"_str,
+                       "p95_ms"_str,
+                       "p99_ms"_str,
+                       "max_ms"_str,
+                       "frames"_str);
         break;
     case Command::Canvases:
         key = "canvases"_str;

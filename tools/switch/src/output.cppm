@@ -17,6 +17,10 @@ template<class T>
 auto number(T value) -> Value {
     return Value::Number(rstd::json::Number::from_u64(u64(value.to_primitive())));
 }
+auto decimal(f64 value) -> Value {
+    auto encoded = rstd::json::Number::from_f64(value);
+    return Value::Number(encoded.is_some() ? *encoded : rstd::json::Number::from_i64(i64(0)));
+}
 bool output(const Value& value) {
     auto line = rstd::json::to_string(value);
     line.push_ascii('\n');
@@ -136,6 +140,35 @@ auto response_value(const pb::M_Response& response, bool properties_only = false
             displays.push(rstd::move(display));
         }
         result["displays"_str] = Value::Array(rstd::move(displays));
+    } else if (payload.is_renderer_list()) {
+        Vec<Value> renderers;
+        for (const auto& entry : payload.as_renderer_list()->f_instances) {
+            Value renderer;
+            renderer["id"_str]     = text(entry->f_renderer_id.as_str());
+            renderer["name"_str]   = text(entry->f_name.as_str());
+            renderer["fps"_str]    = number(entry->f_fps);
+            renderer["pid"_str]    = number(entry->f_pid);
+            renderer["width"_str]  = number(entry->f_texture_width);
+            renderer["height"_str] = number(entry->f_texture_height);
+            if (entry->f_frame_pacing.is_some()) {
+                const auto& pacing                = **entry->f_frame_pacing;
+                renderer["frames"_str]            = number(pacing.f_frames);
+                renderer["window_frames"_str]     = number(pacing.f_window_frames);
+                renderer["dropped_intervals"_str] = number(pacing.f_dropped_intervals);
+                // window_frames is the validity flag: a window with no interval
+                // has no statistics worth printing.
+                if (pacing.f_window_frames != u32(0)) {
+                    renderer["mean_ms"_str]     = decimal(pacing.f_mean_ms);
+                    renderer["p50_ms"_str]      = decimal(pacing.f_p50_ms);
+                    renderer["p95_ms"_str]      = decimal(pacing.f_p95_ms);
+                    renderer["p99_ms"_str]      = decimal(pacing.f_p99_ms);
+                    renderer["max_ms"_str]      = decimal(pacing.f_max_ms);
+                    renderer["window_secs"_str] = decimal(pacing.f_window_secs);
+                }
+            }
+            renderers.push(rstd::move(renderer));
+        }
+        result["renderers"_str] = Value::Array(rstd::move(renderers));
     } else if (payload.is_canvas_list()) {
         Vec<Value> canvases;
         for (const auto& entry : payload.as_canvas_list()->f_canvases) {

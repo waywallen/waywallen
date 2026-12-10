@@ -59,11 +59,14 @@ Waywallen is built by [Lito](https://github.com/litocpp/lito) (Please star it)
 waywallen-switch status
 waywallen-switch wallpaper list --search clouds
 waywallen-switch --json display list
+waywallen-switch renderer list
 waywallen-switch wallpaper apply 42 --display 1
 waywallen-switch wallpaper apply --external-id 2387616487
 waywallen-switch wallpaper apply --file './wallpapers/blue sky.png'
 waywallen-switch next
 ```
+
+`renderer list` shows the arrival cadence of the frames each renderer delivers (p50/p95/p99, in milliseconds); that is the number to quote in a pacing report.
 
 `wallpaper apply` accepts a library ID, an exact external ID, or an absolute or relative file path. The wallpaper must already be in the library; `--file` does not import it. Use `--display` or `--canvas` to choose a target, or omit both to apply to all active targets.
 
