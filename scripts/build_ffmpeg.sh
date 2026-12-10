@@ -64,14 +64,16 @@ DECODERS=(
     # also enable `libdav1d` for the sw fallback. The decoder pick happens
     # in video_decoder.cpp: hw paths use native `av1`, sw uses libdav1d.
     h264 hevc av1 libdav1d vp8 vp9 mpeg4 mjpeg
+    # Windows Media video, found in older Wallpaper Engine Workshop items
+    wmv1 wmv2 wmv3 vc1
     # image (also used for image-sequence demuxing)
     png apng webp gif bmp tiff pam pbm pgm ppm libjxl
     # audio (probe-only)
-    aac mp3 opus vorbis flac pcm_s16le pcm_s16be
+    aac mp3 opus vorbis flac pcm_s16le pcm_s16be wmav1 wmav2 wmapro
 )
 ENCODERS=(png)
 DEMUXERS=(
-    mov matroska
+    mov matroska asf
     # wavsen.image uses custom AVIO, including image2 -> image2pipe fallback.
     # Configure names for the *_pipe formats have an image_ prefix.
     image2 image2pipe gif apng ico
@@ -80,7 +82,7 @@ DEMUXERS=(
     aac mp3 ogg flac wav
 )
 PARSERS=(
-    h264 hevc av1 vp8 vp9 mjpeg
+    h264 hevc av1 vp8 vp9 mjpeg vc1
     aac mpegaudio opus vorbis flac
     png webp bmp gif pnm jpegxl
 )
@@ -98,6 +100,7 @@ PROTOCOLS=(file pipe)
 # Intel/AMD via libva (mesa); Vulkan covers VK_KHR_video_decode on radv/anv.
 HWACCELS=(
     h264_vaapi hevc_vaapi av1_vaapi vp8_vaapi vp9_vaapi mpeg4_vaapi mjpeg_vaapi
+    vc1_vaapi wmv3_vaapi
     h264_vulkan hevc_vulkan av1_vulkan
 )
 
