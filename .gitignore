@@ -15,3 +15,5 @@ build
 CMakeUserPresets.json
 /waywallen-test*.md
 /.cargo
+.vscode
+.vscode/
