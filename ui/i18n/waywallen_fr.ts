@@ -3709,6 +3709,39 @@ L'état d'image non enregistré risque d'être perdu.</translation>
     </message>
 </context>
 <context>
+    <name>DaemonNotification</name>
+    <message>
+        <location filename="../src/tray_i18n.cpp" line="27"/>
+        <source>%1 is available.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../src/tray_i18n.cpp" line="28"/>
+        <source>%1 more</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../src/tray_i18n.cpp" line="29"/>
+        <source>%1 plugin updates available</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../src/tray_i18n.cpp" line="30"/>
+        <source>Available: %1.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../src/tray_i18n.cpp" line="31"/>
+        <source>Display connection failed</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../src/tray_i18n.cpp" line="32"/>
+        <source>Plugin update available</source>
+        <translation type="unfinished" />
+    </message>
+</context>
+<context>
     <name>TrayMenu</name>
     <message>
         <location filename="../src/tray_i18n.cpp" line="6"/>
