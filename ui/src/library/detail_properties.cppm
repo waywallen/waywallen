@@ -3,6 +3,7 @@ import :backend.plugin_translation;
 import :icons.slots;
 import :l10n.detail_properties;
 import :library.detail_feed;
+import :library.detail_presets;
 import :library.detail_properties_model;
 import :ui.rich_text;
 import rstd;
@@ -275,7 +276,7 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
 
 export [[vui::compose]]
 auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr translations, Edit edit,
-                       cx::Element preset_trigger = {}, bool properties_blocked = false) -> cx::Element {
+                       bool connected) -> cx::Element {
     const auto key = cx::group(cx::Key{vui::Serial(state->selection.to_primitive())});
     const auto theme = cx::require(mat::current_theme());
     const auto locale = cx::require(cx::current_locale().map([](cx::LocaleContext value) {
@@ -288,9 +289,14 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
     auto model = WallpaperPropertyProjection::Ptr::make(WallpaperPropertyProjection{
         rstd::move(schema), state->parsed_overrides, state->property_pending.as_slice()});
     const auto& rows = model->schema->rows;
+    const auto presets = current_wallpaper_preset_controls();
+    const auto preset_open = cx::state(false);
+    const bool preset_menu_open = connected && presets.menu && cx::read(preset_open.value()).value();
     bool enabled = state->loaded && (!state->loading || !state->property_pending.is_empty()) && state->error.is_empty()
-        && !properties_blocked;
+        && connected && !presets.properties_blocked && !preset_menu_open;
     Vec<cx::Element> children;
+    auto preset_trigger = presets.menu ? wallpaper_preset_trigger(*presets.menu, preset_open, preset_menu_open)
+                                       : cx::Element{};
     children.push(section_header(model.clone(), true, enabled, edit, rstd::move(preset_trigger), theme));
     bool user_header = false;
     bool group_shown = true;

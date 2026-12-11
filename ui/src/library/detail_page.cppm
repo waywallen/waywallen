@@ -10,7 +10,6 @@ import :library.detail_feed;
 import :library.detail_info;
 import :library.detail_labels;
 import :library.detail_layout;
-import :library.detail_presets;
 import :library.detail_properties;
 import :library.detail_properties_model;
 import :library.model;
@@ -147,7 +146,7 @@ auto renderer_choices(RendererPluginsSnapshot::Ptr plugins, ref<str> type, cx::S
 [[vui::compose]]
 auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapshot::Ptr detail,
                   TargetSnapshot::Ptr targets, bool connected, const DetailPageInputs& inputs,
-                  cx::Action<void(DetailSnapshot::Ptr)> open_info, const WallpaperPresetControls& presets)
+                  cx::Action<void(DetailSnapshot::Ptr)> open_info)
     -> cx::Element {
     if (! detail->row) return {};
     const auto       theme       = cx::require(mat::current_theme());
@@ -259,7 +258,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
             send(row->id.as_str(), rstd::move(value));
         }};
         body.push(detail_properties(detail.clone(), cx::read(inputs.labels.translations).value().clone(),
-            rstd::move(edit), presets.trigger, !connected || presets.properties_blocked));
+            rstd::move(edit), connected));
     }
 
     auto content = cx::Stack{cx::column(rstd::move(body))
@@ -335,7 +334,7 @@ auto wallpaper_detail_content(Scalar scale, ThumbnailStore* images, bool connect
                 [viewport, scale, images, detail = detail.clone(), targets = targets.clone(), connected,
                  inputs, open_info] [[vui::compose]] {
                     return detail_panel(viewport, scale, images, detail.clone(), targets.clone(), connected,
-                                        inputs, open_info, current_wallpaper_preset_controls());
+                                        inputs, open_info);
                 }});
         }).style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
 }

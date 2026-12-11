@@ -22,9 +22,15 @@ namespace words = waywallen::vui_ui::l10n::detail_presets;
 
 namespace waywallen::vui_ui
 {
+export struct WallpaperPresetMenu {
+    cx::ContentFor<mat::ClickAction> entries;
+    mat::ClickAction                load;
+    bool                            enabled {};
+};
+
 export struct WallpaperPresetControls {
-    cx::Element trigger;
-    bool        properties_blocked {};
+    Rc<WallpaperPresetMenu> menu;
+    bool                    properties_blocked {};
 };
 
 export struct WallpaperPresetNotice {
@@ -295,12 +301,10 @@ auto preset_dialog(WallpaperPresetView::Ptr view, const DialogState& dialog, Pag
           .width         = manage ? Some(Scalar(380)) : Some(Scalar(320)) });
 }
 
-[[vui::compose]]
-auto preset_menu(bool open, cx::NodeRef anchor, WallpaperPresetView::Ptr view,
-                 cx::State<bool> expanded, const DialogState& dialog, bool ready, bool busy,
-                 Command send) -> cx::Element {
-    auto entries =
-        cx::Content { [view = view.clone(), expanded, dialog, ready, busy, send] [[vui::compose]] {
+auto preset_menu_entries(WallpaperPresetView::Ptr view, const DialogState& dialog, bool ready,
+                         bool busy, Command send) -> cx::ContentFor<mat::ClickAction> {
+    return cx::ContentFor<mat::ClickAction> {
+        [view = rstd::move(view), dialog, ready, busy, send] [[vui::compose]] (mat::ClickAction dismiss) {
             Vec<cx::Element> items;
             if (busy || ! view->loaded || view->list_failed) {
                 const bool retry = ! busy && view->list_failed;
@@ -317,8 +321,8 @@ auto preset_menu(bool open, cx::NodeRef anchor, WallpaperPresetView::Ptr view,
                     const auto  group = cx::group(cx::Key { vui::Serial(item.id.to_primitive()) });
                     items.push(mat::dropdown_menu_item(
                         { .label = item.name.clone() },
-                        mat::ClickAction { [send, expanded, id = item.id] {
-                            (void)expanded.set(false);
+                        mat::ClickAction { [send, dismiss, id = item.id] {
+                            dismiss();
                             send({ .operation = Operation::Apply, .preset_id = id });
                         } },
                         { .enabled = ready, .position = { i, count } }));
@@ -326,8 +330,8 @@ auto preset_menu(bool open, cx::NodeRef anchor, WallpaperPresetView::Ptr view,
                 if (count) items.push(mat::dropdown_menu_divider());
                 items.push(mat::dropdown_menu_item(
                     { .label = words::menu_save(), .leading = Some(icons::slot(icons::save())) },
-                    mat::ClickAction { [expanded, dialog] {
-                        (void)expanded.set(false);
+                    mat::ClickAction { [dismiss, dialog] {
+                        dismiss();
                         dialog.open(Page::Save);
                     } },
                     { .enabled = ready }));
@@ -335,28 +339,49 @@ auto preset_menu(bool open, cx::NodeRef anchor, WallpaperPresetView::Ptr view,
                     items.push(
                         mat::dropdown_menu_item({ .label   = words::menu_manage(),
                                                   .leading = Some(icons::slot(icons::settings())) },
-                                                mat::ClickAction { [expanded, dialog] {
-                                                    (void)expanded.set(false);
+                                                mat::ClickAction { [dismiss, dialog] {
+                                                    dismiss();
                                                     dialog.open(Page::Manage);
                                                 } }));
             }
             return mat::dropdown_menu_group(rstd::move(items));
         } };
-    return mat::dropdown_menu(
-        open,
-        anchor,
-        rstd::move(entries),
-        cx::Action<void(vui::PopupCloseReason)> { [expanded](vui::PopupCloseReason) {
-            (void)expanded.set(false);
-        } },
-        { .max_height                  = Some(Scalar(360)),
-          .max_width                   = Some(Scalar(260)),
-          .outside_press_anchor_inside = true });
 }
 } // namespace
 
 export auto current_wallpaper_preset_controls() -> WallpaperPresetControls {
     return cx::read(preset_controls_local()).value();
+}
+
+export [[vui::compose]]
+auto wallpaper_preset_trigger(const WallpaperPresetMenu& menu, cx::State<bool> expanded,
+                              bool open) -> cx::Element {
+    const auto anchor = cx::node();
+    const auto dismiss = mat::ClickAction { [expanded] { (void)expanded.set(false); } };
+    auto trigger = mat::assist_chip(
+        { .label    = words::presets(),
+          .trailing = Some(mat::ChipSlot { [](const mat::ChipContentScope& scope) {
+              return icons::render(icons::arrow_drop_down(), scope.icon_size, scope.color);
+          } }) },
+        mat::ClickAction { [expanded, load = menu.load] {
+            const auto current = vui::state::read(expanded.value());
+            if (!current) return;
+            const bool opening = !current->value();
+            (void)expanded.set(opening);
+            if (opening) load();
+        } },
+        { .enabled                  = menu.enabled,
+          .spacing                  = Some(Scalar(4)),
+          .minimum_interactive_size = Some(Scalar(32)) })
+        .reference(anchor);
+    auto entries = cx::Content { [items = menu.entries, dismiss] [[vui::compose]] {
+        return items(dismiss);
+    } };
+    return mat::hosted_dropdown_menu(
+        rstd::move(trigger), open, anchor, rstd::move(entries), dismiss,
+        { .max_height                  = Some(Scalar(360)),
+          .max_width                   = Some(Scalar(260)),
+          .outside_press_anchor_inside = true });
 }
 
 export [[vui::compose]]
@@ -367,14 +392,11 @@ auto detail_presets(DetailSnapshot::Ptr state, bool active, bool connected, Comm
     if (active && state->row) {
         const auto        key = cx::group(cx::Key { vui::Serial(state->selection.to_primitive()) });
         const auto        view     = state->presets.clone();
-        const auto        anchor   = cx::node();
-        const auto        expanded = cx::state(false);
         const auto        pending  = cx::state(false);
         const auto        handled  = cx::state(view->receipt ? view->receipt->serial : u64());
         const DialogState dialog { cx::state(Page::Closed), cx::state(i64()), cx::state(String {}),
                                    cx::state(String {}),    cx::state(u64()), cx::state(false) };
         const auto        page   = cx::read(dialog.page.value()).value();
-        const auto        opened = cx::read(expanded.value()).value();
         const auto        serial = cx::read(dialog.form.value()).value();
         const bool        busy   = view->busy || cx::read(pending.value()).value();
         const bool        ready =
@@ -428,29 +450,12 @@ auto detail_presets(DetailSnapshot::Ptr state, bool active, bool connected, Comm
                 (void)pending.set(true);
                 send(rstd::move(command));
             } };
-        auto trigger =
-            mat::assist_chip(
-                { .label    = words::presets(),
-                  .trailing = Some(mat::ChipSlot { [](const mat::ChipContentScope& scope) {
-                      return icons::render(icons::arrow_drop_down(), scope.icon_size, scope.color);
-                  } }) },
-                mat::ClickAction { [expanded, request] {
-                    const auto menu = vui::state::read(expanded.value());
-                    if (menu && menu->value())
-                        (void)expanded.set(false);
-                    else {
-                        (void)expanded.set(true);
-                        request({ .operation = Operation::List });
-                    }
-                } },
-                { .enabled                  = ready && ! busy && page == Page::Closed,
-                  .spacing                  = Some(Scalar(4)),
-                  .minimum_interactive_size = Some(Scalar(32)) })
-                .reference(anchor);
-        controls =
-            WallpaperPresetControls { rstd::move(trigger), opened || busy || page != Page::Closed };
-        overlays.push(preset_menu(
-            opened && connected, anchor, view.clone(), expanded, dialog, ready, busy, request));
+        controls = WallpaperPresetControls {
+            make_rc<WallpaperPresetMenu>(WallpaperPresetMenu {
+                preset_menu_entries(view.clone(), dialog, ready, busy, request),
+                mat::ClickAction { [request] { request({ .operation = Operation::List }); } },
+                ready && !busy && page == Page::Closed }),
+            busy || page != Page::Closed };
         if (page != Page::Closed && connected) {
             overlays.push(mat::tooltip_host(cx::Content { [view = view.clone(),
                                                            dialog,
