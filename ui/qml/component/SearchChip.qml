@@ -120,6 +120,9 @@ Item {
                     // Inherits the placeholder's font wholesale, which
                     // already carries `capitalization: MixedCase`.
                     font: m_placeholder.font
+                    // The placeholder is a separate label that hides
+                    // while typing; screen readers need the name here.
+                    Accessible.name: root.placeholderText
                     onTextEdited: m_debounce.restart()
                     Keys.onEscapePressed: event => {
                         focus = false;
@@ -142,6 +145,7 @@ Item {
                 background.implicitWidth: 22
                 background.implicitHeight: 22
                 Layout.alignment: Qt.AlignVCenter
+                Accessible.name: qsTr("Clear")
                 onClicked: {
                     m_input.clear();
                     // Clear is an explicit user gesture; bypass the
