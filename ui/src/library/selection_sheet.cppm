@@ -4,6 +4,7 @@ import :l10n.library_selection;
 import :l10n.playlists;
 import :library.selection;
 import :playlists.feed;
+import :ui.sheet;
 import rstd;
 import vui;
 import vui.material3;
@@ -252,14 +253,14 @@ auto library_selection_sheet(Size window, cx::Element body, LibrarySelectionSnap
         .options         = { .max_width        = 640,
                              .peek_height      = 48,
                              .wide_side_margin = Some(Scalar(56)),
-                             .top_margin       = 72 },
-        .sheet           = cx::Content { [width,
+                             .top_margin       = 72,
+                             .hide_motion      = mat::MotionRole::DefaultSpatial },
+        .sheet           = cx::Content { [width, active,
                                           state     = rstd::move(state),
                                           playlists = rstd::move(playlists),
                                           actions,
                                           partial] [[vui::compose]] {
-            return state && state->active() ? sheet_body(width, state.clone(), playlists.clone(), actions, partial)
-                                           : cx::native(vui::LayoutKind::Leaf);
+            return sheet_body(width, sheet_snapshot(state, active), playlists.clone(), actions, partial);
         } },
         .body            = rstd::move(body),
     });

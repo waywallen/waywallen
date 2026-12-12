@@ -16,6 +16,7 @@ import :library.model;
 import :icons.slots;
 import :presentation.apply;
 import :presentation.targets;
+import :ui.sheet;
 import rstd;
 import vui;
 import vui.material3;
@@ -356,7 +357,8 @@ export [[vui::compose]]
 auto wallpaper_detail_content(Scalar scale, ThumbnailStore* images, bool connected, DetailPageInputs inputs,
                               cx::Action<void(DetailSnapshot::Ptr)> open_info)
     -> cx::Element {
-    const auto& detail = cx::read(inputs.detail);
+    const auto current = cx::read(inputs.detail);
+    const auto detail = sheet_snapshot(current, current->row.is_some());
     if (! detail->row) return {};
     auto detail_key = cx::group(cx::Key{(*detail->row)->id.as_str()});
     const auto& targets = cx::read(inputs.targets);

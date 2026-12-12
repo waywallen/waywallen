@@ -48,6 +48,7 @@ import :presentation.targets;
 import :settings.overlay;
 import :status.page;
 import :status.feed;
+import :ui.sheet;
 import :window.navigation;
 import rstd;
 import vui;
@@ -227,7 +228,8 @@ auto detail_frame(DetailSites sites, cx::Element list, const cx::MovableContent&
 }
 
 [[vui::compose]]
-auto detail_sheet(bool show, cx::MovableContent detail, mat::ClickAction close) -> cx::Element {
+auto detail_sheet(bool host, bool show, cx::MovableContent detail, mat::ClickAction close) -> cx::Element {
+    if (!host) return {};
     using Sheet = mat::BottomSheetValue;
     return mat::modal_bottom_sheet({
         .value           = show ? Sheet::Expanded : Sheet::Hidden,
@@ -238,10 +240,9 @@ auto detail_sheet(bool show, cx::MovableContent detail, mat::ClickAction close) 
                              .allow_partial    = false,
                              .wide_side_margin = Some(Scalar(24)),
                              .top_margin       = 72,
-                             .nested_drag      = true },
-        .sheet           = cx::Content { [show, detail]() -> cx::Element {
-            return show ? detail() : cx::Element {};
-        } },
+                             .nested_drag      = true,
+                             .hide_motion      = mat::MotionRole::DefaultSpatial },
+        .sheet           = cx::Content { [detail] { return detail(); } },
     });
 }
 
@@ -319,7 +320,8 @@ auto discover_panel(DiscoverRouteInputs route, bool artist,
     const auto base = artist ? route.artist_detail_actions : route.detail_actions;
     return cx::MovableContent{[route = rstd::move(route), page, item, base, open_info, labels]
         [[vui::compose]] () -> cx::Element {
-            const auto& detail = cx::read(item);
+            const auto current = cx::read(item);
+            const auto detail = sheet_snapshot(current, current->row.is_some());
             if (! detail->row) return {};
             const auto& browser = cx::read(page.snapshot);
             auto actions = detail_actions_with_acquisition(base, *detail, *browser,
@@ -840,33 +842,32 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                         const auto& snapshot = cx::read(detail.detail);
                         const auto connection_state = cx::snapshot(connection);
                         const auto& daemon = connection_state.value();
-                        const bool opened = selected == Page::Wallpapers && snapshot->row.is_some();
                         const bool ready = daemon.phase == DaemonPhase::Ready;
-                        const bool sheet = opened && (!ready || !detail_docks(page_width, size.width < 600));
+                        const bool use_sheet = !detail_docks(page_width, size.width < 600);
+                        const bool library_host = selected == Page::Wallpapers && (!ready || use_sheet);
+                        const bool sheet = library_host && snapshot->row.is_some();
                         cx::effect({cx::Key{vui::Serial(sheet)}},
                             [sheet, sheet_visible, info_above_sheet](cx::CommittedContext&) {
                                 (void)sheet_visible.set(sheet);
                                 if (!sheet) (void)info_above_sheet.set(false);
                                 return cx::EffectLease{};
                             });
-                        auto detail_layer = detail_sheet(sheet, detail_panel, detail.close)
+                        auto detail_layer = detail_sheet(library_host, sheet, detail_panel, detail.close)
                             .key(cx::Key{"wallpaper-detail-sheet"_str});
                         const bool discover_visible = selected == Page::Discover && ready;
-                        const bool remote_open =
-                            discover_visible && ! is_artist && cx::read(discover.detail)->row;
-                        const bool artist_open =
-                            discover_visible && is_artist && cx::read(discover.artist_detail)->row;
-                        const bool use_sheet = !detail_docks(page_width, size.width < 600);
-                        auto remote_layer = detail_sheet(remote_open && use_sheet,
+                        const bool discover_host = discover_visible && use_sheet;
+                        const bool discover_open = discover_visible &&
+                            cx::read(is_artist ? discover.artist_detail : discover.detail)->row;
+                        auto remote_layer = detail_sheet(discover_host && !is_artist, discover_open,
                                                          remote_panel, discover.detail_actions.close)
                             .key(cx::Key{"discover-detail-sheet"_str});
-                        auto artist_layer = detail_sheet(artist_open && use_sheet,
+                        auto artist_layer = detail_sheet(discover_host && is_artist, discover_open,
                                                          artist_panel, discover.artist_detail_actions.close)
                             .key(cx::Key{"artist-detail-sheet"_str});
                         cx::Element remote_info_layer;
                         const auto info_owner = remote_info_owner.get();
                         if (info_owner != DiscoverOwner::None) {
-                            if (info_owner == discover_owner && (remote_open || artist_open)) {
+                            if (info_owner == discover_owner && discover_open) {
                                 remote_info_layer = mat::tooltip_host({
                                     .content = cx::Content { [size,
                                                               discover,

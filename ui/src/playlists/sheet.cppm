@@ -478,7 +478,8 @@ auto playlist_sheet(Size window, PlaylistSnapshot::Ptr state, PlaylistActions ac
         .options         = { .max_width     = 560,
                              .allow_partial = false,
                              .top_margin    = 48,
-                             .nested_drag   = true },
+                             .nested_drag   = true,
+                             .hide_motion   = mat::MotionRole::DefaultSpatial },
         .sheet           = cx::Content { [state = state.clone(), width, actions] [[vui::compose]] {
             return mat::tooltip_host({
                 .content = cx::Content { [state = state.clone(), width, actions] [[vui::compose]] {

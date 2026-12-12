@@ -391,7 +391,8 @@ auto tweak_controls_overlay(bool open, const TweakControlsInputs& inputs, Option
                              .container_color  = Some(vui::Color(theme.colors.surface)),
                              .wide_side_margin = Some(Scalar(56)),
                              .top_margin       = 72,
-                             .scroll_content   = true },
+                             .scroll_content   = true,
+                             .hide_motion      = mat::MotionRole::DefaultSpatial },
         .modal           = { .scrim           = Some(vui::Color(0, 0, 0, 0)),
                              .overlay_content = rstd::move(overlay_content) },
         .sheet = cx::Content { [inputs, badge_content, show_badges, theme] [[vui::compose]] {
