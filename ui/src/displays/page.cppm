@@ -27,6 +27,7 @@ using vui::NodeStyleBuilder;
 using vui::Rect;
 using vui::Scalar;
 using vui::Size;
+using vui::TextAlignment;
 
 namespace cx = vui::compose;
 namespace mat = vui::material3;
@@ -132,10 +133,10 @@ auto centered() -> vui::LayoutStyle { return {.horizontal = Alignment::Center, .
 auto center_vertically(cx::Element child) -> cx::Element {
     return cx::Stack{rstd::move(child)}.layout({.vertical = Alignment::Center}).hit_self(false);
 }
-auto label(ref<str> text, Role role, Color color, const mat::Theme& theme, bool center = false,
-           vui::Index max_lines = {}) -> cx::Element {
+auto label(ref<str> text, Role role, Color color, const mat::Theme& theme,
+           TextAlignment alignment = TextAlignment::Start, vui::Index max_lines = {}) -> cx::Element {
     auto format = theme.typography.get(role).format();
-    format.alignment = center ? vui::TextAlignment::Center : vui::TextAlignment::Start;
+    format.alignment = alignment;
     format.wrap = vui::TextWrap::WordOrCharacter;
     if (max_lines > 0) {
         format.max_lines = max_lines;
@@ -230,8 +231,9 @@ auto display_tile(const words::Messages& messages, const TargetDisplay& display,
     const auto fg = linked ? c.on_primary_container : c.on_surface;
     const auto muted = linked ? c.on_primary_container : c.on_surface_variant;
     auto title = cx::Column{
-        label(name.as_str(), Role::TitleSmall, fg, theme, true, 2).layout(stretch()),
-        label(dimension(display.width, display.height).as_str(), Role::LabelMedium, muted, theme, true, 1).layout(stretch()),
+        label(name.as_str(), Role::TitleSmall, fg, theme, TextAlignment::Center, 2).layout(stretch()),
+        label(dimension(display.width, display.height).as_str(), Role::LabelMedium, muted, theme,
+              TextAlignment::Center, 1).layout(stretch()),
     }.gap(4).style(NodeStyleBuilder{}.padding(6).horizontal(Alignment::Stretch).vertical(Alignment::Center)
         .hit_test_visible(false).build());
     auto number = cx::Stack{label(rstd::format("#{}", display.id).as_str(), Role::LabelSmall, muted, theme)}
@@ -256,7 +258,7 @@ auto member_tile(const words::Messages& messages, String name, usize online,
     const auto& colors = theme.colors;
     auto content = cx::Column{
         label(name.as_str(), Role::LabelMedium, dragging ? colors.on_primary_container : colors.on_surface,
-              theme, true, 2).layout(stretch()),
+              theme, TextAlignment::Center, 2).layout(stretch()),
     }.gap(4).style(NodeStyleBuilder{}.padding(6).horizontal(Alignment::Stretch).vertical(Alignment::Center)
         .hit_test_visible(false).build());
     if (online != usize(1)) {
@@ -264,7 +266,7 @@ auto member_tile(const words::Messages& messages, String name, usize online,
                                         : messages.offline();
         content = cx::Column{rstd::move(content),
             label(status.as_str(), Role::LabelSmall, dragging ? colors.on_primary_container : colors.on_surface_variant,
-                  theme, true, 1).layout(stretch()),
+                  theme, TextAlignment::Center, 1).layout(stretch()),
         }.gap(4).style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Center)
             .hit_test_visible(false).build());
     }
@@ -304,18 +306,19 @@ auto canvas_tile(const words::Messages& messages, const displays::Tile& tile,
                                 scale, draggable});
     const bool drop_here = draggable && drag.source && !drag.source->member && body.contains(drag.hotspot());
     const auto title_width = vertical ? height : width;
+    constexpr Scalar inset = 10, icon_size = 18, gap = 6;
+    const auto inner_width = max(Scalar{}, title_width - 2 * inset);
+    const auto summary_limit = min(inner_width / 2, max(Scalar{}, inner_width - icon_size - 2 * gap));
+    const auto summary = rstd::format("{} · {} × {}", tile.draft ? tile.draft->members.len() : canvas.members.len(),
+                                      unsigned(tile.logical.width), unsigned(tile.logical.height));
     auto caption = cx::Row{
-        cx::Row{
-            center_vertically(icons::render(icons::dashboard(), 18, fg).hit_test_visible(false)),
-            label(name.as_str(), Role::LabelMedium, fg, theme, false, 1).layout({.vertical = Alignment::Center}),
-        }.gap(6),
-        label(rstd::format("{} · {} × {}", tile.draft ? tile.draft->members.len() : canvas.members.len(),
-                          unsigned(tile.logical.width), unsigned(tile.logical.height)).as_str(),
-              Role::LabelSmall, sub, theme, false, 1).layout({.vertical = Alignment::Center}),
-    }.style(NodeStyleBuilder{}.width(title_width).padding(10).horizontal(Alignment::Stretch)
+        icons::render(icons::dashboard(), icon_size, fg),
+        label(name.as_str(), Role::LabelMedium, fg, theme, TextAlignment::Start, 1).weight(1),
+        label(summary.as_str(), Role::LabelSmall, sub, theme, TextAlignment::Natural, 1).max_width(summary_limit),
+    }.style(NodeStyleBuilder{}.width(title_width).padding(inset).gap(gap).horizontal(Alignment::Stretch)
+        .clip({true, {0, 0, title_width, displays::canvas_header}, 0})
         .vertical(Alignment::Center).hit_test_visible(false).build())
-        .linear_layout({.arrangement = vui::MainAxisArrangement::SpaceBetween,
-                        .cross_axis_alignment = Some(Alignment::Center)});
+        .cross_axis_alignment(Alignment::Center);
     auto title = position(rstd::move(caption), {0, 0, title_width, displays::canvas_header},
         vertical ? vui::Transform{0, -1, 1, 0, 0, title_width} : vui::Transform{});
     Vec<cx::Element> contents;
@@ -432,7 +435,7 @@ auto empty_state(TargetSnapshot::Ptr snapshot, Scalar width, const DisplaysPageI
     Vec<cx::Element> body;
     const auto centered_text = [&](String text, Role role) {
         return label(text.as_str(), role, role == Role::BodyMedium ? c.on_surface : c.on_surface_variant,
-                     theme, true).layout(stretch());
+                     theme, TextAlignment::Center).layout(stretch());
     };
     body.push(centered_text(words::no_displays(), Role::TitleMedium));
     if (snapshot->backend) {
@@ -698,7 +701,7 @@ auto renderer_connection(const DisplayLink* link, const mat::Theme& theme) -> cx
             center_vertically(icons::render(connected ? icons::play_arrow() : icons::pause(), 24,
                 connected ? c.primary : c.on_surface_variant)),
             label(link ? link->renderer_id.as_str() : words::idle().as_str(), Role::BodyMedium, c.on_surface_variant, theme,
-                  false, 1).layout({.vertical = Alignment::Center}).weight(1),
+                  TextAlignment::Start, 1).layout({.vertical = Alignment::Center}).weight(1),
         }.gap(8).layout(stretch()),
     }.gap(8).layout(stretch());
 }
@@ -781,7 +784,7 @@ auto member_fields(String name, usize index, CanvasEditor editor,
     });
     return cx::Column{
         cx::Row{
-            label(name.as_str(), Role::BodyLarge, c.on_surface, theme, false, 1)
+            label(name.as_str(), Role::BodyLarge, c.on_surface, theme, TextAlignment::Start, 1)
                 .layout({.vertical = Alignment::Center}).weight(1),
             tag(source_size.as_str(), theme).layout({.max_width = Some(Scalar(148)), .vertical = Alignment::Center}),
         }.gap(8).layout(stretch()),
@@ -789,7 +792,7 @@ auto member_fields(String name, usize index, CanvasEditor editor,
             member_dimension(width, words::width(), enabled, cx::Action<void(u32)>{[state = editor.draft, key](u32 amount) {
                 change_canvas(state, [&](CanvasDraft& draft) { return draft.configure(key->as_str(), true, amount); });
             }}),
-            label("×"_str, Role::BodyLarge, c.on_surface_variant, theme, true, 1)
+            label("×"_str, Role::BodyLarge, c.on_surface_variant, theme, TextAlignment::Center, 1)
                 .layout({.width = Some(Scalar(16)), .vertical = Alignment::Center}),
             member_dimension(height, words::height(), enabled, cx::Action<void(u32)>{[state = editor.draft, key](u32 amount) {
                 change_canvas(state, [&](CanvasDraft& draft) { return draft.configure(key->as_str(), false, amount); });
@@ -841,7 +844,7 @@ auto controls(Scalar width, TargetSnapshot::Ptr snapshot, const TargetDisplay* d
     auto             target_title = display         ? display_label(words::messages(), *display)
                                     : editor.active ? editor.active->name.clone()
                                                     : canvas_label(words::messages(), *canvas);
-    header.push(label(target_title.as_str(), Role::TitleMedium, c.on_surface, theme, false, 2)
+    header.push(label(target_title.as_str(), Role::TitleMedium, c.on_surface, theme, TextAlignment::Start, 2)
         .layout({.vertical = Alignment::Center}).weight(1));
     if (display) {
         for (const auto& condition : display->conditions)
@@ -876,7 +879,7 @@ auto controls(Scalar width, TargetSnapshot::Ptr snapshot, const TargetDisplay* d
                             Role::LabelMedium,
                             c.on_surface,
                             theme,
-                            false,
+                            TextAlignment::Start,
                             1)
                           .layout({ .vertical = Alignment::Center }));
             item.push(pause_button(entry->id, entry->manual_paused, inputs, busy));
