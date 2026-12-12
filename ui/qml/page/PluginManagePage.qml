@@ -189,7 +189,7 @@ MD.Page {
             if (status !== 3)
                 return;
             const message = installQuery.error && installQuery.error.length > 0 ? installQuery.error : qsTr("Plugin install failed");
-            W.Action.toast(message, 6000, 1, null);
+            W.Global.toastError(message);
         }
     }
 
@@ -203,7 +203,7 @@ MD.Page {
             if (status !== 3)
                 return;
             const message = updateInstallQuery.error && updateInstallQuery.error.length > 0 ? updateInstallQuery.error : qsTr("Plugin update failed");
-            W.Action.toast(message, 6000, 1, null);
+            W.Global.toastError(message);
         }
     }
 
