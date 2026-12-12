@@ -240,21 +240,16 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
                     .vertical(Alignment::Stretch).build());
 }
 
-[[vui::compose]]
-auto page_viewport_size(cx::NodeRef viewport, Size initial) -> Size {
-    const auto size = cx::state(initial);
-    cx::effect({}, [viewport, size](cx::CommittedContext& context) -> cx::ComposeResult<cx::EffectLease> {
-        auto id = viewport.id();
-        if (!id) return Err(id.unwrap_err());
-        auto observed = context.session().document().on_geometry_changed(*id, *id,
-            [size](const Option<vui::RelativeGeometry>& geometry) {
-                if (geometry && geometry->visible)
-                    (void)size.set({geometry->bounds.width, geometry->bounds.height});
+auto page_viewport(cx::ContentFor<Size> content, cx::ContentFor<Scalar> overlays) -> cx::Element {
+    return cx::with_constraints(cx::Key{"root-page-viewport"_str},
+        [content, overlays](cx::CompositionContext&, vui::LayoutConstraints limits) {
+            const Size size{limits.max_width.unwrap_or(limits.min_width),
+                            limits.max_height.unwrap_or(limits.min_height)};
+            return cx::fragment({
+                content.compose(cx::Key{"root-page-content"_str}, size),
+                cx::overlay_portal(overlays.compose(cx::Key{"root-navigation-overlays"_str}, size.width)),
             });
-        if (!observed) return Err(cx::ComposeError(cx::ComposeStage::Effect, Some(observed.unwrap_err())));
-        return Ok(cx::EffectLease([binding = observed.unwrap()] mutable { binding.disconnect(); }));
-    });
-    return size.get();
+        }).style(NodeStyleBuilder{}.vertical(Alignment::Stretch).hit_self(false).build());
 }
 } // namespace
 
@@ -311,11 +306,6 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::ContentFor<Si
     const auto viewport = cx::node();
     const bool compact = mode == RailMode::Compact;
     const bool floating = ! compact && state.drawer_presented;
-    const auto page_viewport = cx::node();
-    const auto initial_width = compact ? Scalar(0) : floating || !state.expanded ? collapsed_width : expanded_width;
-    const auto page_size = page_viewport_size(page_viewport,
-        {window.width - initial_width, window.height - (compact ? mat::navigation_bar_height() : 0)});
-
     Vec<cx::Element> row;
     if (! compact) {
         if (floating)
@@ -324,17 +314,19 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::ContentFor<Si
         else
             row.push(shared());
     }
-    row.push(cx::Stack{content.compose(cx::Key{"root-page-content"_str}, page_size)}
-        .style(NodeStyleBuilder{}.vertical(Alignment::Stretch).hit_self(false).build())
-        .weight(1).reference(page_viewport)
-        .key(cx::Key{"root-page-viewport"_str}));
-    Vec<cx::Element> frame = cx::elements({cx::row(rstd::move(row))
-        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build()).weight(1)});
+    row.push(page_viewport(rstd::move(content), rstd::move(overlays)).weight(1));
+    auto pages = cx::row(rstd::move(row))
+        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
+    cx::OptionalContent bottom;
     if (compact)
-        frame.push(bottom_bar(cx::read(inputs.selection), select));
-
-    auto body = cx::column(rstd::move(frame)).style(NodeStyleBuilder{}.width(window.width).height(window.height)
-                    .background(theme.colors.surface_container).build()).reference(viewport);
+        bottom = [selection = inputs.selection, select] [[vui::compose]] {
+            return bottom_bar(cx::read(selection), select);
+        };
+    auto body = mat::scaffold({
+        .options = { .container_color = Some(vui::Color(theme.colors.surface_container)) },
+        .bottom_bar = rstd::move(bottom),
+        .content = [pages](const mat::ScaffoldScope& scope) { return scope.pad(pages); },
+    }).layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch}).reference(viewport);
     Vec<cx::Element> layers;
     if (! compact)
         layers.push(mat::modal_wide_navigation_rail({
@@ -350,7 +342,6 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::ContentFor<Si
                 return floating ? shared() : cx::Element {};
             } },
         }));
-    layers.push(overlays.compose(cx::Key{"root-navigation-overlays"_str}, page_size.width));
     return cx::window_popup_host(rstd::move(body), rstd::move(layers));
 }
 } // namespace waywallen::vui_ui

@@ -1012,20 +1012,21 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
             return detail_presets(snapshot.clone(), active, connected, rstd::move(send),
                                   detail.refresh, detail.preset_notice, navigation);
         }};
-    auto frame = cx::Content{[caption, size, body = rstd::move(themed_body)] [[vui::compose]] {
-        const auto state = cx::read(caption->value());
-        Vec<cx::Element> parts;
-        if (state.visible)
-            parts.push(mat::window_title_bar({
-                                                 .title    = "Waywallen"_Str,
-                                                 .width    = size.width,
-                                                 .controls = caption->controls(state),
-                                             })
-                           .key(cx::Key { "window-caption"_str }));
-        parts.push(cx::Stack{body.compose(cx::Key{"window-body"_str})}
-            .style(NodeStyleBuilder{}.width(size.width).height(size.height).hit_self(false).build())
-            .key(cx::Key{"window-content"_str}));
-        return cx::column(rstd::move(parts));
+    auto frame = cx::Content{[caption, width = size.width, body = rstd::move(themed_body)] [[vui::compose]] {
+        return mat::scaffold({
+            .top_bar = [caption, width] [[vui::compose]] () -> cx::Element {
+                const auto state = cx::read(caption->value());
+                if (!state.visible) return {};
+                return mat::window_title_bar({
+                    .title    = "Waywallen"_Str,
+                    .width    = width,
+                    .controls = caption->controls(state),
+                });
+            },
+            .content = [body](const mat::ScaffoldScope& scope) {
+                return scope.pad(body.compose(cx::Key{"window-body"_str}));
+            },
+        }).layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch});
     }};
     auto content = mat::with_theme({
         .theme   = cx::read(appearance),
