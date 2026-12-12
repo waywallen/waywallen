@@ -363,16 +363,9 @@ export auto library_toolbar_item(WallpaperToolbarIcon action, String caption, ma
 export [[vui::compose]]
 auto library_toolbar_actions(Vec<mat::ButtonGroupItem> actions) -> cx::Element {
     return mat::toolbar_actions({
-        .key     = cx::Key { "wallpaper-toolbar"_str },
-        .actions = rstd::move(actions),
-        .overflow_indicator = [] [[vui::compose]] (mat::ClickAction reveal) {
-            return mat::icon_button({
-                .label    = words::detail_more(),
-                .on_click = rstd::move(reveal),
-                .variant  = mat::IconButtonVariant::Standard,
-                .content  = icons::slot(icons::more_vert()),
-            });
-        },
+        .key            = cx::Key { "wallpaper-toolbar"_str },
+        .actions        = rstd::move(actions),
+        .overflow_label = Some(words::detail_more()),
     })
         .style(NodeStyleBuilder {}
                    .horizontal(Alignment::End)
