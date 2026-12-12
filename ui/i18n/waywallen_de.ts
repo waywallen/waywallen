@@ -3,10 +3,10 @@
 <TS version="2.1" language="de_DE">
 <context>
     <name>BrowserLoginButton</name>
-    <message><source>This browser is unavailable.</source><translation type="unfinished"></translation></message>
-    <message><source>Browser: %1</source><translation type="unfinished"></translation></message>
-    <message><source>Refresh browsers</source><translation type="unfinished"></translation></message>
-    <message><source>%1: %2</source><translation type="unfinished"></translation></message>
+    <message><source>This browser is unavailable.</source><translation>Dieser Browser ist nicht verfügbar.</translation></message>
+    <message><source>Browser: %1</source><translation>Browser: %1</translation></message>
+    <message><source>Refresh browsers</source><translation>Browserliste aktualisieren</translation></message>
+    <message><source>%1: %2</source><translation>%1: %2</translation></message>
 </context>
 <context>
     <name>BrowserLoginDialog</name>
@@ -29,12 +29,12 @@
     <message>
         <location filename="../qml/page/AboutPage.qml" line="62"/>
         <source>Daemon version %1 is older than this window</source>
-        <translation type="unfinished"></translation>
+        <translation>Daemon-Version %1 ist älter als dieses Fenster</translation>
     </message>
     <message>
         <location filename="../qml/page/AboutPage.qml" line="64"/>
         <source>Daemon version %1 is newer than this window</source>
-        <translation type="unfinished"></translation>
+        <translation>Daemon-Version %1 ist neuer als dieses Fenster</translation>
     </message>
     <message>
         <location filename="../qml/page/AboutPage.qml" line="58"/>
@@ -325,7 +325,7 @@
 </context>
 <context>
     <name>DiscoverPage</name>
-    <message><source>Login action failed</source><translation type="unfinished"></translation></message>
+    <message><source>Login action failed</source><translation>Anmeldeaktion fehlgeschlagen</translation></message>
     <message>
         <source>Retry</source>
         <translation>Erneut versuchen</translation>
@@ -3025,12 +3025,12 @@ Ungespeicherter Bildzustand kann verloren gehen.</translation>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="1110"/>
         <source>Expanded</source>
-        <translation type="unfinished" />
+        <translation>Ausgeklappt</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="1110"/>
         <source>Collapsed</source>
-        <translation type="unfinished" />
+        <translation>Eingeklappt</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="993"/>
@@ -3063,58 +3063,58 @@ Ungespeicherter Bildzustand kann verloren gehen.</translation>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="135" />
         <source>Preset applied, but the running renderer could not be updated</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellung angewendet, aber der laufende Renderer konnte nicht aktualisiert werden</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="137" />
         <source>Preset applied</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellung angewendet</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="143" />
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="145" />
         <source>Preset operation failed</source>
-        <translation type="unfinished" />
+        <translation>Aktion mit der Voreinstellung fehlgeschlagen</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="274" />
         <source>Could not refresh wallpaper properties</source>
-        <translation type="unfinished" />
+        <translation>Eigenschaften des Hintergrundbilds konnten nicht aktualisiert werden</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="393" />
         <source>Retry loading presets</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellungen erneut laden</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="393" />
         <source>Loading presets…</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellungen werden geladen …</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="408" />
         <source>Save current settings…</source>
-        <translation type="unfinished" />
+        <translation>Aktuelle Einstellungen speichern…</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="419" />
         <source>Manage presets…</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellungen verwalten…</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="489" />
         <source>Property update failed</source>
-        <translation type="unfinished" />
+        <translation>Aktualisierung der Eigenschaft fehlgeschlagen</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="492" />
         <source>Preset operation canceled: %1</source>
-        <translation type="unfinished" />
+        <translation>Aktion mit der Voreinstellung abgebrochen: %1</translation>
     </message>
     <message>
         <location filename="../qml/page/WallpaperDetailPanel.qml" line="1074" />
         <source>Presets</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellungen</translation>
     </message>
 </context>
 <context>
@@ -3948,74 +3948,74 @@ Ungespeicherter Bildzustand kann verloren gehen.</translation>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="31" />
         <source>Save preset</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellung speichern</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="32" />
         <source>Apply preset</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellung anwenden</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="33" />
         <source>Update preset</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellung aktualisieren</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="34" />
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="144" />
         <source>Rename preset</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellung umbenennen</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="35" />
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="153" />
         <source>Delete preset</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellung löschen</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="36" />
         <source>Manage presets</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellungen verwalten</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="135" />
         <source>Update from current values</source>
-        <translation type="unfinished" />
+        <translation>Mit aktuellen Werten aktualisieren</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="168" />
         <source>Preset name</source>
-        <translation type="unfinished" />
+        <translation>Name der Voreinstellung</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="180" />
         <source>Apply "%1" and replace current settings not saved in a preset?</source>
-        <translation type="unfinished" />
+        <translation>„%1“ anwenden? Aktuelle Einstellungen, die in keiner Voreinstellung gespeichert sind, werden ersetzt.</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="181" />
         <source>Replace the saved values in "%1" with the current property values?</source>
-        <translation type="unfinished" />
+        <translation>Die in „%1“ gespeicherten Werte durch die aktuellen Eigenschaftswerte ersetzen?</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="182" />
         <source>Delete preset "%1"?</source>
-        <translation type="unfinished" />
+        <translation>Voreinstellung „%1“ löschen?</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="190" />
         <source>Refresh properties</source>
-        <translation type="unfinished" />
+        <translation>Eigenschaften aktualisieren</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="203" />
         <source>Close</source>
-        <translation type="unfinished" />
+        <translation>Schließen</translation>
     </message>
     <message>
         <location filename="../qml/dialog/WallpaperPresetDialog.qml" line="203" />
         <source>Cancel</source>
-        <translation type="unfinished" />
+        <translation>Abbrechen</translation>
     </message>
 </context>
 </TS>
