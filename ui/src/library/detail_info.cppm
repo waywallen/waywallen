@@ -76,6 +76,65 @@ auto detail_info_row(String label, String value, bool tertiary, const mat::Theme
 }
 
 export [[vui::compose]]
+auto wallpaper_info_dialog(Size window, String title, String back, Vec<cx::Element> rows,
+                           mat::ClickAction close) -> cx::Element {
+    const bool compact = window.width < mat::adaptive::MediumWidthLowerBound;
+    const auto theme = mat::current_theme();
+    const auto scroll_ref = cx::node();
+    const auto overlap = cx::state(false);
+    const auto scroll_state = *cx::require(cx::remember_ref<mat::TopAppBarScrollState>([] {
+        return mat::TopAppBarScrollState{};
+    }).get());
+    auto bar = mat::top_app_bar({
+        .title      = title.clone(),
+        .options    = { .overlap_fraction = overlap.get() ? Scalar(1) : Scalar(0),
+                        .container_color = Some(vui::Color(theme.colors.surface)) },
+        .navigation = Some(mat::ButtonSlot { [close, back = rstd::move(back)](const mat::ButtonContentScope&) {
+            return mat::icon_button({
+                .label    = back.clone(),
+                .on_click = close,
+                .content  = icons::slot(icons::arrow_back()),
+            });
+        } }),
+    });
+    auto scroll = cx::scroll_view(cx::column(rstd::move(rows)).gap(10),
+        {.motion = {.enabled = true, .synchronous_drag = true},
+         .viewport_layout = {.fit_width = true, .fit_height = !compact}}).reference(scroll_ref);
+    scroll = mat::with_top_app_bar_scroll({
+        .scroll_view = scroll_ref,
+        .state       = scroll_state,
+        .on_change   = mat::ClickAction{[overlap, scroll_state] {
+            (void)overlap.set(scroll_state.progress().overlap_fraction > 0);
+        }},
+        .content     = rstd::move(scroll),
+    });
+    return mat::page_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
+                                               : mat::PageDialogPresentation::Centered,
+                     .modal          = true,
+                     .content_insets = { 16, 12, 16, 24 },
+                     .width          = compact ? None<Scalar>() : Some(Scalar(400)),
+                     .max_height     = compact ? None<Scalar>() : Some(window.height * .8),
+                     .scrim = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
+                     .shape =
+                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
+                     .label = Some(rstd::move(title)) },
+        .app_bar =
+            [item = rstd::move(bar)] {
+                return item;
+            },
+        .content =
+            [item = rstd::move(scroll)] {
+                return item;
+            },
+    });
+}
+
+export [[vui::compose]]
 auto wallpaper_info(Size window, DetailSnapshot::Ptr detail, WallpaperLabelInputs label_inputs,
                     mat::ClickAction close) -> cx::Element {
     if (!detail->row) return {};
@@ -118,45 +177,6 @@ auto wallpaper_info(Size window, DetailSnapshot::Ptr detail, WallpaperLabelInput
         auto key = cx::group(cx::Key{info.caption.as_str()});
         rows.push(detail_info_row(info.caption.clone(), info.value.clone(), info.tertiary, theme));
     }
-    const bool compact = window.width < mat::adaptive::MediumWidthLowerBound;
-    auto title = strings::info_title();
-    auto       bar     = mat::top_app_bar({
-        .title      = title.clone(),
-        .options    = { .container_color = Some(vui::Color(theme.colors.surface)) },
-        .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
-            return mat::icon_button({
-                .label    = strings::back(),
-                .on_click = close,
-                .content  = icons::slot(icons::arrow_back()),
-            });
-        } }),
-    });
-    auto scroll = cx::scroll_view(cx::column(rstd::move(rows)).gap(10),
-        {.motion = {.enabled = true, .synchronous_drag = true},
-         .viewport_layout = {.fit_width = true, .fit_height = !compact}});
-    return mat::page_dialog({
-        .on_dismiss_request =
-            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-                close();
-            } },
-        .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
-                                               : mat::PageDialogPresentation::Centered,
-                     .modal          = true,
-                     .content_insets = { 16, 12, 16, 24 },
-                     .width          = compact ? None<Scalar>() : Some(Scalar(400)),
-                     .max_height     = compact ? None<Scalar>() : Some(window.height * .8),
-                     .scrim = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
-                     .shape =
-                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-                     .label = Some(rstd::move(title)) },
-        .app_bar =
-            [item = rstd::move(bar)] {
-                return item;
-            },
-        .content =
-            [item = rstd::move(scroll)] {
-                return item;
-            },
-    });
+    return wallpaper_info_dialog(window, strings::info_title(), strings::back(), rstd::move(rows), close);
 }
 }

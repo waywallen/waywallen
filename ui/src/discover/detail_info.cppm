@@ -13,13 +13,11 @@ import :ui.byte_size;
 import rstd;
 import vui;
 import vui.material3;
-import vui.material3.adaptive;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using vui::Alignment;
 using vui::NodeStyleBuilder;
-using vui::Scalar;
 using vui::Size;
 
 namespace cx      = vui::compose;
@@ -241,46 +239,6 @@ auto remote_info(Size window, DiscoverDetail::Ptr detail, Option<DiscoverSnapsho
     if (! detail->fields.is_empty())
         rows.push(remote_detail_fields(detail.clone(), translations.clone(), open_link));
 
-    const bool compact = window.width < mat::adaptive::MediumWidthLowerBound;
-    auto       title   = remote_words::info_title();
-    auto       bar     = mat::top_app_bar({
-        .title      = title.clone(),
-        .options    = { .container_color = Some(vui::Color(theme.colors.surface)) },
-        .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
-            return mat::icon_button({
-                .label    = l10n::discover::back(),
-                .on_click = close,
-                .content  = icons::slot(icons::arrow_back()),
-            });
-        } }),
-    });
-    auto scroll =
-        cx::scroll_view(cx::column(rstd::move(rows)).gap(10),
-                        { .motion          = { .enabled = true, .synchronous_drag = true },
-                          .viewport_layout = { .fit_width = true, .fit_height = ! compact } });
-    return mat::page_dialog({
-        .on_dismiss_request =
-            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-                close();
-            } },
-        .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
-                                               : mat::PageDialogPresentation::Centered,
-                     .modal          = true,
-                     .content_insets = { 16, 12, 16, 24 },
-                     .width          = compact ? None<Scalar>() : Some(Scalar(400)),
-                     .max_height     = compact ? None<Scalar>() : Some(window.height * .8),
-                     .scrim = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
-                     .shape =
-                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-                     .label = Some(rstd::move(title)) },
-        .app_bar =
-            [item = rstd::move(bar)] {
-                return item;
-            },
-        .content =
-            [item = rstd::move(scroll)] {
-                return item;
-            },
-    });
+    return wallpaper_info_dialog(window, remote_words::info_title(), l10n::discover::back(), rstd::move(rows), close);
 }
 } // namespace waywallen::vui_ui

@@ -59,9 +59,19 @@ auto hint_text(String text, const mat::Theme& theme, Role role = Role::BodyMediu
     return status_text(rstd::move(text), theme, role, theme.colors.on_surface_variant);
 }
 
-auto status_pane(Vec<cx::Element> rows, const mat::Theme& theme) -> cx::Element {
-    return cx::column(rstd::move(rows)).style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(8)
-        .padding(16).radius(16).background(theme.colors.surface).build());
+auto status_pane(String title, Vec<cx::Element> rows, const mat::Theme& theme,
+                 Vec<cx::Element> actions = {}) -> cx::Element {
+    const bool has_actions = !actions.is_empty();
+    auto header = title_text(rstd::move(title), theme);
+    if (has_actions) {
+        auto controls = cx::flow_row(rstd::move(actions), {.column_spacing = 8, .row_alignment = Alignment::End});
+        header = cx::Row{rstd::move(header), rstd::move(controls).weight(1)}
+            .gap(8).cross_axis_alignment(Alignment::Center);
+    }
+    return cx::Column{rstd::move(header), cx::column(rstd::move(rows)).gap(8)}
+        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(has_actions ? 0 : 8).build())
+        .modifier(cx::Modifier{}.background(theme.colors.surface, 16)
+            .padding(vui::Insets{16, has_actions ? Scalar(8) : Scalar(16), 16, 16}));
 }
 
 auto status_item(mat::ListItemArgs args, const mat::Theme& theme) -> cx::Element {
@@ -127,17 +137,16 @@ auto workspace_label(ref<str> name) -> String {
     auto desktop = workspace_label(status->desktop.as_str());
     if (!desktop.is_empty()) service.push(status_tag(rstd::move(desktop), theme, theme.colors.secondary_container, theme.colors.on_secondary_container));
     if (status->flatpak) service.push(status_tag("Flatpak"_Str, theme, theme.colors.tertiary_container, theme.colors.on_tertiary_container));
-    return status_pane(cx::elements({
-        cx::Row{title_text(tr::daemon(), theme).weight(1),
-            status_icon(tr::logs(), icons::receipt_long(), inputs.open_logs, ready),
-            status_icon(tr::exit(), icons::exit_to_app(), inputs.quit_daemon, inputs.can_quit)}
-            .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(4).build()),
+    return status_pane(tr::daemon(), cx::elements({
         cx::flow_row(rstd::move(service), {.column_spacing = 8, .row_spacing = 4}),
         cx::Row{hint_text(tr::state(), theme, Role::LabelMedium), cx::Stack{}.style(NodeStyleBuilder{}.width(8).height(8)
             .radius(4).background(healthy ? theme.colors.primary : theme.colors.error).vertical(Alignment::Center).build()),
             status_text(healthy ? tr::healthy() : status->health.is_empty() ? tr::unknown() : status->health.clone(),
-                theme, Role::BodyMedium, theme.colors.on_surface)}.gap(8),
-    }), theme);
+                theme, Role::BodyMedium, theme.colors.on_surface)}.gap(8).cross_axis_alignment(Alignment::Center),
+    }), theme, cx::elements({
+        status_icon(tr::logs(), icons::receipt_long(), inputs.open_logs, ready),
+        status_icon(tr::exit(), icons::exit_to_app(), inputs.quit_daemon, inputs.can_quit),
+    }));
 }
 
 [[vui::compose]] auto renderer_label(StatusRendererState value) -> String {
@@ -300,11 +309,10 @@ auto workspace_label(ref<str> name) -> String {
 
 [[vui::compose]] auto renderer_pane(StatusSnapshot::Ptr status, bool ready, bool muted, bool paused, bool stopped,
                                     const mat::Theme& theme, const StatusPageInputs& inputs) -> cx::Element {
-    auto controls = cx::Row{global_status_chip(tr::mute_all(), StatusGlobalAction::Mute, muted, ready && !status->busy[0], inputs),
+    auto controls = cx::elements({global_status_chip(tr::mute_all(), StatusGlobalAction::Mute, muted, ready && !status->busy[0], inputs),
         global_status_chip(tr::pause_all(), StatusGlobalAction::Pause, paused, ready && !status->busy[1], inputs),
-        global_status_chip(tr::stop_all(), StatusGlobalAction::Stop, stopped, ready && !status->busy[2], inputs)}.gap(8);
+        global_status_chip(tr::stop_all(), StatusGlobalAction::Stop, stopped, ready && !status->busy[2], inputs)});
     Vec<cx::Element> rows;
-    rows.push(cx::Row{title_text(tr::renderers(), theme).weight(1), rstd::move(controls)}.gap(8));
     if (status->renderers.is_empty()) rows.push(hint_text(tr::no_renderers(), theme));
     else {
         Vec<cx::Element> components;
@@ -314,7 +322,7 @@ auto workspace_label(ref<str> name) -> String {
         }
         rows.push(cx::column(rstd::move(components)).gap(4));
     }
-    return status_pane(rstd::move(rows), theme);
+    return status_pane(tr::renderers(), rstd::move(rows), theme, rstd::move(controls));
 }
 
 auto translated_type_list(slice<String> types, const RendererPluginsSnapshot& registry,
@@ -361,7 +369,7 @@ auto translated_type_list(slice<String> types, const RendererPluginsSnapshot& re
 
 [[vui::compose]] auto components_pane(RendererPluginsSnapshot::Ptr registry, PluginTranslations::Ptr translations,
                                       ref<str> locale, const mat::Theme& theme, const StatusPageInputs& inputs) -> cx::Element {
-    auto rows = cx::elements({title_text(tr::components(), theme)});
+    Vec<cx::Element> rows;
     if (!registry->supported_types.is_empty()) rows.push(hint_text(tr::supported_types(translated_type_list(
         registry->supported_types.as_slice(), *registry, *translations, locale).as_str()), theme, Role::LabelMedium));
     if (registry->components.is_empty()) rows.push(hint_text(tr::no_components(), theme));
@@ -375,7 +383,7 @@ auto translated_type_list(slice<String> types, const RendererPluginsSnapshot& re
         }
         rows.push(cx::column(rstd::move(components)).gap(4));
     }
-    return status_pane(rstd::move(rows), theme);
+    return status_pane(tr::components(), rstd::move(rows), theme);
 }
 
 [[vui::compose]] auto log_text_view(StatusLog::Ptr log, const mat::Theme& theme) -> cx::Element {

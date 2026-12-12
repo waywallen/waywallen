@@ -183,10 +183,8 @@ auto canvas_label(const words::Messages& messages, const TargetCanvas& canvas) -
 }
 
 auto tag(ref<str> text, const mat::Theme& theme, Color color, Color fill) -> cx::Element {
-    auto content = label(text, Role::LabelSmall, color, theme);
-    auto style = NodeStyleBuilder{}.background(fill).radius(16).hit_test_visible(false).build();
-    const auto edge = [] { return cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder{}.width(7).build()); };
-    return cx::Row{edge(), cx::Column{box(3), rstd::move(content), box(3)}, edge()}.style(style);
+    return label(text, Role::LabelSmall, color, theme, TextAlignment::Natural)
+        .modifier(cx::Modifier{}.background(fill, 16).padding(vui::Insets{7, 3, 7, 3}));
 }
 auto tag(ref<str> text, const mat::Theme& theme) -> cx::Element {
     return tag(text, theme, theme.colors.on_surface_variant, theme.colors.surface_container_highest);

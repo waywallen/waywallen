@@ -255,7 +255,8 @@ auto badge_list(slice<String> values, const mat::Theme& theme) -> cx::Element {
         }
     }
     return cx::column(rstd::move(rows))
-        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(4).build());
+        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(4).build())
+        .modifier(cx::Modifier{}.padding(vui::Insets{12, 0, 12, 0}));
 }
 
 auto dialog_title(String value) -> mat::DialogSlot {
@@ -437,7 +438,7 @@ export [[vui::compose]] auto plugin_manage_overlay(Size viewport, const PluginMa
         .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
                                                : mat::PageDialogPresentation::Centered,
                      .modal          = ! compact,
-                     .content_insets = { 12, 0, 12, 12 },
+                     .content_insets = { 0, 0, 0, 12 },
                      .width          = compact ? None<Scalar>() : Some(Scalar(width)),
                      .max_height = compact ? None<Scalar>() : Some(Scalar(viewport.height * .8f)),
                      .scrim      = compact ? Some(Color { 0, 0, 0, 0 }) : None<Color>(),
