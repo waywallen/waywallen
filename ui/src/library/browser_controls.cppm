@@ -136,10 +136,9 @@ auto tweak_value_slider(String caption, Option<String> description, u32 value, u
                         .label     = caption.clone(),
                         .value     = Scalar(value.to_primitive()),
                         .on_change = rstd::move(changed),
-                        .input     = { .minimum        = Scalar(minimum.to_primitive()),
-                                       .maximum        = Scalar(maximum.to_primitive()),
-                                       .step           = Scalar(step.to_primitive()),
-                                       .focus_on_press = true },
+                        .input     = { .minimum = Scalar(minimum.to_primitive()),
+                                       .maximum = Scalar(maximum.to_primitive()),
+                                       .step    = Scalar(step.to_primitive()) },
                         .style     = Some(mat::slider_style(theme, mat::SliderSize::ExtraSmall)),
                         .label_visibility = mat::SliderLabelVisibility::Floating,
                     })

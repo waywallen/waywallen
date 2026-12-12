@@ -445,13 +445,6 @@ auto form_fields(const LibraryManagementInputs& inputs, bool compact, mat::Click
     const auto name = cx::require(cx::remember_ref<vui::TextEdit>([editing = editing.clone()] {
         return vui::TextEdit::create(editing ? (*editing)->name.as_str() : ""_str).unwrap();
     }).get());
-    auto        focus        = *cx::require(cx::remember_ref<cx::FocusRequester>([] {
-                                  return cx::FocusRequester {};
-                                            }).get());
-    if (editing) cx::on_page_active({}, cx::ActivePageEffect{[focus](cx::CommittedContext& context) -> cx::ComposeResult<cx::EffectLease> {
-        (void)context.session().defer_idle([focus] { return focus.request_focus().is_ok(); });
-        return Ok(cx::EffectLease{});
-    }});
     const auto path_state = cx::snapshot(path->value());
     const auto& path_value = path_state.value();
     const auto name_state = cx::snapshot(name->value());
@@ -576,16 +569,15 @@ auto form_fields(const LibraryManagementInputs& inputs, bool compact, mat::Click
                       .layout(stretch()));
     } else {
         rows.push(mat::text_field({
-                                      .model           = name->clone(),
-                                      .placeholder     = words::manage_name(),
-                                      .on_submit       = Some(cx::TextFieldSubmitAction {
+                                      .model       = name->clone(),
+                                      .placeholder = words::manage_name(),
+                                      .on_submit   = Some(cx::TextFieldSubmitAction {
                                           [submit](const vui::TextEditState&) {
                                               submit();
                                           } }),
-                                      .variant         = mat::TextFieldVariant::Outlined,
-                                      .enabled         = enabled,
-                                      .focus_requester = Some(cx::FocusRequester(focus)),
-                                      .size            = mat::TextFieldSize::Small,
+                                      .variant     = mat::TextFieldVariant::Outlined,
+                                      .enabled     = enabled,
+                                      .size        = mat::TextFieldSize::Small,
                                   })
                       .layout(stretch()));
         if (source && !(*source)->settings.is_empty())

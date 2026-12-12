@@ -239,7 +239,7 @@ auto remote_card(DiscoverSnapshot::Row row, ThumbnailStore* images, GalleryLayou
                     constexpr vui::Color clear{0, 0, 0, 0};
                     auto button = cx::with_semantics(cx::button(rstd::move(face),
                         [row = row.clone(), open] { open(row.clone()); },
-                        {.normal = clear, .pressed = clear, .focused = clear}, {.focus_on_press = true}),
+                        {.normal = clear, .pressed = clear, .focused = clear}),
                         rstd::move(semantics));
                     button = cx::with_pointer_cursors(rstd::move(button), {.hover = Some(vui::CursorShape::PointingHand)});
                     auto outline = cx::Stack{rstd::move(button)}.style(NodeStyleBuilder{}

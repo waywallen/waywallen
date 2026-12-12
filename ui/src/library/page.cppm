@@ -264,7 +264,7 @@ auto wallpaper_card(LibrarySnapshot::Row row, Rc<const OpenWallpaper> open,
                             if (!open) return;
                             (void)current.set(row->id.clone());
                             (*open.get())(row.clone());
-                        }, { .normal = clear, .pressed = clear, .focused = clear }, { .focus_on_press = true });
+                        }, { .normal = clear, .pressed = clear, .focused = clear });
                         if (picks) {
                             face = rstd::move(face).behavior(SelectionPointer{row.clone(), picks->pick});
                             face = cx::on_long_press(rstd::move(face), [row = row.clone(), pick = picks->pick] {

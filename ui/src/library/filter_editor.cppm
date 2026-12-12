@@ -282,70 +282,38 @@ auto select_chip(String text, u64 key, MenuKind kind, MenuState state, bool enab
         .style(NodeStyleBuilder {}.max_width(width).vertical(Alignment::Center).build());
 }
 
-auto focus_after_mount(cx::CommittedContext& context, cx::FocusRequester target)
-    -> cx::EffectLease {
-    auto& session = context.session();
-    auto& input   = session.input();
-    auto* router  = rstd::addressof(input);
-    // The inline control changes focus targets when the chip is replaced by the editor.
-    (void)session.defer_idle([target, router, revision = input.focus_revision()] {
-        if (router->focused() && router->focus_revision() != revision) return false;
-        return target.request_focus().is_ok();
-    });
-    return {};
-}
-
 [[vui::compose]]
 auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool enabled) -> cx::Element {
     const auto editing = cx::state(false);
-    const auto input_focus = *cx::require(cx::remember_ref<cx::FocusRequester>([] {
-        return cx::FocusRequester {};
-    }).get());
-    const auto chip_focus = *cx::require(cx::remember_ref<cx::FocusRequester>([] {
-        return cx::FocusRequester {};
-    }).get());
-    const auto return_focus = cx::state(false);
     const auto model = cx::remember_ref<TextEdit>([&] {
         return TextEdit::create(text.as_str()).unwrap();
     });
     const auto& editor = *cx::require(model.get());
     if (! editing.get()) {
-        if (return_focus.get())
-            cx::effect({}, [chip_focus](cx::CommittedContext& context) {
-                return focus_after_mount(context, chip_focus);
-            });
-        auto chip = mat::input_chip({
+        return mat::input_chip({
             .label                    = text.is_empty() ? tr::enter_value() : text.clone(),
             .selected                 = false,
             .on_click                 = mat::ClickAction { [editor = editor.clone(),
                                                             text   = rstd::move(text),
-                                                            editing,
-                                                            return_focus]() mutable {
+                                                            editing]() mutable {
                 (void)editor.set_text(text.as_str());
-                (void)return_focus.set(false);
                 (void)editing.set(true);
             } },
             .enabled                  = enabled,
             .minimum_interactive_size = Some(Scalar(32)),
-        });
-        return cx::focus_requester(rstd::move(chip), chip_focus)
-            .style(NodeStyleBuilder {}.max_width(width).build());
+        }).style(NodeStyleBuilder {}.max_width(width).build());
     }
-    cx::effect({}, [input_focus](cx::CommittedContext& context) {
-        return focus_after_mount(context, input_focus);
-    });
     const auto edit = cx::snapshot(editor.value());
     const bool ready = enabled && ! edit.value().composing;
-    auto done = mat::ClickAction { [editor = editor.clone(), editing, return_focus, draft, key] {
+    auto done = mat::ClickAction { [editor = editor.clone(), editing, draft, key] {
         auto value = editor.state();
         if (!value || value->composing) return;
         change_draft(draft, [&](FilterRules& rules) {
             if (auto entry = rules.find(key)) entry->text = String::make(value->text.text());
         });
-        (void)return_focus.set(true);
         (void)editing.set(false);
     } };
-    auto content = mat::ChipSlot { [editor = editor.clone(), input_focus, width, enabled, ready, done]
+    auto content = mat::ChipSlot { [editor = editor.clone(), width, enabled, ready, done]
         [[vui::compose]] (const mat::ChipContentScope& scope) {
             const auto theme = mat::current_theme();
             auto format = scope.text_style.view();
@@ -358,7 +326,6 @@ auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool ena
                 .propagate_escape = true,
                 .submitted = Some(cx::TextFieldSubmitAction { [done](const vui::TextEditState&) { done(); } }),
             }).width(max(Scalar(44), min(width - 44, Scalar(96)))).height(30).align_y(Alignment::Center);
-            input = cx::focus_requester(rstd::move(input), input_focus);
             return cx::Row { rstd::move(input), filter_icon(tr::done(), icons::check(), done, ready, true) }
                 .gap(2);
         }
