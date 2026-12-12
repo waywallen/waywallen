@@ -294,7 +294,8 @@ auto workspace_label(ref<str> name) -> String {
                   if (auto gpu = status->gpu(row->drm_major, row->drm_minor))
                       tags.push(gpu_tag(gpu->clone(), theme));
                   if (tags.is_empty()) return cx::Element {};
-                  return cx::flow_row(rstd::move(tags), { .column_spacing = 6, .row_spacing = 6 });
+                  return cx::flow_row(rstd::move(tags), { .column_spacing = 6, .row_spacing = 6 })
+                      .modifier(cx::Modifier{}.padding(vui::Insets{0, 4, 0, 0}));
               } }),
           .content = status_item_name(theme, true) },
         theme);
