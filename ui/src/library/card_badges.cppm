@@ -109,9 +109,9 @@ auto hidden_mark(const mat::Theme& theme) -> cx::Element {
 }
 } // namespace
 
-export
-auto wallpaper_badges(Size size, const WallpaperRecord& row, rstd::slice<String> labels,
-                      const mat::Theme& theme) -> cx::Element {
+export auto wallpaper_badges(const l10n::library::Messages& words, Size size,
+                             const WallpaperRecord& row, rstd::slice<String> labels,
+                             const mat::Theme& theme) -> cx::Element {
     const auto cap = max(Scalar(0), size.width -
         (row.update_available ? min(Scalar(120), size.width / 2) + 12 : 10));
     const bool show_labels = !labels.is_empty() && cap > 0;
@@ -126,7 +126,7 @@ auto wallpaper_badges(Size size, const WallpaperRecord& row, rstd::slice<String>
         children.push(cx::trailing_clip_row(rstd::move(strip), gap).hit_test_visible(false));
     }
     if (row.update_available) {
-        auto label = l10n::library::info_update_available();
+        auto label = words.info_update_available();
         children.push(marker_label(label.as_str(), theme, theme.colors.on_tertiary_container,
                                    theme.colors.tertiary_container, 24, 8, 12));
     }

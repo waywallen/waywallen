@@ -35,11 +35,13 @@ export struct FilterLabels {
     Option<WallpaperLabels> values;
     Option<RendererPluginsSnapshot::Ptr> renderers;
 
-    FilterLabels() = default;
+    l10n::filters::Messages messages;
+
+    explicit FilterLabels(l10n::filters::Messages words) : messages(words) {}
     FilterLabels(SourceValueLabels::Ptr source, PluginTranslations::Ptr translations, String locale,
                  const FilterEditorOptions& options)
         : values(Some(WallpaperLabels { rstd::move(source), rstd::move(translations), rstd::move(locale) })),
-          renderers(options.renderers.clone()) {}
+          renderers(options.renderers.clone()), messages(l10n::filters::messages(values->locale.as_str())) {}
 
     auto value(ref<str> raw) const -> String {
         return values ? values->value(raw) : String::make(raw);
@@ -51,11 +53,10 @@ export struct FilterLabels {
                 (*renderers)->type_label(raw, *values->translations, values->locale.as_str());
             if (translated.as_str() != raw) return translated;
         }
-        namespace tr = l10n::filters;
-        if (raw == "image"_str) return tr::type_image();
-        if (raw == "video"_str) return tr::type_video();
-        if (raw == "scene"_str) return tr::type_scene();
-        if (raw == "web"_str) return tr::type_web();
+        if (raw == "image"_str) return messages.type_image();
+        if (raw == "video"_str) return messages.type_video();
+        if (raw == "scene"_str) return messages.type_scene();
+        if (raw == "web"_str) return messages.type_web();
         return String::make(raw);
     }
 };

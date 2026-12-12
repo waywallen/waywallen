@@ -91,7 +91,7 @@ struct DialogState {
     }
 };
 
-auto title(Page page) -> String {
+[[vui::compose]] auto title(Page page) -> String {
     switch (page) {
     case Page::Save: return words::save();
     case Page::Apply: return words::apply();
@@ -104,7 +104,7 @@ auto title(Page page) -> String {
     return {};
 }
 
-auto explanation(Page page, ref<str> name) -> String {
+[[vui::compose]] auto explanation(Page page, ref<str> name) -> String {
     switch (page) {
     case Page::Apply: return words::confirm_apply(name);
     case Page::Update: return words::confirm_update(name);
@@ -139,29 +139,32 @@ auto body_text(ref<str> text, const mat::Theme& theme, bool error = false, bool 
 [[vui::compose]]
 auto icon_action(String caption, mat::VectorIcon glyph, mat::ClickAction action, bool enabled)
     -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     auto       style = mat::icon_button_style(
         theme, mat::IconButtonVariant::Standard, mat::ButtonSize::ExtraSmall);
     style.minimum_interactive_size = 40;
-    auto button =
-        mat::icon_button(
-            caption.clone(),
-            icons::slot(glyph),
-            action,
-            { .enabled = enabled, .size = mat::ButtonSize::ExtraSmall, .style = Some(style) })
-            .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
-    return mat::tooltip_box(
-        rstd::move(button),
-        mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope&) {
-            return mat::plain_tooltip(caption.clone());
+    auto button = mat::icon_button({
+                                       .label    = caption.clone(),
+                                       .on_click = action,
+                                       .enabled  = enabled,
+                                       .size     = mat::ButtonSize::ExtraSmall,
+                                       .style    = Some(style),
+                                       .content  = icons::slot(glyph),
+                                   })
+                      .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
+    return mat::tooltip_box({
+        .anchor  = rstd::move(button),
+        .options = { .passive_hover = true },
+        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope&) {
+            return mat::plain_tooltip({ .label = caption.clone() });
         } },
-        { .passive_hover = true });
+    });
 }
 
 [[vui::compose]]
 auto management_list(WallpaperPresetView::Ptr view, const DialogState& dialog, bool ready,
                      bool busy) -> cx::Element {
-    const auto       theme = cx::require(mat::current_theme());
+    const auto       theme = mat::current_theme();
     Vec<cx::Element> rows;
     for (const auto& item : view->items) {
         const auto key    = cx::group(cx::Key { vui::Serial(item.id.to_primitive()) });
@@ -193,43 +196,45 @@ auto management_list(WallpaperPresetView::Ptr view, const DialogState& dialog, b
                           .viewport_layout = { .fit_width = true } })
             .style(NodeStyleBuilder {}.height(height).horizontal(Alignment::Stretch).build())
             .reference(anchor);
-    return mat::interactive_scrollbar(rstd::move(viewport), anchor);
+    return mat::interactive_scrollbar({ .viewport = rstd::move(viewport), .scroll = anchor });
 }
 
 [[vui::compose]]
 auto naming_field(Rc<vui::TextEdit> editor, mat::ClickAction submit, bool busy) -> cx::Element {
-    return mat::text_field(
-               *editor,
-               { .placeholder = words::preset_name() },
-               { .variant   = mat::TextFieldVariant::Outlined,
-                 .enabled   = ! busy,
-                 .submitted = Some(cx::TextFieldSubmitAction { [submit](const vui::TextEditState&) {
-                     submit();
-                 } }),
-                 .input = { .propagate_escape = true },
-                 .size  = mat::TextFieldSize::Small })
+    return mat::text_field({
+                               .model       = editor->clone(),
+                               .placeholder = words::preset_name(),
+                               .on_submit   = Some(
+                                   cx::TextFieldSubmitAction { [submit](const vui::TextEditState&) {
+                                       submit();
+                                   } }),
+                               .variant = mat::TextFieldVariant::Outlined,
+                               .enabled = ! busy,
+                               .input   = { .propagate_escape = true },
+                               .size    = mat::TextFieldSize::Small,
+                           })
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
 }
 
 [[vui::compose]]
 auto preset_dialog(WallpaperPresetView::Ptr view, const DialogState& dialog, Page page, bool ready,
                    bool busy, Command send, mat::ClickAction refresh) -> cx::Element {
-    const auto theme       = cx::require(mat::current_theme());
+    const auto theme       = mat::current_theme();
     const bool manage      = page == Page::Manage;
     const bool naming      = page == Page::Save || page == Page::Rename;
     const bool uses_values = page == Page::Save || page == Page::Apply || page == Page::Update;
-    const auto item        = cx::read(dialog.item.value()).value();
-    const auto name        = cx::read(dialog.name.value()).value().clone();
+    const auto item        = dialog.item.get();
+    const auto name        = dialog.name.get();
     auto       edit_slot   = Rc<vui::TextEdit> {};
     bool       valid_name  = true;
     if (naming) {
-        const auto remembered = cx::remember<Rc<vui::TextEdit>>([seed = name.clone(), page] {
+        const auto remembered = cx::remember_ref<Rc<vui::TextEdit>>([seed = name.clone(), page] {
             auto editor = vui::TextEdit::create(page == Page::Rename ? seed.as_str() : ""_str).unwrap();
             if (page == Page::Rename) (void)editor.select_all();
             return make_rc<vui::TextEdit>(rstd::move(editor));
         });
         edit_slot             = cx::require(remembered.get())->clone();
-        const auto draft      = cx::read(edit_slot->value());
+        const auto draft      = cx::snapshot(edit_slot->value());
         const auto text       = draft.value().text.text().trim();
         valid_name            = ! draft.value().composing && ! text.is_empty() &&
                                 (page != Page::Rename || text != name.as_str());
@@ -257,7 +262,7 @@ auto preset_dialog(WallpaperPresetView::Ptr view, const DialogState& dialog, Pag
                    .overwrite = page == Page::Apply });
         } };
     Vec<cx::Element> content;
-    const auto       error = cx::read(dialog.error.value());
+    const auto       error = cx::snapshot(dialog.error.value());
     if (! error.value().is_empty()) content.push(body_text(error.value().as_str(), theme, true));
     if (manage)
         content.push(management_list(view.clone(), dialog, ready, busy));
@@ -266,39 +271,56 @@ auto preset_dialog(WallpaperPresetView::Ptr view, const DialogState& dialog, Pag
     else
         content.push(body_text(explanation(page, name.as_str()).as_str(), theme));
     if (! ready && ! busy)
-        content.push(
-            mat::button(words::refresh(), refresh, { .variant = mat::ButtonVariant::Filled }));
+        content.push(mat::button({
+            .label    = words::refresh(),
+            .on_click = refresh,
+            .variant  = mat::ButtonVariant::Filled,
+        }));
     auto body    = cx::column(rstd::move(content)).gap(8);
     auto caption = title(page);
-    auto affirmative =
-        manage ? mat::button(words::close(),
-                             cancel,
-                             { .variant = mat::ButtonVariant::Text, .enabled = ! busy })
-               : mat::button(caption.clone(),
-                             submit,
-                             { .variant = mat::ButtonVariant::Text, .enabled = can_submit });
-    Option<cx::Element> dismiss;
+    auto                affirmative = manage ? mat::button({
+                                                   .label    = words::close(),
+                                                   .on_click = cancel,
+                                                   .enabled  = ! busy,
+                                                   .variant  = mat::ButtonVariant::Text,
+                                               })
+                                             : mat::button({
+                                                   .label    = caption.clone(),
+                                                   .on_click = submit,
+                                                   .enabled  = can_submit,
+                                                   .variant  = mat::ButtonVariant::Text,
+                                               });
+    cx::OptionalContent dismiss;
     if (! manage)
-        dismiss = Some(mat::button(
-            words::cancel(), cancel, { .variant = mat::ButtonVariant::Text, .enabled = ! busy }));
-    return mat::alert_dialog(
-        mat::AlertDialogSlots {
-            .confirm = rstd::move(affirmative),
-            .dismiss = rstd::move(dismiss),
-            .title   = Some(mat::DialogSlot {
-                [caption = rstd::move(caption)](const mat::DialogContentStyle& style) {
-                    return cx::text(caption.as_str()).format(style.text.view()).color(style.color);
-                } }),
-            .body    = Some(mat::DialogSlot { [body](const mat::DialogContentStyle&) {
-                return body;
+        dismiss = [cancel, busy] {
+            return mat::button({
+                .label    = words::cancel(),
+                .on_click = cancel,
+                .enabled  = ! busy,
+                .variant  = mat::ButtonVariant::Text,
+            });
+        };
+    return mat::alert_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [dialog, busy](vui::PopupCloseReason) {
+                if (! busy) dialog.close();
+            } },
+        .options = { .escape = busy ? vui::EscapePolicy::Ignore : vui::EscapePolicy::RequestClose,
+                     .outside_press = vui::OutsidePressPolicy::Ignore,
+                     .width         = manage ? Some(Scalar(380)) : Some(Scalar(320)) },
+        .title   = Some(mat::DialogSlot {
+            [caption = rstd::move(caption)](const mat::DialogContentStyle& style) {
+                return cx::text(caption.as_str()).format(style.text.view()).color(style.color);
             } }),
-        },
-        cx::Action<void(vui::PopupCloseReason)> { [dialog, busy](vui::PopupCloseReason) {
-            if (! busy) dialog.close();
-        } },
-        { .escape        = busy ? vui::EscapePolicy::Ignore : vui::EscapePolicy::RequestClose,
-          .outside_press = vui::OutsidePressPolicy::Ignore,
-          .width         = manage ? Some(Scalar(380)) : Some(Scalar(320)) });
+        .content = Some(mat::DialogSlot { [body](const mat::DialogContentStyle&) {
+            return body;
+        } }),
+        .dismiss_button = rstd::move(dismiss),
+        .confirm_button =
+            [item = rstd::move(affirmative)] {
+                return item;
+            },
+    });
 }
 
 auto preset_menu_entries(WallpaperPresetView::Ptr view, const DialogState& dialog, bool ready,
@@ -308,49 +330,55 @@ auto preset_menu_entries(WallpaperPresetView::Ptr view, const DialogState& dialo
             Vec<cx::Element> items;
             if (busy || ! view->loaded || view->list_failed) {
                 const bool retry = ! busy && view->list_failed;
-                items.push(
-                    mat::dropdown_menu_item({ .label = retry ? words::retry() : words::loading() },
-                                            mat::ClickAction { [send] {
-                                                send({ .operation = Operation::List });
-                                            } },
-                                            { .enabled = retry }));
+                items.push(mat::dropdown_menu_item({
+                    .label    = retry ? words::retry() : words::loading(),
+                    .on_click = mat::ClickAction { [send] {
+                        send({ .operation = Operation::List });
+                    } },
+                    .enabled  = retry,
+                }));
             } else {
                 const auto count = Index(view->items.len().to_primitive());
                 for (Index i {}; i < count; ++i) {
                     const auto& item  = view->items[usize(i)];
                     const auto  group = cx::group(cx::Key { vui::Serial(item.id.to_primitive()) });
-                    items.push(mat::dropdown_menu_item(
-                        { .label = item.name.clone() },
-                        mat::ClickAction { [send, dismiss, id = item.id] {
+                    items.push(mat::dropdown_menu_item({
+                        .label    = item.name.clone(),
+                        .on_click = mat::ClickAction { [send, dismiss, id = item.id] {
                             dismiss();
                             send({ .operation = Operation::Apply, .preset_id = id });
                         } },
-                        { .enabled = ready, .position = { i, count } }));
+                        .enabled  = ready,
+                        .position = { i, count },
+                    }));
                 }
                 if (count) items.push(mat::dropdown_menu_divider());
-                items.push(mat::dropdown_menu_item(
-                    { .label = words::menu_save(), .leading = Some(icons::slot(icons::save())) },
-                    mat::ClickAction { [dismiss, dialog] {
+                items.push(mat::dropdown_menu_item({
+                    .label    = words::menu_save(),
+                    .on_click = mat::ClickAction { [dismiss, dialog] {
                         dismiss();
                         dialog.open(Page::Save);
                     } },
-                    { .enabled = ready }));
+                    .enabled  = ready,
+                    .leading  = Some(icons::slot(icons::save())),
+                }));
                 if (count)
-                    items.push(
-                        mat::dropdown_menu_item({ .label   = words::menu_manage(),
-                                                  .leading = Some(icons::slot(icons::settings())) },
-                                                mat::ClickAction { [dismiss, dialog] {
-                                                    dismiss();
-                                                    dialog.open(Page::Manage);
-                                                } }));
+                    items.push(mat::dropdown_menu_item({
+                        .label    = words::menu_manage(),
+                        .on_click = mat::ClickAction { [dismiss, dialog] {
+                            dismiss();
+                            dialog.open(Page::Manage);
+                        } },
+                        .leading  = Some(icons::slot(icons::settings())),
+                    }));
             }
-            return mat::dropdown_menu_group(rstd::move(items));
+            return mat::dropdown_menu_group({ .items = rstd::move(items) });
         } };
 }
 } // namespace
 
-export auto current_wallpaper_preset_controls() -> WallpaperPresetControls {
-    return cx::read(preset_controls_local()).value();
+export [[vui::compose]] auto current_wallpaper_preset_controls() -> WallpaperPresetControls {
+    return cx::read(preset_controls_local());
 }
 
 export [[vui::compose]]
@@ -358,30 +386,38 @@ auto wallpaper_preset_trigger(const WallpaperPresetMenu& menu, cx::State<bool> e
                               bool open) -> cx::Element {
     const auto anchor = cx::node();
     const auto dismiss = mat::ClickAction { [expanded] { (void)expanded.set(false); } };
-    auto trigger = mat::assist_chip(
-        { .label    = words::presets(),
-          .trailing = Some(mat::ChipSlot { [](const mat::ChipContentScope& scope) {
-              return icons::render(icons::arrow_drop_down(), scope.icon_size, scope.color);
-          } }) },
-        mat::ClickAction { [expanded, load = menu.load] {
-            const auto current = vui::state::read(expanded.value());
-            if (!current) return;
-            const bool opening = !current->value();
-            (void)expanded.set(opening);
-            if (opening) load();
-        } },
-        { .enabled                  = menu.enabled,
-          .spacing                  = Some(Scalar(4)),
-          .minimum_interactive_size = Some(Scalar(32)) })
-        .reference(anchor);
+    auto       trigger =
+        mat::assist_chip(
+            {
+                .label                    = words::presets(),
+                .on_click                 = mat::ClickAction { [expanded, load = menu.load] {
+                    const auto current = vui::state::read(expanded.value());
+                    if (! current) return;
+                    const bool opening = ! current->value();
+                    (void)expanded.set(opening);
+                    if (opening) load();
+                } },
+                .enabled                  = menu.enabled,
+                .spacing                  = Some(Scalar(4)),
+                .minimum_interactive_size = Some(Scalar(32)),
+                .trailing = Some(mat::ChipSlot { [](const mat::ChipContentScope& scope) {
+                    return icons::render(icons::arrow_drop_down(), scope.icon_size, scope.color);
+                } }),
+            })
+            .reference(anchor);
     auto entries = cx::Content { [items = menu.entries, dismiss] [[vui::compose]] {
         return items(dismiss);
     } };
-    return mat::hosted_dropdown_menu(
-        rstd::move(trigger), open, anchor, rstd::move(entries), dismiss,
-        { .max_height                  = Some(Scalar(360)),
-          .max_width                   = Some(Scalar(260)),
-          .outside_press_anchor_inside = true });
+    return mat::hosted_dropdown_menu({
+        .expanded           = open,
+        .anchor             = anchor,
+        .on_dismiss_request = dismiss,
+        .options            = { .max_height                  = Some(Scalar(360)),
+                                .max_width                   = Some(Scalar(260)),
+                                .outside_press_anchor_inside = true },
+        .body               = rstd::move(trigger),
+        .content            = rstd::move(entries),
+    });
 }
 
 export [[vui::compose]]
@@ -396,12 +432,12 @@ auto detail_presets(DetailSnapshot::Ptr state, bool active, bool connected, Comm
         const auto        handled  = cx::state(view->receipt ? view->receipt->serial : u64());
         const DialogState dialog { cx::state(Page::Closed), cx::state(i64()), cx::state(String {}),
                                    cx::state(String {}),    cx::state(u64()), cx::state(false) };
-        const auto        page   = cx::read(dialog.page.value()).value();
-        const auto        serial = cx::read(dialog.form.value()).value();
-        const bool        busy   = view->busy || cx::read(pending.value()).value();
+        const auto        page   = dialog.page.get();
+        const auto        serial = dialog.form.get();
+        const bool        busy   = view->busy || pending.get();
         const bool        ready =
             connected && state->loaded && ! state->loading && state->error.is_empty();
-        if (view->receipt && view->receipt->serial != cx::read(handled.value()).value()) {
+        if (view->receipt && view->receipt->serial != handled.get()) {
             auto caption = view->receipt->succeeded ? (view->receipt->renderer_update_failed
                                                            ? words::applied_renderer_failed()
                                                            : words::applied())
@@ -457,16 +493,18 @@ auto detail_presets(DetailSnapshot::Ptr state, bool active, bool connected, Comm
                 ready && !busy && page == Page::Closed }),
             busy || page != Page::Closed };
         if (page != Page::Closed && connected) {
-            overlays.push(mat::tooltip_host(cx::Content { [view = view.clone(),
-                                                           dialog,
-                                                           page,
-                                                           ready,
-                                                           busy,
-                                                           request,
-                                                           refresh] [[vui::compose]] {
-                              return preset_dialog(
-                                  view.clone(), dialog, page, ready, busy, request, refresh);
-                          } }).key(cx::Key { vui::Serial(serial.to_primitive()) }));
+            overlays.push(
+                mat::tooltip_host(
+                    {
+                        .content =
+                            cx::Content {
+                                [view = view.clone(), dialog, page, ready, busy, request, refresh]
+                                [[vui::compose]] {
+                                    return preset_dialog(
+                                        view.clone(), dialog, page, ready, busy, request, refresh);
+                                } },
+                    })
+                    .key(cx::Key { vui::Serial(serial.to_primitive()) }));
         }
     }
     auto body = cx::provide({ preset_controls_local().provides(rstd::move(controls)) },

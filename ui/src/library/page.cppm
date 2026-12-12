@@ -186,12 +186,12 @@ auto wallpaper_card(LibrarySnapshot::Row row, Rc<const OpenWallpaper> open,
                     ThumbnailStore* images, Scalar aspect, Scalar spacing,
                     Option<Scalar> fixed_width, bool masonry, bool playing, cx::State<String> current,
                     BadgeState badge_state, Picks picks, LibrarySelectionSnapshot::Ptr selection) -> cx::Element {
-    const auto theme       = cx::require(mat::current_theme());
+    const auto theme       = mat::current_theme();
     auto       title       = row->name.is_empty() ? strings::untitled() : row->name.clone();
-    const bool is_current  = cx::read(current.value()).value().as_str() == row->id.as_str();
+    const bool is_current  = current.get().as_str() == row->id.as_str();
     const bool retained = selection->selected(row->id.as_str());
     const auto radius      = rstd::cmp::min(retained ? theme.shapes.large.radii.top_left : theme.shapes.extra_small.radii.top_left, spacing);
-    const auto badges      = cx::read(badge_state).value().clone();
+    const auto badges      = cx::read(badge_state);
     auto labels = badges->labels_for(row->tags.as_slice(), row->content_rating.as_str(), row->wp_type.as_str());
     return cx::with_constraints(
         cx::Key { "wallpaper-card-content"_str },
@@ -233,12 +233,18 @@ auto wallpaper_card(LibrarySnapshot::Row row, Rc<const OpenWallpaper> open,
                         .style(NodeStyleBuilder {}.width(size.width).vertical(Alignment::End)
                                    .hit_test_visible(false).build())
                         .behavior(WallpaperTitleScrim{});
-                    auto face = cx::Stack { rstd::move(preview), wallpaper_badges(size, *row, labels.as_slice(), theme),
-                                            rstd::move(scrim) }
-                        .style(NodeStyleBuilder {}.width(size.width).height(size.height)
-                                   .clip({ true, { 0, 0, size.width, size.height }, radius })
-                                   .background(theme.colors.surface_container_highest)
-                                   .hit_test_visible(false).build());
+                    auto face =
+                        cx::Stack { rstd::move(preview),
+                                    wallpaper_badges(
+                                        strings::messages(), size, *row, labels.as_slice(), theme),
+                                    rstd::move(scrim) }
+                            .style(NodeStyleBuilder {}
+                                       .width(size.width)
+                                       .height(size.height)
+                                       .clip({ true, { 0, 0, size.width, size.height }, radius })
+                                       .background(theme.colors.surface_container_highest)
+                                       .hit_test_visible(false)
+                                       .build());
                     if (retained)
                         face = cx::Stack{rstd::move(face).style(NodeStyleBuilder{}.width(size.width).height(size.height)
                             .horizontal(Alignment::Center).vertical(Alignment::Center)
@@ -284,7 +290,7 @@ auto wallpaper_card(LibrarySnapshot::Row row, Rc<const OpenWallpaper> open,
 auto observe_end(cx::LazyState scroll, Size viewport, Index expected, bool enabled, bool masonry,
                  cx::Action<void()> more) -> cx::Element {
     if (! enabled) return {};
-    const auto layout = cx::read(scroll.layout_info_value().unwrap());
+    const auto layout = cx::snapshot(scroll.layout_info_value().unwrap());
     const auto at_end = [expected, viewport, masonry](const cx::LazyLayoutInfo& info) {
         if (info.item_count != expected || info.viewport_size != viewport ||
             info.distance_to_shortest_lane_end.is_some() != masonry)
@@ -325,7 +331,7 @@ auto wallpaper_gallery(Size viewport, LibrarySnapshot::Ptr data, cx::LazyState s
         [data = data.clone(), open, images, aspect, spacing, scroll,
          fixed_width, masonry, current, badges, picks, selection = selection.clone()] [[vui::compose]] (Index index) -> cx::Element {
             auto row = data->rows[usize(index)].clone();
-            const auto layout = cx::read(scroll.layout_info_value().unwrap());
+            const auto layout = cx::snapshot(scroll.layout_info_value().unwrap());
             return wallpaper_card(rstd::move(row), open, images, aspect, spacing, fixed_width, masonry,
                                   thumbnail_item_visible(layout.value(), index), current, badges, picks, selection.clone());
         },
@@ -337,19 +343,29 @@ auto wallpaper_gallery(Size viewport, LibrarySnapshot::Ptr data, cx::LazyState s
         }));
     const auto viewport_ref = cx::node();
     const auto reserve = !selection->active() ? margin : selection->panel == LibrarySelectionPanel::Actions ? Scalar(160) : Scalar(360);
-    const cx::LazyOptions layout_options { .padding = { margin, margin, margin, reserve }, .spacing = spacing,
-        .cross_spacing = spacing, .estimated_extent = cell_size / aspect,
-        .overscan = masonry ? Index(0) : Index(2), .max_materialized = 256, .retained_slots_per_type = 4,
-        .cache_window = masonry ? Some(cx::LazyCacheWindow{.ahead = masonry_cache_extent, .behind = masonry_cache_extent})
+    const cx::LazyOptions layout_options {
+        .state                   = scroll,
+        .padding                 = { margin, margin, margin, reserve },
+        .spacing                 = spacing,
+        .cross_spacing           = spacing,
+        .estimated_extent        = cell_size / aspect,
+        .overscan                = masonry ? Index(0) : Index(2),
+        .max_materialized        = 256,
+        .retained_slots_per_type = 4,
+        .cache_window = masonry ? Some(cx::LazyCacheWindow { .ahead  = masonry_cache_extent,
+                                                             .behind = masonry_cache_extent })
                                 : None<cx::LazyCacheWindow>(),
-        .masonry_estimate_aspect_ratio = masonry ? Some(Scalar(aspect)) : None<Scalar>() };
-    const auto site = rstd::source_location::current();
-    auto grid = (masonry ? cx::lazy_vertical_masonry_grid(cells, rstd::move(items), layout_options, scroll, site)
-                         : cx::lazy_vertical_grid(cells, rstd::move(items), layout_options, scroll, site))
+        .masonry_estimate_aspect_ratio = masonry ? Some(Scalar(aspect)) : None<Scalar>()
+    };
+    auto grid = (masonry ? cx::lazy_vertical_masonry_grid(cells, layout_options, rstd::move(items))
+                         : cx::lazy_vertical_grid(cells, layout_options, rstd::move(items)))
             .reference(viewport_ref)
             .style(NodeStyleBuilder {}.width(viewport.width).height(viewport.height).build());
     return cx::Stack {
-        mat::interactive_scrollbar(rstd::move(grid), viewport_ref),
+        mat::interactive_scrollbar({
+            .viewport = rstd::move(grid),
+            .scroll   = viewport_ref,
+        }),
         observe_end(scroll,
                     viewport,
                     count,
@@ -367,7 +383,7 @@ auto wallpaper_gallery(Size viewport, LibrarySnapshot::Ptr data, cx::LazyState s
 [[vui::compose]]
 auto library_status(const LibrarySnapshot::Ptr& data, bool filtered, Size size,
                     cx::Action<void()> refresh) -> cx::Element {
-    const auto       theme    = cx::require(mat::current_theme());
+    const auto       theme    = mat::current_theme();
     const bool       failed   = data && ! data->error.is_empty();
     const bool       loading  = ! data || data->loading || (! data->loaded && ! failed);
     Vec<cx::Element> content;
@@ -377,7 +393,11 @@ auto library_status(const LibrarySnapshot::Ptr& data, bool filtered, Size size,
                          .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
     } else if (failed) {
         content.push(label(data->error.as_str(), theme, mat::TypographyRole::BodyLarge, true, 3));
-        content.push(mat::button(strings::retry(), refresh, { .variant = mat::ButtonVariant::Text }));
+        content.push(mat::button({
+            .label    = strings::retry(),
+            .on_click = refresh,
+            .variant  = mat::ButtonVariant::Text,
+        }));
     } else {
         const auto message = data && data->filtered ? strings::no_filter_results()
                              : filtered             ? strings::no_search_results()
@@ -404,9 +424,9 @@ auto library_page(Size size, vui::state::Value<LibrarySnapshot::Ptr> source,
                   LibraryToolbar toolbar = {}, Option<LibrarySelectionCardActions> selection = {}) -> cx::Element {
     const auto bar_height = toolbar_top + toolbar_row + (toolbar.scanning ? scan_gap + scan_indicator : 0);
     if (size.width <= 2 * toolbar_inset || size.height <= bar_height) return {};
-    const auto  observed = cx::read(source);
+    const auto  observed = cx::snapshot(source);
     const auto& data     = observed.value();
-    auto selection_state = selection ? cx::read(selection->state).value().clone() : LibrarySelectionSnapshot::Ptr::make();
+    auto selection_state = selection ? cx::read(selection->state) : LibrarySelectionSnapshot::Ptr::make();
     auto picks = selection ? rstd::rc::make_rc<LibrarySelectionCardActions>(rstd::move(selection).unwrap()).to_const()
                            : Picks{};
     options              = normalize_library_view(options);
@@ -414,7 +434,7 @@ auto library_page(Size size, vui::state::Value<LibrarySnapshot::Ptr> source,
     auto        filter_revision = cx::state(data ? data->filter_revision : u64());
     auto        current = cx::state(String {});
     const bool query_changed =
-        data && cx::read(filter_revision.value()).value() != data->filter_revision;
+        data && filter_revision.get() != data->filter_revision;
     if (query_changed) {
         cx::on_commit([filter_revision, next = data->filter_revision, scroll](
                           cx::CommittedContext&) mutable -> cx::ComposeResult<empty> {
@@ -422,15 +442,15 @@ auto library_page(Size size, vui::state::Value<LibrarySnapshot::Ptr> source,
             return filter_revision.set(next);
         });
     }
-    const auto edit = cx::remember<vui::TextEdit>([data = data.clone()] {
+    const auto edit = cx::remember_ref<vui::TextEdit>([data = data.clone()] {
         return vui::TextEdit::create(data ? data->search_text.as_str() : ""_str).unwrap();
     });
     const auto model = cx::require(edit.get());
     if (search_edited) {
-        const auto snapshot = cx::read(model->value());
+        const auto snapshot = cx::snapshot(model->value());
         auto previous = cx::state(String::make(snapshot.value().text.text()));
         if (! snapshot.value().composing &&
-            cx::read(previous.value()).value().as_str() != snapshot.value().text.text()) {
+            previous.get().as_str() != snapshot.value().text.text()) {
             cx::on_commit([previous, publish = *search_edited,
                            query = String::make(snapshot.value().text.text())](
                               cx::CommittedContext&) -> cx::ComposeResult<empty> {
@@ -444,10 +464,16 @@ auto library_page(Size size, vui::state::Value<LibrarySnapshot::Ptr> source,
     const auto gaps = toolbar_gap * (bool(toolbar.sort) + bool(toolbar.actions));
     const auto chip_space = rstd::cmp::max(Scalar(0), toolbar_width - gaps - (toolbar.actions ? toolbar_row : 0));
     const auto field_width = rstd::cmp::min(search_width, toolbar.sort ? chip_space / 2 : chip_space);
-    auto field = mat::search_chip(*model,
-        { .placeholder = strings::search_placeholder(), .semantic_label = strings::search_wallpapers(),
-          .cleared = Some(mat::ClickAction { [search] { search(""_str); } }) })
-        .style(NodeStyleBuilder {}.width(field_width).vertical(Alignment::Center).build());
+    auto       field =
+        mat::search_chip({
+                             .query          = model->clone(),
+                             .placeholder    = strings::search_placeholder(),
+                             .semantic_label = strings::search_wallpapers(),
+                             .on_clear       = Some(mat::ClickAction { [search] {
+                                 search(""_str);
+                             } }),
+                         })
+            .style(NodeStyleBuilder {}.width(field_width).vertical(Alignment::Center).build());
     const auto spacer = [](Scalar w, Scalar h) {
         return cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder{}
             .width(w).height(h).hit_test_visible(false).build());
@@ -488,18 +514,27 @@ auto library_page(Size size, vui::state::Value<LibrarySnapshot::Ptr> source,
     if (has_rows && !data->error.is_empty()) {
         const auto bottom = !selection_state->active() ? Scalar(16)
             : selection_state->panel == LibrarySelectionPanel::Actions ? Scalar(160) : Scalar(360);
-        retry = cx::Column{mat::button(strings::retry(), refresh), spacer(0, bottom)}
-            .style(NodeStyleBuilder{}.horizontal(Alignment::Center).vertical(Alignment::End).hit_self(false).build());
+        retry = cx::Column { mat::button({ .label = strings::retry(), .on_click = refresh }),
+                             spacer(0, bottom) }
+                    .style(NodeStyleBuilder {}
+                               .horizontal(Alignment::Center)
+                               .vertical(Alignment::End)
+                               .hit_self(false)
+                               .build());
     }
     cx::Element selected;
     if (picks && selection_state->active()) {
-        const auto theme = cx::require(mat::current_theme());
+        const auto theme = mat::current_theme();
         auto style = mat::button_style(theme, mat::ButtonVariant::Elevated);
         style.container = theme.colors.primary_container;
         style.content = theme.colors.on_primary_container;
-        auto close = mat::button({.label = rstd::format("{}", selection_state->count),
-            .leading = Some(icons::slot(icons::close()))}, picks->cancel,
-            {.variant = mat::ButtonVariant::Elevated, .style = Some(style)});
+        auto close       = mat::button({
+            .label    = rstd::format("{}", selection_state->count),
+            .on_click = picks->cancel,
+            .variant  = mat::ButtonVariant::Elevated,
+            .style    = Some(style),
+            .leading  = Some(icons::slot(icons::close())),
+        });
         selected = cx::Column{spacer(0, 12), cx::Row{spacer(16, 0), rstd::move(close)}}
             .style(NodeStyleBuilder{}.horizontal(Alignment::Start).vertical(Alignment::Start).hit_self(false).build());
     }

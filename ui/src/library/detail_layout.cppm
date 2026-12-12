@@ -34,7 +34,7 @@ auto wallpaper_field(LayoutFieldEdit::Field field) -> Field {
 
 export [[vui::compose]] auto wallpaper_detail_layout(DetailSnapshot::Ptr state, Scalar width, bool connected,
     cx::Action<void(ref<str>, WallpaperLayoutEdit)> edit_layout) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const bool enabled = connected && state->loaded;
     auto values = state->wallpaper_layout ? LayoutPreferences(*state->wallpaper_layout) : wallpaper_layout_defaults();
     if (values.fill_mode == FillMode::Unknown) values.fill_mode = FillMode::Crop;
@@ -45,12 +45,22 @@ export [[vui::compose]] auto wallpaper_detail_layout(DetailSnapshot::Ptr state, 
         edit_layout(row->id.as_str(), command);
     }};
     auto reset_label = words::wallpaper_layout_reset();
-    auto reset = mat::icon_button(reset_label.clone(), icons::slot(icons::restart_alt()),
-        mat::ClickAction{[edit] { edit({.field = Field::Clear}); }},
-        {.enabled = enabled && bool(state->wallpaper_layout), .size = mat::ButtonSize::ExtraSmall});
-    reset = mat::tooltip_box(rstd::move(reset), mat::TooltipContent{[reset_label = rstd::move(reset_label)](const mat::TooltipScope&) {
-        return mat::plain_tooltip(reset_label.clone());
-    }});
+    auto reset       = mat::icon_button({
+        .label    = reset_label.clone(),
+        .on_click = mat::ClickAction { [edit] {
+            edit({ .field = Field::Clear });
+        } },
+        .enabled  = enabled && bool(state->wallpaper_layout),
+        .size     = mat::ButtonSize::ExtraSmall,
+        .content  = icons::slot(icons::restart_alt()),
+    });
+    reset            = mat::tooltip_box({
+        .anchor  = rstd::move(reset),
+        .content = mat::TooltipContent { [reset_label =
+                                              rstd::move(reset_label)](const mat::TooltipScope&) {
+            return mat::plain_tooltip({ .label = reset_label.clone() });
+        } },
+    });
     const auto title = words::wallpaper_layout_override();
     return cx::Column{
         mat::list_item_divider().layout({.horizontal = Alignment::Stretch}),

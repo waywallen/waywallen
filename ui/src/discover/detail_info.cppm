@@ -28,11 +28,11 @@ namespace remote_words = waywallen::vui_ui::l10n::remote;
 
 namespace waywallen::vui_ui
 {
-export auto remote_byte_count(u64 bytes) -> String {
-    return format_byte_size(static_cast<double>(bytes.to_primitive()));
+export auto remote_byte_count(u64 bytes, const remote_words::Messages& words) -> String {
+    return format_byte_size(static_cast<double>(bytes.to_primitive()), words);
 }
 
-export auto remote_size_label(ref<str> reported) -> String {
+export auto remote_size_label(ref<str> reported, const remote_words::Messages& words) -> String {
     const auto value = reported.trim();
     if (value.is_empty()) return {};
     const auto chars = value.as_bytes();
@@ -77,7 +77,7 @@ export auto remote_size_label(ref<str> reported) -> String {
     auto parsed = rstd::from_str<f64>(number.as_str());
     if (parsed.is_err() || ! parsed->is_finite()) return String::make(value);
     if (bare && parsed->to_primitive() <= 0) return {};
-    return format_byte_size(parsed->to_primitive() * scale);
+    return format_byte_size(parsed->to_primitive() * scale, words);
 }
 
 namespace
@@ -98,7 +98,7 @@ export auto remote_tag_label(const Option<DiscoverSnapshot::Source>& source, ref
 
 namespace
 {
-auto subscription_label(const AcquisitionEntry* entry) -> String {
+[[vui::compose]] auto subscription_label(const AcquisitionEntry* entry) -> String {
     if (entry && entry->busy) return remote_words::info_updating();
     if (! entry || ! entry->subscribed) return remote_words::info_unknown();
     return *entry->subscribed ? remote_words::info_subscribed() : remote_words::info_unsubscribed();
@@ -129,19 +129,23 @@ auto field_row(String label, String value, String url, cx::Action<void(ref<str>)
             .weight(1),
     });
     if (! url.is_empty()) {
-        auto web = mat::icon_button(url.clone(),
-                                    icons::slot(icons::web()),
-                                    mat::ClickAction { [open_link, url = url.clone()] {
-                                        if (is_external_web_url(url.as_str()))
-                                            open_link(url.as_str());
-                                    } },
-                                    { .size = mat::ButtonSize::ExtraSmall });
-        items.push(mat::tooltip_box(
-                       rstd::move(web),
-                       mat::TooltipContent { [url = rstd::move(url)](const mat::TooltipScope&) {
-                           return mat::plain_tooltip(url.clone());
-                       } })
-                       .style(NodeStyleBuilder {}.vertical(Alignment::Start).build()));
+        auto web = mat::icon_button({
+            .label    = url.clone(),
+            .on_click = mat::ClickAction { [open_link, url = url.clone()] {
+                if (is_external_web_url(url.as_str())) open_link(url.as_str());
+            } },
+            .size     = mat::ButtonSize::ExtraSmall,
+            .content  = icons::slot(icons::web()),
+        });
+        items.push(
+            mat::tooltip_box({
+                                 .anchor  = rstd::move(web),
+                                 .content = mat::TooltipContent { [url = rstd::move(url)](
+                                                                      const mat::TooltipScope&) {
+                                     return mat::plain_tooltip({ .label = url.clone() });
+                                 } },
+                             })
+                .style(NodeStyleBuilder {}.vertical(Alignment::Start).build()));
     }
     return cx::row(rstd::move(items))
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(12).build());
@@ -152,8 +156,8 @@ export [[vui::compose]]
 auto remote_detail_fields(DiscoverDetail::Ptr detail, PluginTranslations::Ptr translations,
                           cx::Action<void(ref<str>)> open_link) -> cx::Element {
     if (detail->fields.is_empty()) return {};
-    const auto       theme  = cx::require(mat::current_theme());
-    auto             locale = cx::require(cx::current_locale()).message_locale;
+    const auto       theme  = mat::current_theme();
+    auto             locale = cx::current_locale().message_locale;
     Vec<cx::Element> rows;
     usize            index;
     for (const auto& field : detail->fields.as_slice()) {
@@ -174,7 +178,7 @@ auto remote_info(Size window, DiscoverDetail::Ptr detail, Option<DiscoverSnapsho
                  cx::Action<void(ref<str>)> open_link) -> cx::Element {
     if (! detail->row) return {};
     const auto&    row    = **detail->row;
-    const auto     locale = cx::require(cx::current_locale()).message_locale;
+    const auto     locale = cx::current_locale().message_locale;
     Vec<InfoEntry> entries;
     auto add = [&entries](ref<str> key, String label, ref<str> value, bool show_empty = false) {
         if (show_empty || ! value.is_empty())
@@ -190,7 +194,9 @@ auto remote_info(Size window, DiscoverDetail::Ptr detail, Option<DiscoverSnapsho
             renderers->type_label(row.wp_type.as_str(), *translations, locale.as_str()).as_str());
     if (detail->author) add("author"_str, remote_words::info_author(), (*detail->author)->name.as_str());
     add("preview"_str, remote_words::info_preview(), row.preview_url.as_str());
-    add("size"_str, remote_words::info_size(), remote_size_label(detail->size.as_str()).as_str());
+    add("size"_str,
+        remote_words::info_size(),
+        remote_size_label(detail->size.as_str(), remote_words::messages()).as_str());
     if (detail->detail_width != u32())
         add("width"_str, remote_words::info_width(), rstd::format("{}", detail->detail_width).as_str());
     if (detail->detail_height != u32())
@@ -226,7 +232,7 @@ auto remote_info(Size window, DiscoverDetail::Ptr detail, Option<DiscoverSnapsho
     add("tags"_str, remote_words::info_tags(), tags.as_str());
     add("description"_str, remote_words::info_description(), detail->description.as_str());
 
-    const auto       theme = cx::require(mat::current_theme());
+    const auto       theme = mat::current_theme();
     Vec<cx::Element> rows;
     for (auto& entry : entries) {
         auto key = cx::group(cx::Key { entry.key });
@@ -237,29 +243,44 @@ auto remote_info(Size window, DiscoverDetail::Ptr detail, Option<DiscoverSnapsho
 
     const bool compact = window.width < mat::adaptive::MediumWidthLowerBound;
     auto       title   = remote_words::info_title();
-    auto       bar     = mat::top_app_bar(
-        { .title      = title.clone(),
-          .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
-              return mat::icon_button(l10n::discover::back(), icons::slot(icons::arrow_back()), close);
-          } }) },
-        { .container_color = Some(vui::Color(theme.colors.surface)) });
+    auto       bar     = mat::top_app_bar({
+        .title      = title.clone(),
+        .options    = { .container_color = Some(vui::Color(theme.colors.surface)) },
+        .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
+            return mat::icon_button({
+                .label    = l10n::discover::back(),
+                .on_click = close,
+                .content  = icons::slot(icons::arrow_back()),
+            });
+        } }),
+    });
     auto scroll =
         cx::scroll_view(cx::column(rstd::move(rows)).gap(10),
                         { .motion          = { .enabled = true, .synchronous_drag = true },
                           .viewport_layout = { .fit_width = true, .fit_height = ! compact } });
-    return mat::page_dialog(
-        { rstd::move(scroll), Some(rstd::move(bar)) },
-        cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-            close();
-        } },
-        { .presentation   = compact ? mat::PageDialogPresentation::FillContent
-                                    : mat::PageDialogPresentation::Centered,
-          .modal          = true,
-          .content_insets = { 16, 12, 16, 24 },
-          .width          = compact ? None<Scalar>() : Some(Scalar(400)),
-          .max_height     = compact ? None<Scalar>() : Some(window.height * .8),
-          .scrim          = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
-          .shape          = Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-          .label          = Some(rstd::move(title)) });
+    return mat::page_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
+                                               : mat::PageDialogPresentation::Centered,
+                     .modal          = true,
+                     .content_insets = { 16, 12, 16, 24 },
+                     .width          = compact ? None<Scalar>() : Some(Scalar(400)),
+                     .max_height     = compact ? None<Scalar>() : Some(window.height * .8),
+                     .scrim = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
+                     .shape =
+                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
+                     .label = Some(rstd::move(title)) },
+        .app_bar =
+            [item = rstd::move(bar)] {
+                return item;
+            },
+        .content =
+            [item = rstd::move(scroll)] {
+                return item;
+            },
+    });
 }
 } // namespace waywallen::vui_ui

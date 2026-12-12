@@ -121,7 +121,7 @@ auto detail_description(Arc<DescriptionMarkup> markup, ThumbnailStore* images,
                         cx::Action<void(ref<str>)> open) -> cx::Element {
     const auto identity = vui::Serial(reinterpret_cast<rstd::uintptr_t>(&*markup));
     auto group = cx::group(cx::Key{identity});
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     auto caption = theme.typography.get(mat::TypographyRole::LabelLarge).format();
     const auto style = vui::NodeStyleBuilder{}.horizontal(vui::Alignment::Stretch).build();
     auto format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
@@ -139,9 +139,9 @@ auto detail_description(Arc<DescriptionMarkup> markup, ThumbnailStore* images,
             initial.push(None());
         }
         const auto demand = cx::state(rstd::move(initial));
-        const auto seen = cx::read(demand.value());
+        const auto seen = cx::snapshot(demand.value());
         const auto revision = cx::state(vui::Serial{});
-        (void)cx::read(revision.value());
+        (void)cx::snapshot(revision.value());
         Vec<Option<DecodedThumbnail>> frames;
         for (usize i{}; i < markup->images.len(); ++i) {
             auto image_group = cx::group(cx::Key{vui::Serial(i.to_primitive())});

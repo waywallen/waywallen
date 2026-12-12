@@ -69,12 +69,16 @@ auto text(String value, Role role, Color color, const mat::Theme& theme) -> cx::
 }
 
 [[vui::compose]] auto tooltip(cx::Element child, String value) -> cx::Element {
-    return mat::tooltip_box(rstd::move(child), mat::TooltipContent{[value = rstd::move(value)](const mat::TooltipScope&) {
-        return mat::plain_tooltip(value.clone());
-    }}, {.hover_delay_ns = vui::Serial(300'000'000)});
+    return mat::tooltip_box({
+        .anchor  = rstd::move(child),
+        .options = { .hover_delay_ns = vui::Serial(300'000'000) },
+        .content = mat::TooltipContent { [value = rstd::move(value)](const mat::TooltipScope&) {
+            return mat::plain_tooltip({ .label = value.clone() });
+        } },
+    });
 }
 
-auto resolution_caption(RendererResolution preset) -> String {
+[[vui::compose]] auto resolution_caption(RendererResolution preset) -> String {
     switch (preset) {
     case RendererResolution::Auto: return tr::auto_();
     case RendererResolution::Custom: return tr::custom();
@@ -87,7 +91,7 @@ auto resolution_caption(RendererResolution preset) -> String {
     return {};
 }
 
-auto gpu_details(const StatusGpu& gpu) -> String {
+[[vui::compose]] auto gpu_details(const StatusGpu& gpu) -> String {
     auto details = gpu.description.clone();
     const auto append = [&details](String next) {
         if (next.is_empty()) return;
@@ -107,14 +111,28 @@ auto gpu_details(const StatusGpu& gpu) -> String {
 
 [[vui::compose]] auto render_node_chips(StatusSnapshot::Ptr status, String selected, bool enabled, Edit edit) -> cx::Element {
     Vec<cx::Element> chips;
-    chips.push(mat::filter_chip({.label = tr::auto_()}, selected.is_empty(), mat::ClickAction{[edit] { edit(String{}); }},
-        {.enabled = enabled, .show_selection_indicator = true}));
+    chips.push(mat::filter_chip({
+        .label                    = tr::auto_(),
+        .selected                 = selected.is_empty(),
+        .on_click                 = mat::ClickAction { [edit] {
+            edit(String {});
+        } },
+        .enabled                  = enabled,
+        .show_selection_indicator = true,
+    }));
     for (const auto& gpu : status->gpus) {
         auto name = rstd::format("{} {}:{}", gpu->driver.is_empty() ? "drm"_str : gpu->driver.as_str(), gpu->major, gpu->minor);
         auto tip = gpu_details(*gpu);
-        auto chip = mat::filter_chip({.label = rstd::move(name)}, !gpu->render_node.is_empty() && gpu->render_node.as_str() == selected.as_str(),
-            mat::ClickAction{[edit, gpu = gpu.clone()] { edit(gpu->render_node.clone()); }},
-            {.enabled = enabled && !gpu->render_node.is_empty(), .show_selection_indicator = true});
+        auto chip = mat::filter_chip({
+            .label = rstd::move(name),
+            .selected =
+                ! gpu->render_node.is_empty() && gpu->render_node.as_str() == selected.as_str(),
+            .on_click                 = mat::ClickAction { [edit, gpu = gpu.clone()] {
+                edit(gpu->render_node.clone());
+            } },
+            .enabled                  = enabled && ! gpu->render_node.is_empty(),
+            .show_selection_indicator = true,
+        });
         if (!tip.is_empty()) chip = tooltip(rstd::move(chip), rstd::move(tip));
         chips.push(rstd::move(chip));
     }
@@ -134,10 +152,22 @@ auto wire_number(Scalar value, bool integer) -> String {
                                    Edit edit, const mat::Theme& theme) -> cx::Element {
     auto parsed = rstd::from_str<f64>(data.as_str());
     const auto value = parsed && parsed->is_finite() ? parsed->to_primitive() : range.minimum;
-    auto track = mat::slider(caption.clone(), value, mat::ValueAction{[edit, integer = range.integer](Scalar number) {
-        edit(wire_number(number, integer));
-    }}, {.input = {.minimum = range.minimum, .maximum = range.maximum, .step = range.step, .keyboard_step = range.step},
-        .label_visibility = mat::SliderLabelVisibility::Never, .enabled = enabled}).weight(1);
+    auto       track =
+        mat::slider(
+            {
+                .label     = caption.clone(),
+                .value     = value,
+                .on_change = mat::ValueAction { [edit, integer = range.integer](Scalar number) {
+                    edit(wire_number(number, integer));
+                } },
+                .input     = { .minimum       = range.minimum,
+                               .maximum       = range.maximum,
+                               .step          = range.step,
+                               .keyboard_step = range.step },
+                .label_visibility = mat::SliderLabelVisibility::Never,
+                .enabled          = enabled,
+            })
+            .weight(1);
     return cx::Row{rstd::move(track), text(display_number(value, range.integer), Role::LabelMedium, theme.colors.on_surface_variant, theme)
         .layout({.vertical = Alignment::Center})}.gap(8).layout({.horizontal = Alignment::Stretch});
 }
@@ -163,12 +193,12 @@ struct SettingText {
 [[vui::compose]] auto editing_field(String caption, String value, bool enabled, bool numeric, bool integer, bool positive,
                                     Edit edit) -> cx::Element {
     using TextState = rstd::rc::Rc<SettingText>;
-    const auto remembered = cx::remember<TextState>([value = value.clone()] {
+    const auto remembered = cx::remember_ref<TextState>([value = value.clone()] {
         return rstd::rc::make_rc<SettingText>(SettingText{
             vui::TextEdit::create(value.as_str()).unwrap(), value.clone(), value.clone()});
     });
     auto editor = cx::require(remembered.get())->clone();
-    const auto input = cx::read(editor->model.value());
+    const auto input = cx::snapshot(editor->model.value());
     const auto entered = input.value().text.text();
     if (enabled && !input.value().composing && (entered != editor->draft.as_str() || value != editor->published)) {
         cx::on_commit([editor, value = rstd::move(value), next = String::make(entered), numeric, integer, positive, edit]
@@ -187,9 +217,16 @@ struct SettingText {
             return Ok(empty{});
         });
     }
-    return mat::text_field(editor->model, {.label = caption.clone(), .semantic_label = caption.clone()},
-        {.variant = mat::TextFieldVariant::Outlined, .enabled = enabled, .input = {.propagate_escape = true},
-         .size = mat::TextFieldSize::Small}).layout({.horizontal = Alignment::Stretch});
+    return mat::text_field({
+                               .model          = editor->model.clone(),
+                               .label          = caption.clone(),
+                               .semantic_label = caption.clone(),
+                               .variant        = mat::TextFieldVariant::Outlined,
+                               .enabled        = enabled,
+                               .input          = { .propagate_escape = true },
+                               .size           = mat::TextFieldSize::Small,
+                           })
+        .layout({ .horizontal = Alignment::Stretch });
 }
 
 [[vui::compose]] auto render_field(PluginSettingsSnapshot::Ptr state, RendererSettingSchema::Ptr schema,
@@ -200,9 +237,14 @@ struct SettingText {
     auto value = state->value(field);
     switch (field.control) {
     case RendererSettingControl::Switch:
-        return cx::Row{mat::switch_control(caption.clone(), value == "true"_str, cx::Action<void(bool)>{[edit](bool checked) {
-            edit(checked ? "true"_Str : "false"_Str);
-        }}, {.enabled = enabled})};
+        return cx::Row { mat::switch_control({
+            .label     = caption.clone(),
+            .checked   = value == "true"_str,
+            .on_change = cx::Action<void(bool)> { [edit](bool checked) {
+                edit(checked ? "true"_Str : "false"_Str);
+            } },
+            .enabled = enabled,
+        }) };
     case RendererSettingControl::Slider:
         return slider_field(field.range, rstd::move(caption), String::make(value), enabled, edit, theme);
     case RendererSettingControl::Choice: {
@@ -213,21 +255,39 @@ struct SettingText {
             if (item.value.as_str() == value) selected = n;
             choices.push({cx::Key{n.to_primitive()}, translations->translate(item.label, locale)});
         }
-        return mat::combo_box(caption.clone(), rstd::move(choices), Some(cx::Key{selected.to_primitive()}),
-            cx::Action<void(cx::Key)>{[schema = schema.clone(), g, i, edit](cx::Key key) {
-                const auto& items = schema->groups[g].fields[i].choices;
-                for (usize n{}; n < items.len(); ++n) if (key == cx::Key{n.to_primitive()}) {
-                    edit(items[n].value.clone()); return;
-                }
-            }}, {.enabled = enabled, .show_label = false}).layout({.horizontal = Alignment::Stretch});
+        return mat::combo_box({
+                                  .label    = caption.clone(),
+                                  .items    = rstd::move(choices),
+                                  .selected = Some(cx::Key { selected.to_primitive() }),
+                                  .on_selected =
+                                      cx::Action<void(cx::Key)> {
+                                          [schema = schema.clone(), g, i, edit](cx::Key key) {
+                                              const auto& items =
+                                                  schema->groups[g].fields[i].choices;
+                                              for (usize n {}; n < items.len(); ++n)
+                                                  if (key == cx::Key { n.to_primitive() }) {
+                                                      edit(items[n].value.clone());
+                                                      return;
+                                                  }
+                                          } },
+                                  .enabled    = enabled,
+                                  .show_label = false,
+                              })
+            .layout({ .horizontal = Alignment::Stretch });
     }
     case RendererSettingControl::Resolution: {
         Vec<cx::Element> chips;
         for (const auto& item : field.resolutions) {
             const auto current = item.value;
-            chips.push(mat::filter_chip({.label = resolution_caption(item.preset)}, current == value,
-                mat::ClickAction{[edit, current] { edit(String::make(current)); }},
-                {.enabled = enabled, .show_selection_indicator = true}));
+            chips.push(mat::filter_chip({
+                .label                    = resolution_caption(item.preset),
+                .selected                 = current == value,
+                .on_click                 = mat::ClickAction { [edit, current] {
+                    edit(String::make(current));
+                } },
+                .enabled                  = enabled,
+                .show_selection_indicator = true,
+            }));
         }
         return cx::flow_row(rstd::move(chips), {.column_spacing = 6, .row_spacing = 6});
     }
@@ -298,49 +358,105 @@ struct SettingText {
 
 export [[vui::compose]] auto plugin_settings_overlay(Size viewport, const PluginSettingsInputs& inputs,
                                                      mat::ClickAction close) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
-    auto state = cx::read(inputs.state).value().clone();
-    auto translations = cx::read(inputs.translations).value().clone();
-    auto status = cx::read(inputs.status).value().clone();
+    const auto theme = mat::current_theme();
+    auto state = cx::read(inputs.state);
+    auto translations = cx::read(inputs.translations);
+    auto status = cx::read(inputs.status);
     const bool compact = viewport.width < mat::adaptive::MediumWidthLowerBound;
     auto title = tr::title(state->component_name.as_str());
     const bool can_reset = state->dirty && !state->saving;
     const bool can_apply = state->dirty && !state->saving && state->connected;
-    auto scroll = *cx::require(cx::remember<mat::TopAppBarScrollState>([] { return mat::TopAppBarScrollState{}; }).get());
+    auto       scroll       = *cx::require(cx::remember_ref<mat::TopAppBarScrollState>([] {
+                                   return mat::TopAppBarScrollState {};
+                                           }).get());
     const auto overlap = cx::state(false);
-    auto pane = mat::combo_box_host(cx::Content{
-        [state = rstd::move(state), status = rstd::move(status), translations = rstd::move(translations),
-         inputs, theme, compact, scroll, overlap, can_reset, can_apply] [[vui::compose]] {
-            const auto locale = cx::require(cx::current_locale()).message_locale;
+    auto       pane         = mat::combo_box_host({
+        .content = cx::Content { [state        = rstd::move(state),
+                                  status       = rstd::move(status),
+                                  translations = rstd::move(translations),
+                                  inputs,
+                                  theme,
+                                  compact,
+                                  scroll,
+                                  overlap,
+                                  can_reset,
+                                  can_apply] [[vui::compose]] {
+            const auto locale = cx::current_locale().message_locale;
             const auto scroll_ref = cx::node();
             auto listing = cx::scroll_view(setting_list(state.clone(), status.clone(), translations.clone(),
                 locale.as_str(), inputs, theme), {.motion = {.enabled = true, .synchronous_drag = true},
                 .viewport_layout = {.fit_width = true, .fit_height = !compact}}).reference(scroll_ref).weight(1);
-            listing = mat::with_top_app_bar_scroll(mat::interactive_scrollbar(rstd::move(listing), scroll_ref),
-                scroll_ref, scroll, mat::ClickAction{[scroll, overlap] {
-                    (void)overlap.set(scroll.progress().overlap_fraction > 0);
-                }}).weight(1);
-            auto footer = cx::Column{gap(0, 12), cx::Row{cx::Stack{}.weight(1),
-                    mat::button(tr::reset(), inputs.reset, {.variant = mat::ButtonVariant::Text, .enabled = can_reset}),
-                    gap(8, 0),
-                    mat::button(tr::apply(), inputs.apply, {.variant = mat::ButtonVariant::Text, .enabled = can_apply}), gap(8, 0)}
-                        .layout({.horizontal = Alignment::Stretch}), gap(0, 16)};
+            listing     = mat::with_top_app_bar_scroll(
+                              {
+                                  .scroll_view = scroll_ref,
+                                  .state       = scroll,
+                                  .on_change   = mat::ClickAction { [scroll, overlap] {
+                                  (void)overlap.set(scroll.progress().overlap_fraction > 0);
+                                  } },
+                                  .content     = mat::interactive_scrollbar({
+                                      .viewport = rstd::move(listing),
+                                      .scroll   = scroll_ref,
+                                  }),
+                              })
+                              .weight(1);
+            auto footer = cx::Column { gap(0, 12),
+                                       cx::Row { cx::Stack {}.weight(1),
+                                                 mat::button({
+                                                     .label    = tr::reset(),
+                                                     .on_click = inputs.reset,
+                                                     .enabled  = can_reset,
+                                                     .variant  = mat::ButtonVariant::Text,
+                                                 }),
+                                                 gap(8, 0),
+                                                 mat::button({
+                                                     .label    = tr::apply(),
+                                                     .on_click = inputs.apply,
+                                                     .enabled  = can_apply,
+                                                     .variant  = mat::ButtonVariant::Text,
+                                                 }),
+                                                 gap(8, 0) }
+                                           .layout({ .horizontal = Alignment::Stretch }),
+                                       gap(0, 16) };
             return cx::Column{rstd::move(listing), rstd::move(footer)}
                 .layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch});
-        }});
-    auto header = mat::top_app_bar(mat::TopAppBarSlots{.title = title.clone(),
-        .navigation = Some(mat::ButtonSlot{[close](const mat::ButtonContentScope&) {
-            return mat::icon_button(tr::back(), icons::slot(icons::arrow_back()), close);
-        }})}, mat::TopAppBarOptions{.overlap_fraction = cx::read(overlap.value()).value() ? Scalar(1) : Scalar(0),
-            .container_color = Some(Color(theme.colors.surface))});
-    return mat::page_dialog({rstd::move(pane), Some(rstd::move(header))},
-        cx::Action<void(vui::PopupCloseReason)>{[close](vui::PopupCloseReason) { close(); }},
-        {.presentation = compact ? mat::PageDialogPresentation::FillContent : mat::PageDialogPresentation::Centered,
-         .modal = !compact, .content_insets = {16, 0, 16, 0},
-         .width = compact ? None<Scalar>() : Some(min(Scalar(400), viewport.width)),
-         .max_height = compact ? None<Scalar>() : Some(Scalar(viewport.height * .8)),
-         .scrim = compact ? Some(Color{0, 0, 0, 0}) : None<Color>(),
-         .shape = Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-         .label = Some(rstd::move(title))});
+        } },
+    });
+    auto       header       = mat::top_app_bar({
+        .title   = title.clone(),
+        .options = mat::TopAppBarOptions { .overlap_fraction =
+                                               overlap.get() ? Scalar(1) : Scalar(0),
+                                           .container_color = Some(Color(theme.colors.surface)) },
+        .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
+            return mat::icon_button({
+                .label    = tr::back(),
+                .on_click = close,
+                .content  = icons::slot(icons::arrow_back()),
+            });
+        } }),
+    });
+    return mat::page_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
+                                               : mat::PageDialogPresentation::Centered,
+                     .modal          = ! compact,
+                     .content_insets = { 16, 0, 16, 0 },
+                     .width = compact ? None<Scalar>() : Some(min(Scalar(400), viewport.width)),
+                     .max_height = compact ? None<Scalar>() : Some(Scalar(viewport.height * .8)),
+                     .scrim      = compact ? Some(Color { 0, 0, 0, 0 }) : None<Color>(),
+                     .shape =
+                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
+                     .label = Some(rstd::move(title)) },
+        .app_bar =
+            [item = rstd::move(header)] {
+                return item;
+            },
+        .content =
+            [item = rstd::move(pane)] {
+                return item;
+            },
+    });
 }
 } // namespace waywallen::vui_ui

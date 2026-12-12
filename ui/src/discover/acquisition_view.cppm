@@ -61,9 +61,15 @@ auto footer_button(Scalar width, String label, mat::ClickAction click, mat::Butt
                    bool enabled, const mat::Theme& theme) -> cx::Element {
     auto style = mat::button_style(theme, variant);
     style.minimum_interactive_size = style.container_height;
-    return mat::button(rstd::move(label), rstd::move(click),
-                       {.variant = variant, .enabled = enabled, .style = Some(style), .size = Some(mat::ButtonSize::Small)})
-        .layout(NodeStyleBuilder{}.width(width).build().layout);
+    return mat::button({
+                           .label    = rstd::move(label),
+                           .on_click = rstd::move(click),
+                           .enabled  = enabled,
+                           .variant  = variant,
+                           .style    = Some(style),
+                           .size     = Some(mat::ButtonSize::Small),
+                       })
+        .layout(NodeStyleBuilder {}.width(width).build().layout);
 }
 
 [[vui::compose]]
@@ -78,8 +84,9 @@ auto download_progress(Scalar width, String label, bool has_transfer, u64 receiv
             .duration_ns = 150'000'000, .easing = mat::MotionEasing::Standard}),
             .indeterminate = mat::LinearIndeterminateMotion::Disjoint}})});
     if (has_transfer) {
-        auto bytes = remote_byte_count(received);
-        if (known) bytes = rstd::format("{} / {}", bytes.as_str(), remote_byte_count(*total).as_str());
+        const auto units = l10n::remote::messages();
+        auto bytes = remote_byte_count(received, units);
+        if (known) bytes = rstd::format("{} / {}", bytes.as_str(), remote_byte_count(*total, units).as_str());
         auto captions = cx::elements({message(bytes.as_str(), theme).weight(1)});
         if (fraction)
             captions.push(message(rstd::format("{}%", static_cast<int>(*fraction * 100)).as_str(), theme));
@@ -96,7 +103,7 @@ auto download_actions(Scalar width, const DiscoverSnapshot::Row& row,
     const auto phase = entry ? entry->phase : Phase::Idle;
     const bool installed = entry && entry->installed ? *entry->installed : row->downloaded;
     const bool running = !installed && (phase == Phase::Pending || phase == Phase::Downloading);
-    const auto locale = cx::require(cx::current_locale()).message_locale;
+    const auto locale = cx::current_locale().message_locale;
 
     String label;
     if (installed) label = remote::acquire_remove();
@@ -118,9 +125,15 @@ auto download_actions(Scalar width, const DiscoverSnapshot::Row& row,
         variant, installed || (actions.source->download_enabled && !running), theme);
     auto tooltip = installed ? String{} : actions.source->display_download_tooltip(*actions.translations, locale.as_str());
     const bool show_tooltip = !tooltip.is_empty();
-    body.push(mat::tooltip_box(rstd::move(button), mat::TooltipContent{
-        [tooltip = rstd::move(tooltip)](const mat::TooltipScope&) { return mat::plain_tooltip(tooltip.clone()); }},
-        {.enabled = show_tooltip, .passive_hover = true}).key(cx::Key{"download-control"_str}));
+    body.push(mat::tooltip_box({
+                                   .anchor  = rstd::move(button),
+                                   .options = { .enabled = show_tooltip, .passive_hover = true },
+                                   .content = mat::TooltipContent { [tooltip = rstd::move(tooltip)](
+                                                                        const mat::TooltipScope&) {
+                                       return mat::plain_tooltip({ .label = tooltip.clone() });
+                                   } },
+                               })
+                  .key(cx::Key { "download-control"_str }));
     return cx::column(rstd::move(body)).style(NodeStyleBuilder{}.width(width).gap(8).build());
 }
 
@@ -147,12 +160,12 @@ auto acquisition_view(Scalar width, DiscoverSnapshot::Row row, Rc<const Acquisit
     if (! actions || actions->source->acquisition == AcquisitionCapability::None ||
         row->source_id != actions->source->id)
         return {};
-    const auto       theme = cx::require(mat::current_theme());
+    const auto       theme = mat::current_theme();
     constexpr Scalar inset = 16;
     const auto       inner = rstd::cmp::max(Scalar(1), width - inset * 2);
     auto body = actions->source->acquisition == AcquisitionCapability::Download
         ? download_actions(inner, row, actions, theme) : subscription_actions(inner, row, actions, theme);
-    const auto locale = cx::require(cx::current_locale()).message_locale;
+    const auto locale = cx::current_locale().message_locale;
     auto hint = actions->source->display_hint(*actions->translations, locale.as_str());
     auto inset_block = [] {
         return cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder{}.height(8).hit_test_visible(false).build());

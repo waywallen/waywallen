@@ -187,7 +187,8 @@ auto badges_on_card(Size size, slice<String> labels, ref<str> acquisition, const
     return cx::element(MarkerLayout{size, acquired}, rstd::move(markers)).hit_test_visible(false);
 }
 
-auto acquisition_badge(const DiscoverSource& source, const DiscoverRow& row, const AcquisitionSnapshot::Ptr& state) -> String {
+[[vui::compose]] auto acquisition_badge(const DiscoverSource& source, const DiscoverRow& row,
+                                        const AcquisitionSnapshot::Ptr& state) -> String {
     const auto current = state ? state->find(row.source_id.as_str(), row.id.as_str()) : nullptr;
     if (source.acquisition == AcquisitionCapability::Download && (current && current->installed ? *current->installed : row.downloaded))
         return tr::card_downloaded();
@@ -200,7 +201,7 @@ auto acquisition_badge(const DiscoverSource& source, const DiscoverRow& row, con
 auto remote_card(DiscoverSnapshot::Row row, ThumbnailStore* images, GalleryLayout layout, OpenRemote open,
                  bool current, bool playing, Vec<String> labels, String acquisition) -> cx::Element {
     auto title = row->title.is_empty() ? tr::untitled() : row->title.clone();
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const auto radius = min(theme.shapes.extra_small.radii.top_left, layout.spacing);
     return cx::with_constraints(cx::Key{"discover-card-content"_str},
         [row = rstd::move(row), images, layout, open, labels = rstd::move(labels),
@@ -260,7 +261,7 @@ auto demand_more(cx::LazyState scroll, Size size, Index count, bool masonry, cx:
             info.distance_to_shortest_lane_end.is_some() != masonry) return false;
         return masonry ? *info.distance_to_shortest_lane_end <= cache_window : info.near_end(2);
     };
-    if (at_end(cx::read(scroll.layout_info_value().unwrap()).value())) {
+    if (at_end(cx::read(scroll.layout_info_value().unwrap()))) {
         cx::on_commit([scroll, more, at_end](cx::CommittedContext&) -> cx::ComposeResult<empty> {
             if (const auto layout = scroll.current_layout_info(); layout && at_end(*layout)) more();
             return Ok(empty{});
@@ -287,7 +288,7 @@ auto discover_gallery(Size size, DiscoverSnapshot::Ptr data, cx::LazyState scrol
             const auto& row = data->rows[usize(index)];
             const auto source = data->find_source(row->source_id.as_str());
             const bool current = selected && (*selected)->source_id == row->source_id && (*selected)->id == row->id;
-            const auto visible = cx::read(scroll.layout_info_value().unwrap());
+            const auto visible = cx::snapshot(scroll.layout_info_value().unwrap());
             return remote_card(row.clone(), store, layout, open, current, thumbnail_item_visible(visible.value(), index),
                                source && badges ? badges->visible_badges(**source, *row) : Vec<String>{},
                                source ? acquisition_badge(**source, *row, installations) : String{});
@@ -301,18 +302,19 @@ auto discover_gallery(Size size, DiscoverSnapshot::Ptr data, cx::LazyState scrol
     const auto viewport = cx::node();
     const auto margin = layout.spacing / 2;
     const auto cells = cx::GridCells::adaptive(layout.item_size);
-    const cx::LazyOptions grid_options{
+    const cx::LazyOptions grid_options{.state = scroll,
         .padding = {margin, margin, margin, margin}, .spacing = layout.spacing, .cross_spacing = layout.spacing,
         .estimated_extent = layout.item_size / layout.aspect, .overscan = 0, .max_materialized = 256,
         .retained_slots_per_type = 4, .cache_window = Some(cx::LazyCacheWindow{.ahead = cache_window, .behind = cache_window}),
         .masonry_estimate_aspect_ratio = layout.masonry ? Some(Scalar(layout.aspect)) : None<Scalar>()};
-    const auto site = rstd::source_location::current();
-    auto grid = (layout.masonry ? cx::lazy_vertical_masonry_grid(cells, rstd::move(items), grid_options, scroll, site)
-                                : cx::lazy_vertical_grid(cells, rstd::move(items), grid_options, scroll, site))
+    auto grid = (layout.masonry ? cx::lazy_vertical_masonry_grid(cells, grid_options, rstd::move(items))
+                                : cx::lazy_vertical_grid(cells, grid_options, rstd::move(items)))
         .reference(viewport).style(NodeStyleBuilder{}.width(size.width).height(size.height).build());
-    return cx::Stack{mat::interactive_scrollbar(rstd::move(grid), viewport),
-                     data->has_more && !data->loading && data->error.is_empty()
-                         ? demand_more(scroll, size, count, layout.masonry, more) : cx::Element{}}
-        .style(NodeStyleBuilder{}.width(size.width).height(size.height).hit_self(false).build());
+    return cx::Stack {
+        mat::interactive_scrollbar({ .viewport = rstd::move(grid), .scroll = viewport }),
+        data->has_more && ! data->loading && data->error.is_empty()
+            ? demand_more(scroll, size, count, layout.masonry, more)
+            : cx::Element {}
+    }.style(NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
 }
 } // namespace waywallen::vui_ui

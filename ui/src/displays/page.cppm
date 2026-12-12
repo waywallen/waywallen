@@ -172,12 +172,13 @@ auto outline(cx::Element child, Color border, Color fill, Scalar radius, Scalar 
 }
 
 auto dimension(u32 width, u32 height) -> String { return rstd::format("{} × {}", width, height); }
-auto display_label(const TargetDisplay& display) -> String {
+auto display_label(const words::Messages& messages, const TargetDisplay& display) -> String {
     auto name = display.display_label();
-    return name.is_empty() ? words::display_number(rstd::format("{}", display.id).as_str()) : rstd::move(name);
+    return name.is_empty() ? messages.display_number(rstd::format("{}", display.id).as_str())
+                           : rstd::move(name);
 }
-auto canvas_label(const TargetCanvas& canvas) -> String {
-    return canvas.name.is_empty() ? words::unnamed_canvas() : canvas.name.clone();
+auto canvas_label(const words::Messages& messages, const TargetCanvas& canvas) -> String {
+    return canvas.name.is_empty() ? messages.unnamed_canvas() : canvas.name.clone();
 }
 
 auto tag(ref<str> text, const mat::Theme& theme, Color color, Color fill) -> cx::Element {
@@ -190,12 +191,23 @@ auto tag(ref<str> text, const mat::Theme& theme) -> cx::Element {
     return tag(text, theme, theme.colors.on_surface_variant, theme.colors.surface_container_highest);
 }
 
-auto condition_tag(const DisplayCondition& condition, const mat::Theme& theme) -> cx::Element {
+auto condition_tag(const words::Messages& messages, const DisplayCondition& condition,
+                   const mat::Theme& theme) -> cx::Element {
     const auto& c = theme.colors;
-    if (condition.kind == i32(3)) return tag(words::condition_hang().as_str(), theme, c.on_error_container, c.error_container);
-    if (condition.kind == i32(2)) return tag(words::condition_waiting().as_str(), theme, c.on_tertiary_container, c.tertiary_container);
-    if (condition.kind == i32(1)) return tag(words::condition_loading().as_str(), theme, c.on_secondary_container, c.secondary_container);
-    return tag(words::condition_issue().as_str(), theme, c.on_secondary_container, c.secondary_container);
+    if (condition.kind == i32(3))
+        return tag(
+            messages.condition_hang().as_str(), theme, c.on_error_container, c.error_container);
+    if (condition.kind == i32(2))
+        return tag(messages.condition_waiting().as_str(),
+                   theme,
+                   c.on_tertiary_container,
+                   c.tertiary_container);
+    if (condition.kind == i32(1))
+        return tag(messages.condition_loading().as_str(),
+                   theme,
+                   c.on_secondary_container,
+                   c.secondary_container);
+    return tag(messages.condition_issue().as_str(), theme, c.on_secondary_container, c.secondary_container);
 }
 
 auto press_target(cx::Element content, String name, mat::ClickAction activate, bool selected,
@@ -209,9 +221,10 @@ auto press_target(cx::Element content, String name, mat::ClickAction activate, b
          .selected = Some(selected)});
 }
 
-auto display_tile(const TargetDisplay& display, bool selected, const mat::Theme& theme,
-                  mat::ClickAction activate, bool draggable) -> cx::Element {
-    auto name = display_label(display);
+auto display_tile(const words::Messages& messages, const TargetDisplay& display, bool selected,
+                  const mat::Theme& theme, mat::ClickAction activate, bool draggable)
+    -> cx::Element {
+    auto name = display_label(messages, display);
     const bool linked = !display.links.is_empty();
     const auto& c = theme.colors;
     const auto fg = linked ? c.on_primary_container : c.on_surface;
@@ -225,7 +238,8 @@ auto display_tile(const TargetDisplay& display, bool selected, const mat::Theme&
         .style(NodeStyleBuilder{}.padding(6).horizontal(Alignment::Start).vertical(Alignment::Start)
             .hit_test_visible(false).build());
     Vec<cx::Element> conditions;
-    for (const auto& condition : display.conditions) conditions.push(condition_tag(condition, theme));
+    for (const auto& condition : display.conditions)
+        conditions.push(condition_tag(messages, condition, theme));
     auto status = cx::Stack{cx::flow_row(rstd::move(conditions), {.column_spacing = 4, .row_spacing = 4})}
         .style(NodeStyleBuilder{}.padding(6).horizontal(Alignment::Stretch).vertical(Alignment::End)
             .hit_test_visible(false).build());
@@ -236,8 +250,9 @@ auto display_tile(const TargetDisplay& display, bool selected, const mat::Theme&
     return press_target(rstd::move(content), rstd::move(name), activate, selected, draggable);
 }
 
-auto member_tile(String name, usize online, const mat::Theme& theme, mat::ClickAction activate,
-                 bool draggable, bool dragging) -> cx::Element {
+auto member_tile(const words::Messages& messages, String name, usize online,
+                 const mat::Theme& theme, mat::ClickAction activate, bool draggable, bool dragging)
+    -> cx::Element {
     const auto& colors = theme.colors;
     auto content = cx::Column{
         label(name.as_str(), Role::LabelMedium, dragging ? colors.on_primary_container : colors.on_surface,
@@ -245,7 +260,8 @@ auto member_tile(String name, usize online, const mat::Theme& theme, mat::ClickA
     }.gap(4).style(NodeStyleBuilder{}.padding(6).horizontal(Alignment::Stretch).vertical(Alignment::Center)
         .hit_test_visible(false).build());
     if (online != usize(1)) {
-        auto status = online > usize(1) ? words::overlapping_displays(i64(online.to_primitive())) : words::offline();
+        auto status = online > usize(1) ? messages.overlapping_displays(i64(online.to_primitive()))
+                                        : messages.offline();
         content = cx::Column{rstd::move(content),
             label(status.as_str(), Role::LabelSmall, dragging ? colors.on_primary_container : colors.on_surface_variant,
                   theme, true, 1).layout(stretch()),
@@ -262,18 +278,20 @@ auto live_display(const TargetSnapshot& snapshot, slice<u64> ids) -> const Targe
     return nullptr;
 }
 
-auto member_name(const TargetSnapshot& snapshot, ref<str> key, slice<u64> ids) -> String {
+auto member_name(const words::Messages& messages, const TargetSnapshot& snapshot, ref<str> key,
+                 slice<u64> ids) -> String {
     auto* display = live_display(snapshot, ids);
-    return display ? display_label(*display) : String::make(key);
+    return display ? display_label(messages, *display) : String::make(key);
 }
 
-auto canvas_tile(const displays::Tile& tile, const TargetSnapshot& snapshot, Scalar scale, Rect frame,
-                 bool selected, bool draggable, const mat::Theme& theme, const mat::ClickAction& activate,
+auto canvas_tile(const words::Messages& messages, const displays::Tile& tile,
+                 const TargetSnapshot& snapshot, Scalar scale, Rect frame, bool selected,
+                 bool draggable, const mat::Theme& theme, const mat::ClickAction& activate,
                  const CanvasDragPreview& drag, CanvasDragLayout& gestures) -> cx::Element {
     const auto& canvas = *tile.canvas;
     const auto& c = theme.colors;
     const bool linked = !canvas.wallpaper_id.is_empty();
-    auto name = tile.draft ? tile.draft->name.clone() : canvas_label(canvas);
+    auto name = tile.draft ? tile.draft->name.clone() : canvas_label(messages, canvas);
     const auto fg = linked ? c.on_secondary_container : c.on_surface;
     const auto sub = linked ? c.on_secondary_container : c.on_surface_variant;
     const bool vertical = tile.vertical_title();
@@ -337,8 +355,15 @@ auto canvas_tile(const displays::Tile& tile, const TargetSnapshot& snapshot, Sca
             area.x += Scalar((proposed.x - rect.x.to_primitive()) * scale);
             area.y += Scalar((proposed.y - rect.y.to_primitive()) * scale);
         }
-        auto element = position(member_tile(member_name(snapshot, key, online), online.len(), theme,
-                                            activate, draggable, lifted), area).key(cx::Key{key});
+        auto element = position(member_tile(messages,
+                                            member_name(messages, snapshot, key, online),
+                                            online.len(),
+                                            theme,
+                                            activate,
+                                            draggable,
+                                            lifted),
+                                area)
+                           .key(cx::Key { key });
         if (lifted) moving = Some(rstd::move(element));
         else contents.push(rstd::move(element));
     };
@@ -358,24 +383,40 @@ auto canvas_tile(const displays::Tile& tile, const TargetSnapshot& snapshot, Sca
 [[vui::compose]]
 auto action_icon(String caption, mat::VectorIcon glyph, mat::ClickAction action, bool enabled = true,
                  mat::ButtonSize size = mat::ButtonSize::Small) -> cx::Element {
-    auto button = mat::icon_button(caption.clone(), icons::slot(glyph), action, {.enabled = enabled, .size = size});
-    return mat::tooltip_box(rstd::move(button), mat::TooltipContent{[caption = rstd::move(caption)] (const mat::TooltipScope&) {
-        return mat::plain_tooltip(caption.clone());
-    }});
+    auto button = mat::icon_button({
+        .label    = caption.clone(),
+        .on_click = action,
+        .enabled  = enabled,
+        .size     = size,
+        .content  = icons::slot(glyph),
+    });
+    return mat::tooltip_box({
+        .anchor  = rstd::move(button),
+        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope&) {
+            return mat::plain_tooltip({ .label = caption.clone() });
+        } },
+    });
 }
 
 [[vui::compose]]
 auto external_button(String label_text, ref<str> url, const DisplaysPageInputs& inputs) -> cx::Element {
     auto link = make_rc<String>(String::make(url));
-    auto button = mat::button({.label = rstd::move(label_text)}, mat::ClickAction{[open = inputs.open_link, link] {
-        open(link->as_str());
-    }}, {.variant = mat::ButtonVariant::FilledTonal});
-    return mat::tooltip_box(rstd::move(button), mat::TooltipContent{[link](const mat::TooltipScope&) {
-        return mat::plain_tooltip(link->clone());
-    }});
+    auto button = mat::button({
+        .label    = rstd::move(label_text),
+        .on_click = mat::ClickAction { [open = inputs.open_link, link] {
+            open(link->as_str());
+        } },
+        .variant  = mat::ButtonVariant::FilledTonal,
+    });
+    return mat::tooltip_box({
+        .anchor  = rstd::move(button),
+        .content = mat::TooltipContent { [link](const mat::TooltipScope&) {
+            return mat::plain_tooltip({ .label = link->clone() });
+        } },
+    });
 }
 
-auto desktop_name(ref<str> desktop) -> String {
+[[vui::compose]] auto desktop_name(ref<str> desktop) -> String {
     if (desktop == "cosmic"_str) return "COSMIC"_Str;
     if (desktop == "hyprland"_str) return "Hyprland"_Str;
     if (desktop == "niri"_str) return "Niri"_Str;
@@ -430,7 +471,7 @@ auto canvas_content(Size size, TargetSnapshot::Ptr snapshot, const Rc<const Stri
     const auto layout = displays::topology(*snapshot, editor.active.get());
     const auto area = layout.drawing_area(size);
     const auto preview = cx::state(CanvasDragPreview{});
-    const auto preview_read = cx::read(preview.value());
+    const auto preview_read = cx::snapshot(preview.value());
     const auto& drag = preview_read.value();
     CanvasDragLayout gestures;
     Vec<cx::Element> children;
@@ -466,7 +507,17 @@ auto canvas_content(Size size, TargetSnapshot::Ptr snapshot, const Rc<const Stri
             bool lifted{};
             cx::Element content;
             if (tile.canvas) {
-                content = canvas_tile(tile, *snapshot, scale, frame, current, draggable, theme, tap, drag, gestures);
+                content = canvas_tile(words::messages(),
+                                      tile,
+                                      *snapshot,
+                                      scale,
+                                      frame,
+                                      current,
+                                      draggable,
+                                      theme,
+                                      tap,
+                                      drag,
+                                      gestures);
             } else {
                 if (draggable) gestures.sources.push({tile.display->id, {}, {}, frame});
                 lifted = draggable && drag.source && !drag.source->member && drag.source->display == tile.display->id;
@@ -474,7 +525,7 @@ auto canvas_content(Size size, TargetSnapshot::Ptr snapshot, const Rc<const Stri
                     frame.x = drag.source->frame.x + drag.delta.x;
                     frame.y = drag.source->frame.y + drag.delta.y;
                 }
-                content = display_tile(*tile.display, current, theme, tap, draggable);
+                content = display_tile(words::messages(), *tile.display, current, theme, tap, draggable);
             }
             auto element = position(rstd::move(content), frame).key(cx::Key{key->as_str()});
             if (lifted) moving = Some(rstd::move(element));
@@ -504,13 +555,25 @@ auto canvas_content(Size size, TargetSnapshot::Ptr snapshot, const Rc<const Stri
     }
     actions.push(action_icon(words::refresh_displays(), icons::refresh(), inputs.refresh, inputs.refresh_available && !busy,
                     mat::ButtonSize::ExtraSmall).layout({.vertical = Alignment::Center}));
-    actions.push(mat::assist_chip({.label = words::create_canvas(),
-            .leading = Some(mat::ChipSlot{[](const mat::ChipContentScope& scope) {
-                return icons::render(icons::add(), scope.icon_size, scope.color);
-            }})}, mat::ClickAction{[editor, inputs, count = snapshot->canvases.len()] {
-                send_canvas(inputs, editor, {.operation = CanvasOperation::Create,
-                    .name = words::canvas_number(i64((count + usize(1)).to_primitive()))});
-            }}, {.enabled = editor.can_mutate()}).layout({.vertical = Alignment::Center}));
+    actions.push(mat::assist_chip(
+                     {
+                         .label    = words::create_canvas(),
+                         .on_click = mat::ClickAction { [editor,
+                                                         inputs,
+                                                         count    = snapshot->canvases.len(),
+                                                         messages = words::messages()] {
+                             send_canvas(inputs,
+                                         editor,
+                                         { .operation = CanvasOperation::Create,
+                                           .name      = messages.canvas_number(
+                                               i64((count + usize(1)).to_primitive())) });
+                         } },
+                         .enabled  = editor.can_mutate(),
+                         .leading  = Some(mat::ChipSlot { [](const mat::ChipContentScope& scope) {
+                             return icons::render(icons::add(), scope.icon_size, scope.color);
+                         } }),
+                     })
+                     .layout({ .vertical = Alignment::Center }));
     auto toolbar = cx::row(rstd::move(actions)).gap(6).style(
         NodeStyleBuilder{}.height(48).horizontal(Alignment::End).vertical(Alignment::Start)
         .hit_self(false).build());
@@ -536,7 +599,7 @@ auto measured_pane(cx::ContentFor<Size> content, Color background) -> cx::Elemen
         if (!observed) return Err(cx::ComposeError(cx::ComposeStage::Effect, Some(observed.unwrap_err())));
         return Ok(cx::EffectLease([binding = observed.unwrap()] mutable { binding.disconnect(); }));
     });
-    const auto size = cx::read(extent.value()).value();
+    const auto size = extent.get();
     return cx::Stack{surface(background, 16), content(size)}
         .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_self(false).build())
         .reference(node);
@@ -596,7 +659,11 @@ auto layout_controls(const TargetLayoutForm& form, Scalar width, const mat::Them
     header.push(label(words::layout().as_str(), Role::TitleSmall, theme.colors.on_surface, theme)
         .layout({.vertical = Alignment::Center}).weight(1));
     if (form.wallpaper_override)
-        header.push(mat::assist_chip({.label = words::wallpaper_override()}, mat::ClickAction{[]{}}));
+        header.push(mat::assist_chip({
+            .label    = words::wallpaper_override(),
+            .on_click = mat::ClickAction { [] {
+            } },
+        }));
     const bool ready = form.connected && !form.busy;
     header.push(action_icon(words::revert_layout(), icons::settings_backup_restore(), form.reset,
                             ready && form.can_reset, mat::ButtonSize::ExtraSmall));
@@ -646,11 +713,11 @@ auto pause_button(u64 id, bool manually_paused, const DisplaysPageInputs& inputs
 [[vui::compose]]
 auto member_dimension(u32 amount, String caption, bool enabled, cx::Action<void(u32)> configure) -> cx::Element {
     const auto field = cx::group(cx::Key{vui::Serial(amount.to_primitive())});
-    const auto remembered = cx::remember<vui::TextEdit>([amount] {
+    const auto remembered = cx::remember_ref<vui::TextEdit>([amount] {
         return vui::TextEdit::create(rstd::format("{}", amount).as_str()).unwrap();
     });
     const auto model = cx::require(remembered.get());
-    auto focus = *cx::require(cx::remember<Rc<bool>>([] { return make_rc<bool>(false); }).get());
+    auto focus = *cx::require(cx::remember_ref<Rc<bool>>([] { return make_rc<bool>(false); }).get());
     const auto commit = mat::ClickAction{[remembered, amount, configure, enabled] {
         if (!enabled) return;
         const auto model = remembered.get();
@@ -661,11 +728,19 @@ auto member_dimension(u32 amount, String caption, bool enabled, cx::Action<void(
         if (parsed && *parsed > u32{} && *parsed <= u32(99999) && *parsed != amount) configure(*parsed);
         (void)(*model)->set_text(rstd::format("{}", amount).as_str());
     }};
-    auto input = mat::text_field(*model, {.placeholder = rstd::move(caption)}, {
-        .variant = mat::TextFieldVariant::Outlined, .enabled = enabled,
-        .submitted = Some(cx::TextFieldSubmitAction{[commit](const vui::TextEditState&) { commit(); }}),
-        .size = mat::TextFieldSize::Small,
-    }).layout({.width = Some(Scalar(68)), .vertical = Alignment::Center});
+    auto       input =
+        mat::text_field(
+            {
+                .model       = model->clone(),
+                .placeholder = rstd::move(caption),
+                .on_submit = Some(cx::TextFieldSubmitAction { [commit](const vui::TextEditState&) {
+                    commit();
+                } }),
+                .variant   = mat::TextFieldVariant::Outlined,
+                .enabled   = enabled,
+                .size      = mat::TextFieldSize::Small,
+            })
+            .layout({ .width = Some(Scalar(68)), .vertical = Alignment::Center });
     return cx::on_focus_changed(rstd::move(input), cx::FocusChangedAction{[focus, commit](vui::FocusState state) mutable {
         const bool previous = *focus;
         *focus.get() = state.has_focus;
@@ -687,14 +762,23 @@ auto member_fields(String name, usize index, CanvasEditor editor,
     auto source_size = original
         ? words::original_size(dimension(original->width, original->height).as_str()) : words::offline();
     auto lock_text = locked ? words::unlock_aspect() : words::lock_aspect();
-    auto lock = mat::icon_toggle_button(lock_text.clone(), icons::slot(locked ? icons::lock() : icons::lock_open()),
-        locked, cx::Action<void(bool)>{[state = editor.draft, key](bool value) {
+    auto        lock          = mat::icon_toggle_button({
+        .label     = lock_text.clone(),
+        .checked   = locked,
+        .on_change = cx::Action<void(bool)> { [state = editor.draft, key](bool value) {
             change_canvas(state, [&](CanvasDraft& draft) { return draft.set_lock(key->as_str(), value); });
-        }}, {.enabled = enabled, .size = mat::ButtonSize::ExtraSmall});
-    auto lock_with_tip = mat::tooltip_box(rstd::move(lock),
-        mat::TooltipContent{[caption = rstd::move(lock_text)](const mat::TooltipScope&) {
-            return mat::plain_tooltip(caption.clone());
-        }});
+        } },
+        .enabled   = enabled,
+        .size      = mat::ButtonSize::ExtraSmall,
+        .content   = icons::slot(locked ? icons::lock() : icons::lock_open()),
+    });
+    auto        lock_with_tip = mat::tooltip_box({
+        .anchor = rstd::move(lock),
+        .content =
+            mat::TooltipContent { [caption = rstd::move(lock_text)](const mat::TooltipScope&) {
+                return mat::plain_tooltip({ .label = caption.clone() });
+            } },
+    });
     return cx::Column{
         cx::Row{
             label(name.as_str(), Role::BodyLarge, c.on_surface, theme, false, 1)
@@ -733,7 +817,11 @@ auto canvas_members(CanvasEditor editor, TargetSnapshot::Ptr snapshot, const mat
         const auto& member = editor.active->members[index];
         const auto key = member.requested.settings_key.as_str();
         const auto row = cx::group(cx::Key{key});
-        members.push(member_fields(member_name(*snapshot, key, member.display_ids.as_slice()), index, editor, theme));
+        members.push(member_fields(
+            member_name(words::messages(), *snapshot, key, member.display_ids.as_slice()),
+            index,
+            editor,
+            theme));
     }
     return cx::Column{
         mat::list_item_divider().layout(stretch()),
@@ -750,13 +838,15 @@ auto controls(Scalar width, TargetSnapshot::Ptr snapshot, const TargetDisplay* d
     if (!display && !canvas) return {};
     const auto& c = theme.colors;
     Vec<cx::Element> header;
-    auto target_title = display ? display_label(*display)
-                                : editor.active ? editor.active->name.clone() : canvas_label(*canvas);
+    auto             target_title = display         ? display_label(words::messages(), *display)
+                                    : editor.active ? editor.active->name.clone()
+                                                    : canvas_label(words::messages(), *canvas);
     header.push(label(target_title.as_str(), Role::TitleMedium, c.on_surface, theme, false, 2)
         .layout({.vertical = Alignment::Center}).weight(1));
     if (display) {
         for (const auto& condition : display->conditions)
-            header.push(condition_tag(condition, theme).layout({.vertical = Alignment::Center}));
+            header.push(condition_tag(words::messages(), condition, theme)
+                            .layout({ .vertical = Alignment::Center }));
         header.push(pause_button(display->id, display->manual_paused, inputs, busy).layout({.vertical = Alignment::Center}));
         if (inputs.rename_supported) {
             header.push(action_icon(words::edit_display(), icons::edit(), mat::ClickAction{[editing, id = display->id] {
@@ -782,8 +872,13 @@ auto controls(Scalar width, TargetSnapshot::Ptr snapshot, const TargetDisplay* d
             if (entry->canvas_id.as_str() != canvas->id.as_str()) continue;
             const auto row = cx::group(cx::Key{vui::Serial(entry->id.to_primitive())});
             Vec<cx::Element> item;
-            item.push(label(display_label(*entry).as_str(), Role::LabelMedium, c.on_surface, theme, false, 1)
-                .layout({.vertical = Alignment::Center}));
+            item.push(label(display_label(words::messages(), *entry).as_str(),
+                            Role::LabelMedium,
+                            c.on_surface,
+                            theme,
+                            false,
+                            1)
+                          .layout({ .vertical = Alignment::Center }));
             item.push(pause_button(entry->id, entry->manual_paused, inputs, busy));
             if (entry->paused)
                 item.push(tag((entry->manual_paused ? words::paused() : words::automatically_paused()).as_str(), theme)
@@ -810,8 +905,13 @@ auto controls(Scalar width, TargetSnapshot::Ptr snapshot, const TargetDisplay* d
         if (!display->canvas_id.is_empty()) {
             const auto* owner = snapshot->find_canvas(display->canvas_id.as_str());
             const auto key = make_rc<String>(canvas_key(display->canvas_id.as_str()));
-            properties.push(mat::assist_chip({.label = owner ? canvas_label(*owner) : words::canvas()},
-                mat::ClickAction{[selection, key] { (void)selection.set(key->clone()); }}, {.enabled = bool(owner)}));
+            properties.push(mat::assist_chip({
+                .label    = owner ? canvas_label(words::messages(), *owner) : words::canvas(),
+                .on_click = mat::ClickAction { [selection, key] {
+                    (void)selection.set(key->clone());
+                } },
+                .enabled  = bool(owner),
+            }));
         }
     } else {
         if (canvas->members.is_empty()) {
@@ -853,8 +953,11 @@ auto details_scroll(cx::Element body) -> cx::Element {
     auto viewport = cx::scroll_view(rstd::move(body),
         {.motion = {.enabled = true, .synchronous_drag = true}, .viewport_layout = {.fit_width = true}})
         .layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch}).reference(scroll);
-    return mat::non_interactive_scrollbar(rstd::move(viewport), scroll)
-        .layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch});
+    return mat::non_interactive_scrollbar({
+                                              .viewport = rstd::move(viewport),
+                                              .scroll   = scroll,
+                                          })
+        .layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch });
 }
 
 [[vui::compose]]
@@ -878,13 +981,15 @@ auto rename_dialog(const TargetDisplay* display, const DisplaysPageInputs& input
         ? words::display_number(rstd::format("{}", display->id).as_str()) : display->name.clone());
     const auto original = display->alias.is_empty() ? system_name->as_str() : display->alias.as_str();
     const bool has_alias = !display->alias.is_empty();
-    const auto draft = cx::remember<vui::TextEdit>([original] { return vui::TextEdit::create(original).unwrap(); });
+    const auto draft       = cx::remember_ref<vui::TextEdit>([original] {
+        return vui::TextEdit::create(original).unwrap();
+    });
     auto* model = cx::require(draft.get());
     const auto value = model->value();
-    const auto field = cx::read(value);
+    const auto field = cx::snapshot(value);
     const auto view = field.value().text.text().trim();
     const auto reset = cx::state(false);
-    const bool resetting = cx::read(reset.value()).value() && view == system_name->as_str();
+    const bool resetting = reset.get() && view == system_name->as_str();
     const bool save_ready = !field.value().composing && (resetting ? has_alias : view != original);
     const bool reset_ready = !resetting && (has_alias || view != system_name->as_str());
     const auto close = mat::ClickAction{[editing] { (void)editing.set(u64{}); }};
@@ -897,27 +1002,63 @@ auto rename_dialog(const TargetDisplay* display, const DisplaysPageInputs& input
         rename(id, clear ? String{} : String::make(name), clear);
         close();
     }};
-    auto entry = mat::text_field(*model, {.placeholder = words::display_name()}, {
-        .variant = mat::TextFieldVariant::Outlined,
-        .submitted = Some(cx::TextFieldSubmitAction{[save](const vui::TextEditState&) { save(); }}),
-        .input = {.propagate_escape = true},
-        .size = mat::TextFieldSize::Small,
-    }).layout(stretch());
+    auto entry =
+        mat::text_field(
+            {
+                .model       = model->clone(),
+                .placeholder = words::display_name(),
+                .on_submit   = Some(cx::TextFieldSubmitAction { [save](const vui::TextEditState&) {
+                    save();
+                } }),
+                .variant     = mat::TextFieldVariant::Outlined,
+                .input       = { .propagate_escape = true },
+                .size        = mat::TextFieldSize::Small,
+            })
+            .layout(stretch());
     return mat::alert_dialog({
-        .confirm = mat::button({.label = words::save()}, save, {.variant = mat::ButtonVariant::Text, .enabled = save_ready}),
-        .dismiss = Some(mat::button({.label = words::cancel()}, close, {.variant = mat::ButtonVariant::Text})),
-        .title = Some(mat::DialogSlot{[](const mat::DialogContentStyle& style) {
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .width = Some(min(Scalar(400), max(Scalar(0), width - 48))) },
+        .title   = Some(mat::DialogSlot { [](const mat::DialogContentStyle& style) {
             return cx::text(words::edit_display().as_str()).format(style.text.view()).color(style.color);
-        }}),
-        .body = Some(mat::DialogSlot{[entry](const mat::DialogContentStyle&) { return entry; }}),
-        .auxiliary_action = Some(mat::button({.label = words::reset()}, mat::ClickAction{[draft, reset, system_name] {
-            const auto writer = draft.get();
-            if (!writer) return;
-            (void)(*writer)->set_text(system_name->as_str());
-            (void)reset.set(true);
-        }}, {.variant = mat::ButtonVariant::Text, .enabled = reset_ready})),
-    }, cx::Action<void(vui::PopupCloseReason)>{[close](vui::PopupCloseReason) { close(); }},
-        {.width = Some(min(Scalar(400), max(Scalar(0), width - 48)))});
+        } }),
+        .content = Some(mat::DialogSlot { [entry](const mat::DialogContentStyle&) {
+            return entry;
+        } }),
+        .auxiliary_action =
+            [draft, reset, system_name, reset_ready] {
+                return mat::button({
+                    .label    = words::reset(),
+                    .on_click = mat::ClickAction { [draft, reset, system_name] {
+                        const auto writer = draft.get();
+                        if (! writer) return;
+                        (void)(*writer)->set_text(system_name->as_str());
+                        (void)reset.set(true);
+                    } },
+                    .enabled  = reset_ready,
+                    .variant  = mat::ButtonVariant::Text,
+                });
+            },
+        .dismiss_button =
+            [close] {
+                return mat::button({
+                    .label    = words::cancel(),
+                    .on_click = close,
+                    .variant  = mat::ButtonVariant::Text,
+                });
+            },
+        .confirm_button =
+            [save, save_ready] {
+                return mat::button({
+                    .label    = words::save(),
+                    .on_click = save,
+                    .enabled  = save_ready,
+                    .variant  = mat::ButtonVariant::Text,
+                });
+            },
+    });
 }
 
 [[vui::compose]]
@@ -934,33 +1075,51 @@ auto revert_layout_dialog(Scalar width, const TargetLayoutForm& layout, mat::Cli
         close();
     }};
     return mat::alert_dialog({
-        .confirm = mat::button({.label = words::reset()}, confirm,
-                               {.variant = mat::ButtonVariant::Text, .enabled = !layout.busy}),
-        .dismiss = Some(mat::button({.label = words::cancel()}, close, {.variant = mat::ButtonVariant::Text})),
-        .title = Some(text(words::revert_layout_question())),
-        .text = Some(text(words::revert_layout_hint())),
-    }, cx::Action<void(vui::PopupCloseReason)>{[close](vui::PopupCloseReason) { close(); }},
-        {.width = Some(min(Scalar(400), max(Scalar(1), width - 48)))});
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .width = Some(min(Scalar(400), max(Scalar(1), width - 48))) },
+        .title   = Some(text(words::revert_layout_question())),
+        .text    = Some(text(words::revert_layout_hint())),
+        .dismiss_button =
+            [close] {
+                return mat::button({
+                    .label    = words::cancel(),
+                    .on_click = close,
+                    .variant  = mat::ButtonVariant::Text,
+                });
+            },
+        .confirm_button =
+            [enabled = ! layout.busy, confirm] {
+                return mat::button({
+                    .label    = words::reset(),
+                    .on_click = confirm,
+                    .enabled  = enabled,
+                    .variant  = mat::ButtonVariant::Text,
+                });
+            },
+    });
 }
 }
 
 export [[vui::compose]]
 auto displays_page(Size size, bool compact_window, const DisplaysPageInputs& inputs) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
-    auto snapshot = cx::read(inputs.targets).value().clone();
-    const auto commands = cx::read(inputs.commands).value().clone();
+    const auto theme = mat::current_theme();
+    auto snapshot = cx::read(inputs.targets);
+    const auto commands = cx::read(inputs.commands);
     const auto selection = cx::state(String{});
     const auto editing = cx::state(u64{});
     const auto revert_target = cx::state(String{});
-    const auto layout_commands = cx::read(inputs.layout_commands).value().clone();
+    const auto layout_commands = cx::read(inputs.layout_commands);
     const auto draft = cx::state(CanvasDraftValue{});
     const auto canvas_dialog = cx::state(CanvasDialog::None);
     const auto canvas_ticket = cx::state(u64{});
-    const auto canvas_view = cx::read(inputs.canvas_commands).value().clone();
-    const auto active_ticket = cx::read(canvas_ticket.value()).value();
-    auto active_draft = cx::read(draft.value()).value().draft;
-    const auto selected = make_rc<String>(cx::read(selection.value()).value().clone());
-    const auto editing_id = cx::read(editing.value()).value();
+    const auto canvas_view = cx::read(inputs.canvas_commands);
+    const auto active_ticket = canvas_ticket.get();
+    auto active_draft = draft.get().draft;
+    const auto selected = make_rc<String>(selection.get());
+    const auto editing_id = editing.get();
     const TargetDisplay* display{};
     Option<Arc<TargetCanvas>> current_canvas;
     if (!selected->is_empty()) {
@@ -976,7 +1135,7 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs& inp
     }};
     const auto close_revert = mat::ClickAction{[revert_target] { (void)revert_target.set(String{}); }};
     const auto layout = target_layout_form(display, canvas, inputs, *layout_commands, open_revert);
-    const auto& revert_key = cx::read(revert_target.value()).value();
+    const auto& revert_key = revert_target.get();
     const bool show_revert = layout && layout->connected && layout->can_reset &&
         !revert_key.is_empty() && revert_key.as_str() == selected->as_str();
     if (!revert_key.is_empty() && !show_revert) {
@@ -1036,7 +1195,7 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs& inp
         else if (!Arc<TargetCanvas>::ptr_eq(active_draft->observed, *current_canvas))
             active_draft = active_draft->is_dirty() ? active_draft->with_runtime((*current_canvas).clone())
                                                     : CanvasDraft::begin((*current_canvas).clone());
-        if (active_draft.get() != cx::read(draft.value()).value().draft.get())
+        if (active_draft.get() != draft.get().draft.get())
             cx::on_commit([draft, active_draft](cx::CommittedContext&) -> cx::ComposeResult<empty> {
                 (void)draft.set({active_draft});
                 return Ok(empty{});
@@ -1049,7 +1208,7 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs& inp
         });
         active_draft = {};
     }
-    const auto route = cx::read(canvas_dialog.value()).value();
+    const auto route = canvas_dialog.get();
     const auto editor = CanvasEditor{draft, canvas_ticket, canvas_dialog, active_draft,
         canvas_view->connected, canvas_view->busy || active_ticket != u64{}};
     const auto available_width = max(Scalar{}, size.width - 2 * page_inset);
@@ -1058,9 +1217,7 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs& inp
     const auto split_extent = max(Scalar{}, (horizontal ? available_width : available_height) - mat::SplitDividerExtent);
     const auto leading = split_extent * (horizontal ? 5.f / 6.f : 5.f / 9.f);
     const auto trailing = min(horizontal ? Scalar(320) : Scalar(160), split_extent / 2);
-    auto splitter = mat::split_view(canvas_pane(snapshot.clone(), selected, selection, editor, inputs, commands->busy, theme),
-        details_pane(snapshot.clone(), display, canvas, selection, editing, editor, inputs, commands->busy, layout, theme),
-        {.control = {
+    auto splitter = mat::split_view({ .leading = canvas_pane(snapshot.clone(), selected, selection, editor, inputs, commands->busy, theme), .trailing = details_pane(snapshot.clone(), display, canvas, selection, editing, editor, inputs, commands->busy, layout, theme), .control = {
             .layout = {
                 .axis = {
                     .leading = {.minimum = show_details ? split_extent / 2 : 0, .preferred = leading,
@@ -1072,11 +1229,12 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs& inp
             },
             .trailing_expanded = show_details,
             .transition = Some(vui::SpringSpec{.stiffness = 250, .damping_ratio = 0.65f}),
-        }}).layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch});
+        },
+}).layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch});
     auto main = cx::Stack{rstd::move(splitter)}
         .style(NodeStyleBuilder{}.padding(page_inset).horizontal(Alignment::Stretch).vertical(Alignment::Stretch)
             .hit_self(false).build());
-    auto title = compact_window ? mat::top_app_bar({.title = words::displays()}) : cx::Element{};
+    auto title = compact_window ? mat::top_app_bar({ .title = words::displays() }) : cx::Element {};
     auto header = cx::Stack{rstd::move(title)}
         .style(NodeStyleBuilder{}.height(compact_window ? 64 : 0).horizontal(Alignment::Stretch)
             .hit_self(false).build()).key(cx::Key{"displays-page-header"_str});
@@ -1107,11 +1265,17 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs& inp
             }}, close).key(cx::Key{"displays-canvas-delete"_str}));
         }
     }
-    return mat::combo_box_host(cx::Content{[main] { return main; }},
-        mat::ComboBoxHostContent{[dialogs = make_rc<Vec<cx::Element>>(rstd::move(overlays))] [[vui::compose]]
-            (cx::Element body, Vec<cx::Element> layers) -> cx::Element {
-                for (const auto& dialog : *dialogs) layers.push(cx::Element(dialog));
-                return cx::window_popup_host(rstd::move(body), rstd::move(layers));
-            }});
+    return mat::combo_box_host({
+        .content = cx::Content { [main] {
+            return main;
+        } },
+        .host =
+            mat::ComboBoxHostContent {
+                [dialogs = make_rc<Vec<cx::Element>>(rstd::move(overlays))] [[vui::compose]] (
+                    cx::Element body, Vec<cx::Element> layers) -> cx::Element {
+                    for (const auto& dialog : *dialogs) layers.push(cx::Element(dialog));
+                    return cx::window_popup_host(rstd::move(body), rstd::move(layers));
+                } },
+    });
 }
 }

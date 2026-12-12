@@ -1141,9 +1141,9 @@ auto with_thumbnail(ThumbnailStore* store, const ThumbnailRequest& request, cons
     if (! watch_keys) return content.compose(slot, ThumbnailPresentation{});
     auto       frame    = store->sample_presentation(request);
     const auto revision = cx::state(vui::Serial {});
-    (void)cx::read(revision.value());
+    (void)cx::snapshot(revision.value());
     const auto seen = frame.seen();
-    const auto visibility = *cx::require(cx::remember<Rc<bool>>([playing] {
+    const auto visibility = *cx::require(cx::remember_ref<Rc<bool>>([playing] {
         return rstd::rc::make_rc<bool>(playing);
     }).get());
     cx::on_commit([store, visibility, playing](cx::CommittedContext&) -> cx::ComposeResult<empty> {

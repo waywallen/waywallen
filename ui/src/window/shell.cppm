@@ -137,30 +137,26 @@ namespace
 {
 namespace words = l10n::window;
 
-auto current_message_locale() -> String {
-    return cx::require(cx::current_locale().map([](cx::LocaleContext locale) {
-        return rstd::move(locale.message_locale);
-    }));
-}
-
 [[vui::compose]]
 auto top_notices(Scalar width, mat::SnackbarHostState state) -> cx::Element {
-    auto notices = mat::snackbar_host(rstd::move(state), {
+    auto notices = mat::snackbar_host({ .state = rstd::move(state), .options = {
         .content = Some(cx::ContentFor<const mat::SnackbarData&>{[width]
             [[vui::compose]] (const mat::SnackbarData& data) {
-                const auto theme = cx::require(mat::current_theme());
+                const auto theme = mat::current_theme();
                 auto message_format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
                 message_format.tab_stop_distance = Some(Scalar(80));
-                return mat::snackbar(data, {.width = mat::SnackbarWidth::FitContent,
+                return mat::snackbar_message({ .data = rstd::as<rstd::clone::Clone>(data).clone(), .options = {.width = mat::SnackbarWidth::FitContent,
                     .minimum_width = 200, .maximum_width = width - 48,
-                    .message_format = Some(vui::TextFormatValue(message_format))});
+                    .message_format = Some(vui::TextFormatValue(message_format))},
+});
             }}),
         .recommended_timeout = Some(cx::Action<vui::Serial(vui::Serial, bool)>{
             [](vui::Serial duration, bool closable) {
                 return rstd::cmp::min(duration, vui::Serial(closable ? 6'000'000'000 : 3'000'000'000));
             }
         }),
-    }).style(NodeStyleBuilder{}.max_width(width - 48).build());
+    },
+}).style(NodeStyleBuilder{}.max_width(width - 48).build());
     return cx::Column{cx::native(vui::LayoutKind::Leaf)
         .style(NodeStyleBuilder{}.height(32).hit_test_visible(false).build()), rstd::move(notices)}
         .style(NodeStyleBuilder{}.horizontal(Alignment::Center).vertical(Alignment::Start)
@@ -217,7 +213,7 @@ struct DetailSites {
 
 [[vui::compose]]
 auto detail_frame(DetailSites sites, cx::Element list, const cx::MovableContent& detail) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const auto pane_style = [&](Scalar width) {
         return NodeStyleBuilder{}.width(width).height(sites.list.height).background(theme.colors.surface)
             .clip({true, {0, 0, width, sites.list.height}, sites.inset == 0 ? 0 : theme.shapes.large.radii.top_left})
@@ -233,19 +229,28 @@ auto detail_frame(DetailSites sites, cx::Element list, const cx::MovableContent&
 [[vui::compose]]
 auto detail_sheet(bool show, cx::MovableContent detail, mat::ClickAction close) -> cx::Element {
     using Sheet = mat::BottomSheetValue;
-    return mat::modal_bottom_sheet(show ? Sheet::Expanded : Sheet::Hidden,
-        cx::Content{[show, detail]() -> cx::Element { return show ? detail() : cx::Element{}; }},
-        cx::Action<void(Sheet)>{[close](Sheet value) { if (value == Sheet::Hidden) close(); }},
-        {.max_width = 400, .allow_partial = false,
-         .wide_side_margin = Some(Scalar(24)), .top_margin = 72, .nested_drag = true});
+    return mat::modal_bottom_sheet({
+        .value           = show ? Sheet::Expanded : Sheet::Hidden,
+        .on_value_change = cx::Action<void(Sheet)> { [close](Sheet value) {
+            if (value == Sheet::Hidden) close();
+        } },
+        .options         = { .max_width        = 400,
+                             .allow_partial    = false,
+                             .wide_side_margin = Some(Scalar(24)),
+                             .top_margin       = 72,
+                             .nested_drag      = true },
+        .sheet           = cx::Content { [show, detail]() -> cx::Element {
+            return show ? detail() : cx::Element {};
+        } },
+    });
 }
 
 [[vui::compose]]
 auto discover_tweak_badges(DiscoverSnapshot::Source source, DiscoverTweakState::Ptr preferences,
                           PluginTranslations::Ptr translations,
                           cx::Action<void(ref<str>, ref<str>, bool)> set_visibility) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
-    const auto locale = current_message_locale();
+    const auto theme = mat::current_theme();
+    const auto locale = cx::current_locale().message_locale;
     Vec<cx::Element> chips;
     for (const auto& definition : source->badges.as_slice()) {
         const bool selected = preferences->badge_visible(source->id.as_str(), definition.id.as_str());
@@ -254,9 +259,13 @@ auto discover_tweak_badges(DiscoverSnapshot::Source source, DiscoverTweakState::
                                         badge_id = definition.id.clone(), selected] {
             set_visibility(source_id.as_str(), badge_id.as_str(), !selected);
         }};
-        chips.push(mat::filter_chip({.label = rstd::move(label)}, selected, rstd::move(toggle),
-                                   {.show_selection_indicator = true})
-            .key(cx::Key{definition.id.as_str()}));
+        chips.push(mat::filter_chip({
+                                        .label                    = rstd::move(label),
+                                        .selected                 = selected,
+                                        .on_click                 = rstd::move(toggle),
+                                        .show_selection_indicator = true,
+                                    })
+                       .key(cx::Key { definition.id.as_str() }));
     }
     return cx::Column{
         cx::text(l10n::library::badges_title().as_str())
@@ -270,14 +279,14 @@ auto discover_tweak_badges(DiscoverSnapshot::Source source, DiscoverTweakState::
 [[vui::compose]]
 auto discover_tweak_overlay(bool open, const DiscoverTweakPresentation& presented,
                            const DiscoverRouteInputs& route, mat::ClickAction close) -> cx::Element {
-    const auto browser = open ? cx::read(presented.artist ? route.artist_page.snapshot : route.page.snapshot).value().clone()
+    const auto browser = open ? cx::read(presented.artist ? route.artist_page.snapshot : route.page.snapshot)
                               : presented.browser.clone();
     auto source = browser->find_source(presented.scope->source_id.as_str());
     Option<cx::Content> badges;
     if (source && !(*source)->badges.is_empty()) {
         badges = Some(cx::Content{[source = rstd::move(source).unwrap(),
-                                   preferences = cx::read(route.tweak_preferences).value().clone(),
-                                   translations = cx::read(route.translations).value().clone(),
+                                   preferences = cx::read(route.tweak_preferences),
+                                   translations = cx::read(route.translations),
                                    set_visibility = route.set_badge_visibility] [[vui::compose]] {
             return discover_tweak_badges(source.clone(), preferences.clone(), translations.clone(), set_visibility);
         }});
@@ -310,17 +319,22 @@ auto discover_panel(DiscoverRouteInputs route, bool artist,
     const auto base = artist ? route.artist_detail_actions : route.detail_actions;
     return cx::MovableContent{[route = rstd::move(route), page, item, base, open_info, labels]
         [[vui::compose]] () -> cx::Element {
-            const auto& detail = cx::read(item).value();
+            const auto& detail = cx::read(item);
             if (! detail->row) return {};
-            const auto& browser = cx::read(page.snapshot).value();
+            const auto& browser = cx::read(page.snapshot);
             auto actions = detail_actions_with_acquisition(base, *detail, *browser,
-                cx::read(route.acquisition).value().clone(), cx::read(route.translations).value().clone(), route.submit_acquisition);
+                cx::read(route.acquisition), cx::read(route.translations), route.submit_acquisition);
             actions.open_info = open_info;
             actions.labels = labels;
-            return mat::tooltip_host(cx::Content{[detail = detail.clone(), images = page.images,
-                scale = page.scale, actions = rstd::move(actions)] [[vui::compose]] {
-                return discover_detail_content(detail.clone(), images, cx::read(scale).value(), actions);
-            }});
+            return mat::tooltip_host({
+                .content = cx::Content { [detail  = detail.clone(),
+                                          images  = page.images,
+                                          scale   = page.scale,
+                                          actions = rstd::move(actions)] [[vui::compose]] {
+                    return discover_detail_content(
+                        detail.clone(), images, cx::read(scale), actions);
+                } },
+            });
         }};
 }
 
@@ -328,32 +342,47 @@ auto discover_panel(DiscoverRouteInputs route, bool artist,
 auto artist_browser(vui::Size size, const DiscoverRouteInputs& route, DiscoverArtist::Ptr artist,
                     DiscoverDetail::Ptr detail) -> cx::Element {
     const auto& inputs = route.artist_page;
-    const auto& data = cx::read(inputs.snapshot).value();
-    const auto locale = current_message_locale();
-    const auto translations = cx::read(route.translations).value().clone();
+    const auto& data = cx::read(inputs.snapshot);
+    const auto locale = cx::current_locale().message_locale;
+    const auto translations = cx::read(route.translations);
     const auto source = data->find_source(artist->source_id.as_str());
     auto caption = source ? (*source)->display_name(*translations, locale.as_str()) : String{};
-    return cx::Column{
-        mat::tooltip_host(cx::Content{[caption = rstd::move(caption), artist = artist.clone(), inputs,
+    return cx::Column {
+        mat::tooltip_host({
+            .content = cx::Content { [caption = rstd::move(caption),
+                                      artist  = artist.clone(),
+                                      inputs,
                                       open = route.detail_actions.open_link] [[vui::compose]] {
-            return discover_artist_heading(caption.as_str(), artist.clone(), inputs.images, cx::read(inputs.scale).value(), open);
-        }}),
-        cx::with_constraints(cx::Key{"artist-browser-viewport"_str},
-            [inputs, detail = detail.clone()](cx::CompositionContext&, vui::LayoutConstraints limits) {
+                return discover_artist_heading(
+                    caption.as_str(), artist.clone(), inputs.images, cx::read(inputs.scale), open);
+            } },
+        }),
+        cx::with_constraints(
+            cx::Key { "artist-browser-viewport"_str },
+            [inputs, detail = detail.clone()](cx::CompositionContext&,
+                                              vui::LayoutConstraints limits) {
                 const vui::Size viewport{limits.max_width.unwrap_or(limits.min_width),
                                          limits.max_height.unwrap_or(limits.min_height)};
                 return discover_page(viewport, inputs, detail->row);
-            }).style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build()).weight(1),
-    }.style(NodeStyleBuilder{}.width(size.width).height(size.height).build());
+            })
+            .style(NodeStyleBuilder {}
+                       .horizontal(Alignment::Stretch)
+                       .vertical(Alignment::Stretch)
+                       .build())
+            .weight(1),
+    }
+        .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
 }
 
 [[vui::compose]]
 auto discover_stack(vui::Size size, bool compact, const DiscoverRouteInputs& route,
                     cx::MovableContent browser_panel, cx::MovableContent artist_panel) -> cx::Element {
-    const auto browser_id = *cx::require(cx::remember<vui::PageId>([] { return vui::new_page_id(); }).get());
+    const auto browser_id = *cx::require(cx::remember_ref<vui::PageId>([] {
+                                             return vui::new_page_id();
+                                         }).get());
     auto pages = rstd::rc::make_rc<Vec<cx::PageEntry>>();
     pages.get()->push({browser_id, cx::Content{[size, compact, route, browser_panel] [[vui::compose]] {
-        const auto& detail = cx::read(route.detail).value();
+        const auto& detail = cx::read(route.detail);
         const DetailSites sites{size, compact, detail->row.is_some()};
         auto body = detail_frame(sites, discover_page(sites.list, route.page, detail->row), browser_panel);
         const auto page = cx::current_page();
@@ -363,21 +392,31 @@ auto discover_stack(vui::Size size, bool compact, const DiscoverRouteInputs& rou
         return cx::Stack{rstd::move(body), rstd::move(parked_detail)}
             .style(NodeStyleBuilder{}.width(size.width).height(size.height).hit_self(false).build());
     }}, cx::PageRetention::KeepMounted});
-    const auto& artist = cx::read(route.artist).value();
+    const auto& artist = cx::read(route.artist);
     if (artist) {
-        const auto artist_id = *cx::require(cx::remember<vui::PageId>([] { return vui::new_page_id(); }).get());
+        const auto artist_id = *cx::require(cx::remember_ref<vui::PageId>([] {
+                                                return vui::new_page_id();
+                                            }).get());
         pages.get()->push({artist_id, cx::Content{[size, compact, route, artist = (*artist).clone(), artist_panel]
             [[vui::compose]] {
-                const auto& detail = cx::read(route.artist_detail).value();
+                const auto& detail = cx::read(route.artist_detail);
                 const auto header_height = compact ? mat::top_app_bar_collapsed_height() : 0;
                 const DetailSites sites{{size.width, size.height - header_height}, compact, detail->row.is_some()};
                 auto body = detail_frame(sites, artist_browser(sites.list, route, artist.clone(), detail.clone()), artist_panel);
                 if (!compact) return body;
-                const auto theme = cx::require(mat::current_theme());
-                auto header = mat::top_app_bar({.title = l10n::remote::artist(),
-                    .navigation = Some(mat::ButtonSlot{[back = route.close_artist](const mat::ButtonContentScope&) {
-                        return mat::icon_button(l10n::discover::back(), icons::slot(icons::arrow_back()), back);
-                    }})}, {.container_color = Some(vui::Color(theme.colors.surface))});
+                const auto theme = mat::current_theme();
+                auto       header = mat::top_app_bar({
+                    .title      = l10n::remote::artist(),
+                    .options    = { .container_color = Some(vui::Color(theme.colors.surface)) },
+                    .navigation = Some(mat::ButtonSlot {
+                        [back = route.close_artist](const mat::ButtonContentScope&) {
+                            return mat::icon_button({
+                                .label    = l10n::discover::back(),
+                                .on_click = back,
+                                .content  = icons::slot(icons::arrow_back()),
+                            });
+                        } }),
+                });
                 return cx::Column{rstd::move(header), rstd::move(body)}
                     .style(NodeStyleBuilder{}.width(size.width).height(size.height).build());
             }}});
@@ -398,10 +437,10 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
                   mat::ClickAction show_library_manager,
                   const cx::MovableContent& detail_panel, const cx::MovableContent& remote_panel,
                   const cx::MovableContent& artist_panel) -> cx::Element {
-    const auto theme          = cx::require(mat::current_theme());
+    const auto theme          = mat::current_theme();
     auto       body           = theme.typography.get(mat::TypographyRole::BodyMedium).format();
     body.wrap                 = vui::TextWrap::WordOrCharacter;
-    auto        snapshot      = cx::read(connection);
+    auto        snapshot      = cx::snapshot(connection);
     const auto& status        = snapshot.value();
     if (page == Page::Status) {
         diagnostics.can_quit = status.phase == DaemonPhase::Ready && status.session_bus;
@@ -409,14 +448,14 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
     }
     if (page == Page::Displays && status.phase == DaemonPhase::Ready) {
         displays.refresh_available = status.session_bus;
-        if (const auto& backend = cx::read(displays.targets).value()->backend) {
+        if (const auto targets = cx::read(displays.targets); const auto& backend = targets->backend) {
             const auto desktop = backend->desktop.as_str();
             displays.rename_supported = desktop == "hyprland"_str || desktop == "sway"_str || desktop == "niri"_str;
         }
         return displays_page(size, compact_window, displays);
     }
     if (page == Page::Wallpapers && status.phase == DaemonPhase::Ready) {
-        const auto& playlist_view = cx::read(playlists.state).value();
+        const auto& playlist_view = cx::read(playlists.state);
         const bool plays = playlist_view->has_active_playlists();
         auto toggle_playlists = mat::ClickAction{[set_pane = playlists.set_pane, pane = playlist_view->pane, close_tweak] {
             if (pane == PlaylistPane::Closed) {
@@ -427,7 +466,7 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
             }
         }};
         auto       filter_open    = cx::state(false);
-        const bool filter_visible = cx::read(filter_open.value()).value();
+        const bool filter_visible = filter_open.get();
         auto       launch_filters =
             cx::Action<void()> { [filter_open, refresh = library.filters.refresh_options] {
                 refresh();
@@ -438,11 +477,11 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
         } };
         auto sort_open = cx::state(false);
         const auto sort_anchor = cx::node();
-        const bool show_sort = cx::read(sort_open.value()).value();
-        const auto& browser = cx::read(library.filters.state).value();
+        const bool show_sort = sort_open.get();
+        const auto& browser = cx::read(library.filters.state);
         const bool active_filters = browser->loaded && browser->has_other_filters();
         const bool hidden_libraries = !browser->hidden_libraries().is_empty();
-        const bool scan_available = !status.scanning && !cx::read(library.scan_pending).value();
+        const bool scan_available = !status.scanning && !cx::read(library.scan_pending);
         auto close_sort = mat::ClickAction{[sort_open] { (void)sort_open.set(false); }};
         LibraryToolbar toolbar{
             .sort = Some(cx::Content{[browser = browser.clone(), sort_anchor, sort_open] [[vui::compose]] () {
@@ -467,7 +506,7 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
             .scanning = status.scanning,
             .scanning_label = words::status_scanning(),
         };
-        const auto has_detail = cx::read(library.detail.detail).value()->row.is_some();
+        const auto has_detail = cx::read(library.detail.detail)->row.is_some();
         const DetailSites sites{size, compact_window, has_detail};
         auto content = library_page(sites.list,
                                     library.snapshot,
@@ -477,7 +516,7 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
                                     library.open,
                                     library.badges.settings,
                                     library.images,
-                                    cx::read(library.controls.tweak.view).value(),
+                                    cx::read(library.controls.tweak.view),
                                     Some(cx::Action<void(ref<str>)>(library.search_edited)),
                                     rstd::move(toolbar), Some(LibrarySelectionCardActions(library.selection)));
         if (! browser->loaded && ! browser->error.is_empty()) {
@@ -486,16 +525,18 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
                     cx::text(words::filters_load_failed().as_str())
                         .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
                         .color(theme.colors.on_surface),
-                    mat::button(words::retry(),
-                                library.filters.retry,
-                                { .variant = mat::ButtonVariant::Text }),
+                    mat::button({
+                        .label    = words::retry(),
+                        .on_click = library.filters.retry,
+                        .variant  = mat::ButtonVariant::Text,
+                    }),
                 }
                     .gap(12)
                     .style(NodeStyleBuilder {}.padding(24).build());
         }
         auto body = detail_frame(sites, rstd::move(content), detail_panel);
         body = library_selection_sheet(size, rstd::move(body),
-            cx::read(library.selection.state).value().clone(), playlist_view.clone(), library.selection_sheet);
+            cx::read(library.selection.state), playlist_view.clone(), library.selection_sheet);
         Vec<cx::Element> overlays;
         if (filter_visible) overlays.push(filter_overlay(size, library.filters, close_filters));
         overlays.push(library_sort_menu(show_sort, sort_anchor, library.controls, close_sort));
@@ -540,7 +581,7 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
                        .horizontal(Alignment::Center)
                        .vertical(Alignment::Center)
                        .build());
-    auto toolbar = mat::TopAppBarSlots{.title = root_page_title(page)};
+    auto toolbar = mat::TopAppBarArgs{.title = root_page_title(page)};
     auto unavailable =
         cx::Column {
             mat::top_app_bar(rstd::move(toolbar)),
@@ -564,9 +605,9 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
            vui::state::Value<mat::Theme> appearance,
            vui::state::Value<cx::LocaleContext> language, SettingsOverlayInputs settings,
            mat::SnackbarHostState notices) -> cx::Element {
-    const auto size      = cx::read(viewport).value();
+    const auto size      = cx::read(viewport);
     auto       selection = cx::state(Page::Wallpapers);
-    const auto selected  = cx::read(selection.value()).value();
+    const auto selected  = selection.get();
     const auto close_playlist_editor = playlists.editor_actions.close;
     playlists.editor_actions.close = mat::ClickAction{[close_playlist_editor, return_to_list = playlists.actions.back_to_list] {
         close_playlist_editor();
@@ -580,20 +621,20 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
     diagnostics.confirm_kill = cx::Action<void(StatusKillTarget)>{[kill_target](StatusKillTarget target) {
         (void)kill_target.set(Some(rstd::move(target)));
     }};
-    const auto discover_scope = cx::read(discover.tweak_scope).value();
-    const auto artist_scope = cx::read(discover.artist_tweak_scope).value();
-    const auto discover_browser = cx::read(discover.page.snapshot).value().clone();
-    const auto artist_browser = cx::read(discover.artist_page.snapshot).value().clone();
+    const auto discover_scope = cx::read(discover.tweak_scope);
+    const auto artist_scope = cx::read(discover.artist_tweak_scope);
+    const auto discover_browser = cx::read(discover.page.snapshot);
+    const auto artist_browser = cx::read(discover.artist_page.snapshot);
     auto discover_tweak_target = cx::state(DiscoverTweakPresentation{discover_scope, discover_browser.clone()});
     auto discover_tweak_open = cx::state(false);
-    const auto presented_tweak = cx::read(discover_tweak_target.value()).value();
-    const bool requested_tweak = cx::read(discover_tweak_open.value()).value();
-    const bool is_artist = cx::read(discover.artist).value().is_some();
+    const auto presented_tweak = discover_tweak_target.get();
+    const bool requested_tweak = discover_tweak_open.get();
+    const bool is_artist = cx::read(discover.artist).is_some();
     const auto filter_owner = cx::state(DiscoverOwner::None);
-    const auto active_filter_owner = cx::read(filter_owner.value()).value();
+    const auto active_filter_owner = filter_owner.get();
     const auto discover_owner = is_artist ? DiscoverOwner::Artist : DiscoverOwner::Browser;
     const bool show_discover_filters = active_filter_owner == discover_owner && selected == Page::Discover
-        && cx::read(connection).value().phase == DaemonPhase::Ready;
+        && cx::snapshot(connection).value().phase == DaemonPhase::Ready;
     const auto close_discover_filters = mat::ClickAction{[filter_owner] {
         (void)filter_owner.set(DiscoverOwner::None);
     }};
@@ -610,7 +651,7 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
     }};
     const auto current_scope = is_artist ? artist_scope : discover_scope;
     const bool show_discover_tweak = requested_tweak && selected == Page::Discover &&
-        cx::read(connection).value().phase == DaemonPhase::Ready && presented_tweak.artist == is_artist &&
+        cx::snapshot(connection).value().phase == DaemonPhase::Ready && presented_tweak.artist == is_artist &&
         DiscoverTweakScope::Ptr::ptr_eq(current_scope, presented_tweak.scope);
     auto close_discover_tweak = mat::ClickAction{[discover_tweak_open] {
         (void)discover_tweak_open.set(false);
@@ -637,12 +678,20 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
             }
         }};
     };
-    bind_tweak(discover.page, discover_scope, discover_browser.clone(), cx::read(discover_scope->controls.view).value(), false);
-    bind_tweak(discover.artist_page, artist_scope, artist_browser.clone(), cx::read(artist_scope->controls.view).value(), true);
+    bind_tweak(discover.page,
+               discover_scope,
+               discover_browser.clone(),
+               cx::read(discover_scope->controls.view),
+               false);
+    bind_tweak(discover.artist_page,
+               artist_scope,
+               artist_browser.clone(),
+               cx::read(artist_scope->controls.view),
+               true);
     auto       tweak     = cx::state(false);
     auto       badge_rules = cx::state(false);
-    const auto show_tweak = selected == Page::Wallpapers && cx::read(tweak.value()).value();
-    const auto show_badge_rules = show_tweak && cx::read(badge_rules.value()).value();
+    const auto show_tweak = selected == Page::Wallpapers && tweak.get();
+    const auto show_badge_rules = show_tweak && badge_rules.get();
     auto       open_badge_rules = mat::ClickAction{[badge_rules] { (void)badge_rules.set(true); }};
     auto       close_badge_rules = mat::ClickAction{[badge_rules] { (void)badge_rules.set(false); }};
     auto toggle_tweak = mat::ClickAction { [tweak, close_playlists = playlists.actions.close] {
@@ -665,24 +714,28 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
             (void)info_above_sheet.set(current->value());
         (void)info_wallpaper.set(InfoWallpaper{Some(rstd::move(item))});
     }};
-    const auto panel = cx::remember<cx::MovableContent>(
+    const auto panel = cx::remember_ref<cx::MovableContent>(
         [inputs = library.detail, scale = library.scale, images = library.images, connection, open_info] {
             return cx::MovableContent{[inputs, scale, images, connection, open_info] [[vui::compose]] () -> cx::Element {
-                const bool ready = cx::read(connection).value().phase == DaemonPhase::Ready;
-                return mat::tooltip_host(cx::Content{[scale, images, ready, inputs, open_info] [[vui::compose]] {
-                    return wallpaper_detail_content(cx::read(scale).value(), images, ready, inputs, open_info);
-                }});
+                const bool ready = cx::snapshot(connection).value().phase == DaemonPhase::Ready;
+                return mat::tooltip_host({
+                    .content =
+                        cx::Content { [scale, images, ready, inputs, open_info] [[vui::compose]] {
+                            return wallpaper_detail_content(
+                                cx::read(scale), images, ready, inputs, open_info);
+                        } },
+                });
             }};
         });
     const auto detail_panel = *cx::require(panel.get());
     const auto remote_info_owner = cx::state(DiscoverOwner::None);
     const auto close_remote_info = mat::ClickAction{[remote_info_owner] { (void)remote_info_owner.set(DiscoverOwner::None); }};
-    const auto remote = cx::remember<cx::MovableContent>(
+    const auto remote = cx::remember_ref<cx::MovableContent>(
         [route = discover, remote_info_owner, renderers = library.detail.renderer_plugins] {
             return discover_panel(route, false, renderers, rstd::rc::make_rc<mat::ClickAction>(
                 mat::ClickAction{[remote_info_owner] { (void)remote_info_owner.set(DiscoverOwner::Browser); }}).to_const());
     });
-    const auto artist = cx::remember<cx::MovableContent>(
+    const auto artist = cx::remember_ref<cx::MovableContent>(
         [route = discover, remote_info_owner, renderers = library.detail.renderer_plugins] {
             return discover_panel(route, true, renderers, rstd::rc::make_rc<mat::ClickAction>(
                 mat::ClickAction{[remote_info_owner] { (void)remote_info_owner.set(DiscoverOwner::Artist); }}).to_const());
@@ -721,7 +774,7 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
         }
     };
     const auto library_manager_open = cx::state(false);
-    const bool show_library_manager = cx::read(library_manager_open.value()).value();
+    const bool show_library_manager = library_manager_open.get();
     const auto open_library_manager = mat::ClickAction{
         [library_manager_open, refresh = library.refresh_library_sources] {
             refresh();
@@ -751,7 +804,7 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
     diagnostics.can_open_plugins = true;
     diagnostics.open_settings = show_settings;
     diagnostics.open_about = show_about;
-    const auto dialog = cx::read(popup.value()).value();
+    const auto dialog = popup.get();
     auto navigation = cx::Content {
             [size, selected, selection, select, connection, library, discover = rstd::move(discover),
              displays, diagnostics, playlists, plugins, settings, notices, logs_open, kill_target, close_logs, close_kill,
@@ -784,8 +837,9 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                                  remote_info_owner, close_remote_info, discover_owner, show_library_manager,
                                  management = library.management, close_library_manager]
                         [[vui::compose]] (Scalar page_width) -> cx::Element {
-                        const auto& snapshot = cx::read(detail.detail).value();
-                        const auto& daemon = cx::read(connection).value();
+                        const auto& snapshot = cx::read(detail.detail);
+                        const auto connection_state = cx::snapshot(connection);
+                        const auto& daemon = connection_state.value();
                         const bool opened = selected == Page::Wallpapers && snapshot->row.is_some();
                         const bool ready = daemon.phase == DaemonPhase::Ready;
                         const bool sheet = opened && (!ready || !detail_docks(page_width, size.width < 600));
@@ -798,8 +852,10 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                         auto detail_layer = detail_sheet(sheet, detail_panel, detail.close)
                             .key(cx::Key{"wallpaper-detail-sheet"_str});
                         const bool discover_visible = selected == Page::Discover && ready;
-                        const bool remote_open = discover_visible && !is_artist && cx::read(discover.detail).value()->row;
-                        const bool artist_open = discover_visible && is_artist && cx::read(discover.artist_detail).value()->row;
+                        const bool remote_open =
+                            discover_visible && ! is_artist && cx::read(discover.detail)->row;
+                        const bool artist_open =
+                            discover_visible && is_artist && cx::read(discover.artist_detail)->row;
                         const bool use_sheet = !detail_docks(page_width, size.width < 600);
                         auto remote_layer = detail_sheet(remote_open && use_sheet,
                                                          remote_panel, discover.detail_actions.close)
@@ -808,23 +864,29 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                                                          artist_panel, discover.artist_detail_actions.close)
                             .key(cx::Key{"artist-detail-sheet"_str});
                         cx::Element remote_info_layer;
-                        const auto info_owner = cx::read(remote_info_owner.value()).value();
+                        const auto info_owner = remote_info_owner.get();
                         if (info_owner != DiscoverOwner::None) {
                             if (info_owner == discover_owner && (remote_open || artist_open)) {
-                                remote_info_layer = mat::tooltip_host(cx::Content{
-                                    [size, discover, renderer_types = detail.renderer_plugins, close_remote_info, is_artist]
-                                    [[vui::compose]] {
-                                        const auto& item = cx::read(is_artist ? discover.artist_detail : discover.detail).value();
+                                remote_info_layer = mat::tooltip_host({
+                                    .content = cx::Content { [size,
+                                                              discover,
+                                                              renderer_types =
+                                                                  detail.renderer_plugins,
+                                                              close_remote_info,
+                                                              is_artist] [[vui::compose]] {
+                                        const auto& item = cx::read(
+                                            is_artist ? discover.artist_detail : discover.detail);
                                         if (! item->row) return cx::Element{};
                                         const auto& page = is_artist ? discover.artist_page : discover.page;
-                                        const auto& browser = cx::read(page.snapshot).value();
+                                        const auto& browser = cx::read(page.snapshot);
                                         auto source = browser->find_source((*item->row)->source_id.as_str());
                                         return remote_info(size, item.clone(), rstd::move(source),
-                                            cx::read(discover.acquisition).value().clone(),
-                                            cx::read(renderer_types).value().clone(),
-                                            cx::read(discover.translations).value().clone(), close_remote_info,
+                                            cx::read(discover.acquisition),
+                                            cx::read(renderer_types),
+                                            cx::read(discover.translations), close_remote_info,
                                             discover.detail_actions.open_link);
-                                    }});
+                                    } },
+                                });
                             } else {
                                 cx::on_commit([close_remote_info](cx::CommittedContext&) -> cx::ComposeResult<empty> {
                                     close_remote_info();
@@ -832,58 +894,66 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                                 });
                             }
                         }
-                        const auto& info = cx::read(info_wallpaper.value()).value().detail;
+                        const auto info_state = cx::snapshot(info_wallpaper);
+                        const auto& info = info_state.value().detail;
                         auto info_layer = info ? wallpaper_info(size, info->clone(), detail.labels, close_info)
                             .key(cx::Key{"wallpaper-info-popup"_str}) : cx::Element{};
-                        const bool above = cx::read(info_above_sheet.value()).value();
+                        const bool above = info_above_sheet.get();
                         Option<cx::Content> rules;
                         if (show_badge_rules)
-                            rules = Some(cx::Content{[size, badges, close_badge_rules] [[vui::compose]] {
-                                return mat::tooltip_host(cx::Content{[size, badges, close_badge_rules]
-                                    [[vui::compose]] { return badge_rules_popup(size, badges, close_badge_rules); }});
-                            }});
+                            rules = Some(
+                                cx::Content { [size, badges, close_badge_rules] [[vui::compose]] {
+                                    return mat::tooltip_host({
+                                        .content =
+                                            cx::Content {
+                                                [size, badges, close_badge_rules] [[vui::compose]] {
+                                                    return badge_rules_popup(
+                                                        size, badges, close_badge_rules);
+                                                } },
+                                    });
+                                } });
                         cx::Element filters_layer;
                         if (show_discover_filters) {
                             const auto& page = is_artist ? discover.artist_page : discover.page;
-                            const auto data = cx::read(page.snapshot).value().clone();
+                            const auto data = cx::read(page.snapshot);
                             if (auto source = data->find_source(data->source_id.as_str()); source && !(*source)->needs_login) {
                                 const auto scope = cx::group(cx::Key{data->source_id.as_str()});
-                                auto locale = current_message_locale();
+                                auto locale = cx::current_locale().message_locale;
                                 filters_layer = discover_filter_dialog(size.width, data.clone(), source.unwrap(),
-                                    page.snapshot, cx::read(page.translations).value().clone(), locale,
+                                    page.snapshot, cx::read(page.translations), locale,
                                     page.apply_filters, close_discover_filters);
                             }
                         }
                         auto manage_actions = discover.manage_actions;
                         if (is_artist) manage_actions.refresh_helpers = discover.refresh_artist_helpers;
                         const auto& manage_browser = is_artist ? discover.artist_page : discover.page;
-                        auto manage_layer = remote_manage(size, cx::read(manage_browser.snapshot).value().clone(),
-                            cx::read(discover.management).value().clone(),
-                            cx::read(discover.translations).value().clone(), manage_browser.images,
-                            cx::read(manage_browser.scale).value(), rstd::move(manage_actions));
-                        const auto& playlist_view = cx::read(playlists.state).value();
+                        auto manage_layer = remote_manage(size, cx::read(manage_browser.snapshot),
+                            cx::read(discover.management),
+                            cx::read(discover.translations), manage_browser.images,
+                            cx::read(manage_browser.scale), rstd::move(manage_actions));
+                        const auto& playlist_view = cx::read(playlists.state);
                         cx::Element playlists_layer, hidden_layer, playlist_edit_layer;
                         if (selected == Page::Wallpapers && ready) {
                             playlists_layer = playlist_sheet(size, playlist_view.clone(), playlists.actions);
                             hidden_layer = hidden_wallpapers(size, playlist_view.clone(), images,
-                                                               cx::read(library_scale).value(), playlists.actions);
+                                                               cx::read(library_scale), playlists.actions);
                         }
                         if (selected == Page::Wallpapers) {
-                            const auto& editing = cx::read(playlists.editor).value();
+                            const auto& editing = cx::read(playlists.editor);
                             if (editing->opened)
                                 playlist_edit_layer = playlist_editor(size, editing.clone(),
-                                    cx::read(detail.renderer_plugins).value().clone(), images,
-                                    cx::read(library_scale).value(), playlists.editor_actions,
-                                    cx::read(discover.translations).value().clone(), cx::read(filter_options).value().clone());
+                                    cx::read(detail.renderer_plugins), images,
+                                    cx::read(library_scale), playlists.editor_actions,
+                                    cx::read(discover.translations), cx::read(filter_options));
                         }
                         cx::Element plugin_layer;
                         if (dialog == ShellDialog::Plugins) {
                             auto inputs = plugins.page;
-                            inputs.can_pick_zip = inputs.can_pick_zip && !cx::read(plugins.picking_file).value();
+                            inputs.can_pick_zip = inputs.can_pick_zip && !cx::read(plugins.picking_file);
                             plugin_layer = plugin_manage_overlay(size, inputs, close_popup);
                         }
-                        const auto& kill = cx::read(kill_target.value()).value();
-                        const auto& component_settings = cx::read(plugins.settings.state).value();
+                        const auto& kill = kill_target.get();
+                        const auto& component_settings = cx::read(plugins.settings.state);
                         if (component_settings->saved)
                             cx::effect({cx::Key{"plugin-settings-saved"_str}},
                                 [close = plugins.close_settings](cx::CommittedContext&) {
@@ -912,7 +982,7 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                             rstd::move(playlists_layer).key(cx::Key{"playlist-overlay"_str}),
                             rstd::move(hidden_layer).key(cx::Key{"hidden-wallpapers-page"_str}),
                             rstd::move(playlist_edit_layer).key(cx::Key{"playlist-editor-page"_str}),
-                            selected == Page::Status && cx::read(logs_open.value()).value()
+                            selected == Page::Status && logs_open.get()
                                 ? status_log_dialog(size, diagnostics, close_logs).key(cx::Key{"status-logs"_str}) : cx::Element{},
                             selected == Page::Status && ready && kill
                                 ? status_kill_dialog(*kill, diagnostics, close_kill).key(cx::Key{"status-kill"_str}) : cx::Element{},
@@ -931,9 +1001,9 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
     auto themed_body = cx::Content {
         [selected, connection, detail = library.detail, navigation = rstd::move(navigation)]
         [[vui::compose]] () -> cx::Element {
-            const auto& snapshot = cx::read(detail.detail).value();
+            const auto& snapshot = cx::read(detail.detail);
             const bool active = selected == Page::Wallpapers && snapshot->row.is_some();
-            const bool connected = cx::read(connection).value().phase == DaemonPhase::Ready;
+            const bool connected = cx::snapshot(connection).value().phase == DaemonPhase::Ready;
             auto send = cx::Action<void(WallpaperPresetCommand)>{
                 [edit = detail.edit_preset, row = snapshot->row.clone()](WallpaperPresetCommand command) {
                     if (row) edit((*row)->id.as_str(), rstd::move(command));
@@ -942,24 +1012,34 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                                   detail.refresh, detail.preset_notice, navigation);
         }};
     auto frame = cx::Content{[caption, size, body = rstd::move(themed_body)] [[vui::compose]] {
-        const auto state = cx::read(caption->value()).value();
+        const auto state = cx::read(caption->value());
         Vec<cx::Element> parts;
         if (state.visible)
-            parts.push(mat::window_title_bar("Waywallen"_Str, size.width, caption->controls(state))
-                .key(cx::Key{"window-caption"_str}));
+            parts.push(mat::window_title_bar({
+                                                 .title    = "Waywallen"_Str,
+                                                 .width    = size.width,
+                                                 .controls = caption->controls(state),
+                                             })
+                           .key(cx::Key { "window-caption"_str }));
         parts.push(cx::Stack{body.compose(cx::Key{"window-body"_str})}
             .style(NodeStyleBuilder{}.width(size.width).height(size.height).hit_self(false).build())
             .key(cx::Key{"window-content"_str}));
         return cx::column(rstd::move(parts));
     }};
-    auto content = mat::with_theme(cx::read(appearance).value(), cx::Content {
-        [body = rstd::move(frame)] [[vui::compose]] {
-            return mat::color_picker_host(cx::Content{[body] [[vui::compose]] {
-                return mat::dropdown_menu_host(cx::Content{[body] [[vui::compose]] {
-                    return mat::tooltip_host(body);
-                }});
-            }});
-        }});
-    return cx::with_locale(cx::read(language).value().clone(), rstd::move(content));
+    auto content = mat::with_theme({
+        .theme   = cx::read(appearance),
+        .content = cx::Content { [body = rstd::move(frame)] [[vui::compose]] {
+            return mat::color_picker_host({
+                .content = cx::Content { [body] [[vui::compose]] {
+                    return mat::dropdown_menu_host({
+                        .content = cx::Content { [body] [[vui::compose]] {
+                            return mat::tooltip_host({ .content = body });
+                        } },
+                    });
+                } },
+            });
+        } },
+    });
+    return cx::with_locale(cx::snapshot(language).value().clone(), rstd::move(content));
 }
 } // namespace waywallen::vui_ui

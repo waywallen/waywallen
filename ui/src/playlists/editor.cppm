@@ -40,9 +40,9 @@ export struct PlaylistEditorActions {
     mat::ClickAction                         more;
 };
 
-export auto playlist_edit_notice(PlaylistEditNotice notice) -> String {
-    if (notice.saved) return words::saved();
-    return notice.error.is_empty() ? words::save_failed() : rstd::move(notice.error);
+export auto playlist_edit_notice(PlaylistEditNotice notice, ref<str> locale) -> String {
+    if (notice.saved) return words::messages(locale).saved();
+    return notice.error.is_empty() ? words::messages(locale).save_failed() : rstd::move(notice.error);
 }
 
 namespace
@@ -148,7 +148,7 @@ auto position_rows(const PlaylistEditContent& content, const Order& order,
     return rows;
 }
 
-auto sort_caption(Sort value) -> String {
+[[vui::compose]] auto sort_caption(Sort value) -> String {
     switch (value) {
     case Sort::Default: return words::default_order();
     case Sort::Name: return words::name();
@@ -163,7 +163,7 @@ auto sort_caption(Sort value) -> String {
 auto smart_sort(SmartOrderingState draft, bool enabled) -> cx::Element {
     const auto  open     = cx::state(false);
     const auto  anchor   = cx::node();
-    const auto  snapshot = cx::read(draft.value());
+    const auto  snapshot = cx::snapshot(draft.value());
     const auto& current  = snapshot.value();
     const auto  selected = current.sort();
     const auto  arrow    = current.ascending() ? icons::arrow_downward() : icons::arrow_upward();
@@ -172,15 +172,17 @@ auto smart_sort(SmartOrderingState draft, bool enabled) -> cx::Element {
         trailing = Some(mat::ChipSlot { [arrow](const mat::ChipContentScope& scope) {
             return icons::render(arrow, scope.icon_size, scope.color);
         } });
-    auto chip =
-        mat::assist_chip({ .label = sort_caption(selected), .trailing = rstd::move(trailing) },
-                         mat::ClickAction { [open] {
-                             (void)open.set(true);
-                         } },
-                         { .enabled         = enabled,
-                           .content_padding = Some(vui::Insets { 16, 0, 8, 0 }),
-                           .spacing         = Some(Scalar(4)) })
-            .reference(anchor);
+    auto chip    = mat::assist_chip({
+                                        .label           = sort_caption(selected),
+                                        .on_click        = mat::ClickAction { [open] {
+                                         (void)open.set(true);
+                                        } },
+                                        .enabled         = enabled,
+                                        .content_padding = Some(vui::Insets { 16, 0, 8, 0 }),
+                                        .spacing         = Some(Scalar(4)),
+                                        .trailing        = rstd::move(trailing),
+                                    })
+                       .reference(anchor);
     auto entries = cx::Content { [draft, open, enabled, selected, arrow] [[vui::compose]] {
         constexpr Sort keys[] {
             Sort::Default, Sort::Name, Sort::Type, Sort::Size, Sort::LastModified
@@ -201,9 +203,9 @@ auto smart_sort(SmartOrderingState draft, bool enabled) -> cx::Element {
                                    .hit_test_visible(false)
                                    .build());
                 } };
-            items.push(mat::dropdown_menu_item(
-                { .label = sort_caption(key), .leading = Some(rstd::move(leading)) },
-                mat::ClickAction { [draft, open, key] {
+            items.push(mat::dropdown_menu_item({
+                .label    = sort_caption(key),
+                .on_click = mat::ClickAction { [draft, open, key] {
                     (void)open.set(false);
                     (void)draft.update([key](const SmartOrdering& current) {
                         auto next = current;
@@ -211,18 +213,23 @@ auto smart_sort(SmartOrderingState draft, bool enabled) -> cx::Element {
                         return next;
                     });
                 } },
-                { .enabled = enabled, .position = { index, 5 } }));
+                .enabled  = enabled,
+                .position = { index, 5 },
+                .leading  = Some(rstd::move(leading)),
+            }));
         }
-        return mat::dropdown_menu_group(rstd::move(items))
+        return mat::dropdown_menu_group({ .items = rstd::move(items) })
             .style(NodeStyleBuilder {}.min_width(180).horizontal(Alignment::Stretch).build());
     } };
-    auto menu =
-        mat::dropdown_menu(cx::read(open.value()).value() && enabled,
-                           anchor,
-                           rstd::move(entries),
-                           cx::Action<void(vui::PopupCloseReason)> { [open](vui::PopupCloseReason) {
-                               (void)open.set(false);
-                           } });
+    auto menu = mat::dropdown_menu({
+        .expanded = open.get() && enabled,
+        .anchor   = anchor,
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [open](vui::PopupCloseReason) {
+                (void)open.set(false);
+            } },
+        .content = rstd::move(entries),
+    });
     return cx::window_popup_host(rstd::move(chip), cx::elements({ rstd::move(menu) }));
 }
 
@@ -239,12 +246,19 @@ auto label(ref<str> text, const mat::Theme& theme, Role role, bool secondary = f
 [[vui::compose]]
 auto icon_action(String title, mat::VectorIcon icon, mat::ClickAction clicked, bool enabled,
                  mat::ButtonSize size = mat::ButtonSize::Small) -> cx::Element {
-    return mat::tooltip_box(
-        mat::icon_button(title.clone(), icons::slot(icon), clicked, { .enabled = enabled, .size = size }),
-        mat::TooltipContent { [title = rstd::move(title)](const mat::TooltipScope&) {
-            return mat::plain_tooltip(title.clone());
+    return mat::tooltip_box({
+        .anchor  = mat::icon_button({
+            .label    = title.clone(),
+            .on_click = clicked,
+            .enabled  = enabled,
+            .size     = size,
+            .content  = icons::slot(icon),
+        }),
+        .options = { .passive_hover = true },
+        .content = mat::TooltipContent { [title = rstd::move(title)](const mat::TooltipScope&) {
+            return mat::plain_tooltip({ .label = title.clone() });
         } },
-        { .passive_hover = true });
+    });
 }
 
 [[vui::compose]]
@@ -264,15 +278,17 @@ auto toolbar_button(String title, mat::VectorIcon icon, mat::ClickAction clicked
 [[vui::compose]]
 auto interval_input(const vui::TextEdit& editor, String unit, bool enabled, bool valid)
     -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     return cx::Row {
-        mat::text_field(editor,
-                        { .semantic_label = unit.clone() },
-                        { .variant  = mat::TextFieldVariant::Outlined,
-                          .enabled  = enabled,
-                          .is_error = ! valid,
-                          .input    = { .propagate_escape = true },
-                          .size     = mat::TextFieldSize::Small })
+        mat::text_field({
+                            .model          = editor.clone(),
+                            .semantic_label = unit.clone(),
+                            .variant        = mat::TextFieldVariant::Outlined,
+                            .enabled        = enabled,
+                            .is_error       = ! valid,
+                            .input          = { .propagate_escape = true },
+                            .size           = mat::TextFieldSize::Small,
+                        })
             .style(NodeStyleBuilder {}.width(48).build()),
         label(unit.as_str(), theme, Role::BodySmall, true)
             .style(NodeStyleBuilder {}.vertical(Alignment::Center).build()),
@@ -289,7 +305,7 @@ struct FormValidity {
 auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity valid, u32 count,
           cx::State<Mode> choose_mode, cx::State<bool> choose_sync, Scalar width,
           Option<cx::Element> rules, cx::Element sort) -> cx::Element {
-    const auto                    theme = cx::require(mat::current_theme());
+    const auto                    theme = mat::current_theme();
     Vec<mat::SegmentedButtonItem> items;
     items.push({ .key      = cx::Key { "sequential"_str },
                  .label    = words::sequential(),
@@ -306,15 +322,16 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
     auto modes =
         cx::Column {
             label(words::mode().as_str(), theme, Role::LabelMedium, true),
-            mat::single_choice_segmented_button_row(
-                rstd::move(items),
-                cx::Action<void(cx::Key)> { [choose_mode](cx::Key key) {
+            mat::single_choice_segmented_button_row({
+                .items       = rstd::move(items),
+                .on_selected = cx::Action<void(cx::Key)> { [choose_mode](cx::Key key) {
                     const auto next = key == cx::Key { "shuffle"_str }  ? Mode::Shuffle
                                       : key == cx::Key { "random"_str } ? Mode::Random
                                                                         : Mode::Sequential;
                     (void)choose_mode.set(next);
                 } },
-                { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false }),
+                .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
+            }),
         }
             .gap(4);
     auto interval =
@@ -336,12 +353,15 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
                          label(description.as_str(), theme, Role::BodySmall, true) }
                 .gap(2)
                 .weight(1),
-            mat::switch_control(words::sync(),
-                                sequential || sync,
-                                cx::Action<void(bool)> { [choose_sync](bool value) {
-                                    (void)choose_sync.set(value);
-                                } },
-                                { .enabled = enabled && ! sequential })
+            mat::switch_control(
+                {
+                    .label     = words::sync(),
+                    .checked   = sequential || sync,
+                    .on_change = cx::Action<void(bool)> { [choose_sync](bool value) {
+                        (void)choose_sync.set(value);
+                    } },
+                    .enabled = enabled && ! sequential,
+                })
                 .style(NodeStyleBuilder {}.vertical(Alignment::Center).build()),
         }
             .gap(12);
@@ -364,12 +384,14 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
                                   .hit_test_visible(false)
                                   .build());
     auto content = cx::elements({
-        mat::text_field(editors->name,
-                        { .placeholder = words::name() },
-                        { .variant = mat::TextFieldVariant::Outlined,
-                          .enabled = enabled,
-                          .input   = { .propagate_escape = true },
-                          .size    = mat::TextFieldSize::Small })
+        mat::text_field({
+                            .model       = editors->name.clone(),
+                            .placeholder = words::name(),
+                            .variant     = mat::TextFieldVariant::Outlined,
+                            .enabled     = enabled,
+                            .input       = { .propagate_escape = true },
+                            .size        = mat::TextFieldSize::Small,
+                        })
             .style(NodeStyleBuilder {}.width(width).build()),
     });
     if (rules) content.push(rstd::move(rules).unwrap());
@@ -384,8 +406,8 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
 auto member(LibrarySnapshot::Row row, usize number, ThumbnailStore* images, Scalar scale,
             bool enabled, bool smart, bool playing, RendererPluginsSnapshot::Ptr types,
             PluginTranslations::Ptr translations, cx::State<Order> order) -> cx::Element {
-    const auto theme  = cx::require(mat::current_theme());
-    const auto locale = cx::require(cx::current_locale()).message_locale;
+    const auto theme  = mat::current_theme();
+    const auto locale = cx::current_locale().message_locale;
     auto       type = types && translations
                           ? types->type_label(row->wp_type.as_str(), *translations, locale.as_str())
                           : detail_type_label(row->wp_type.as_str());
@@ -406,18 +428,18 @@ auto member(LibrarySnapshot::Row row, usize number, ThumbnailStore* images, Scal
         mat::list_item_shapes(theme, mat::ListItemSegment::None, mat::ListItemVariant::Baseline);
     shapes.normal = mat::ShapeSpec::rounded(10);
     const Scalar end_padding = smart ? 24 : 16;
-    auto options  = mat::ListItemOptions { .padding = Some(vui::Insets { 16, 8, end_padding, 8 }),
-                                           .colors  = Some(colors),
-                                           .shapes  = Some(shapes),
-                                           .variant = mat::ListItemVariant::Baseline };
     auto title    = row->name.is_empty() ? words::untitled() : row->name.clone();
-    auto slots    = mat::ListItemSlots {
+    auto slots    = mat::ListItemArgs {
         .headline   = title.clone(),
         .supporting = rstd::move(caption),
+        .padding = Some(vui::Insets { 16, 8, end_padding, 8 }),
+                                           .colors  = Some(colors),
+                                           .shapes  = Some(shapes),
+                                           .variant = mat::ListItemVariant::Baseline,
         .leading    = Some(mat::ListItemSlot { [leader](const mat::ListItemScope&) {
             return leader;
         } }),
-        .headline_content = Some(mat::ListItemSlot {
+        .content = Some(mat::ListItemSlot {
             [title = rstd::move(title)](const mat::ListItemScope& scope) {
                 auto format = scope.text_style.view();
                 format.wrap = vui::TextWrap::WordOrCharacter;
@@ -443,41 +465,56 @@ auto member(LibrarySnapshot::Row row, usize number, ThumbnailStore* images, Scal
                                    enabled,
                                    mat::ButtonSize::ExtraSmall);
             } });
-    return mat::list_item(rstd::move(slots), options);
+    return mat::list_item(rstd::move(slots));
 }
 
 [[vui::compose]]
 auto layout(Size window, cx::Element body, String title, mat::ButtonSlot tools,
             mat::ClickAction close) -> cx::Element {
-    const auto theme   = cx::require(mat::current_theme());
+    const auto theme   = mat::current_theme();
     const bool compact = window.width < mat::adaptive::MediumWidthLowerBound;
-    auto       bar     = mat::top_app_bar(
-        { .title      = title.clone(),
-          .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
-              return mat::icon_button(
-                  l10n::library::back(), icons::slot(icons::arrow_back()), close);
-          } }),
-          .actions    = Some(rstd::move(tools)) },
-        { .container_color = Some(vui::Color(theme.colors.surface)) });
-    return mat::page_dialog(
-        { rstd::move(body), Some(rstd::move(bar)) },
-        cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-            close();
-        } },
-        { .presentation = compact ? mat::PageDialogPresentation::FillContent
-                                  : mat::PageDialogPresentation::Centered,
-          .width        = compact ? None<Scalar>() : Some(Scalar(min(Scalar(448), window.width))),
-          .height       = compact ? None<Scalar>() : Some(Scalar(600)),
-          .max_height   = compact ? None<Scalar>() : Some(window.height * .8),
-          .scrim        = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
-          .shape        = Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-          .label        = Some(rstd::move(title)) });
+    auto       bar     = mat::top_app_bar({
+        .title      = title.clone(),
+        .options    = { .container_color = Some(vui::Color(theme.colors.surface)) },
+        .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
+            return mat::icon_button({
+                .label    = l10n::library::back(),
+                .on_click = close,
+                .content  = icons::slot(icons::arrow_back()),
+            });
+        } }),
+        .actions    = Some(rstd::move(tools)),
+    });
+    return mat::page_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .presentation = compact ? mat::PageDialogPresentation::FillContent
+                                             : mat::PageDialogPresentation::Centered,
+                     .width =
+                         compact ? None<Scalar>() : Some(Scalar(min(Scalar(448), window.width))),
+                     .height     = compact ? None<Scalar>() : Some(Scalar(600)),
+                     .max_height = compact ? None<Scalar>() : Some(window.height * .8),
+                     .scrim      = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
+                     .shape =
+                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
+                     .label = Some(rstd::move(title)) },
+        .app_bar =
+            [item = rstd::move(bar)] {
+                return item;
+            },
+        .content =
+            [item = rstd::move(body)] {
+                return item;
+            },
+    });
 }
 
 [[vui::compose]]
 auto status_view(Size window, PlaylistEditSnapshot::Ptr state, mat::ClickAction close)
     -> cx::Element {
-    const auto  theme = cx::require(mat::current_theme());
+    const auto  theme = mat::current_theme();
     cx::Element message;
     if (state->loading)
         message = mat::loading_indicator({ .label = Some(words::edit()) });
@@ -501,7 +538,7 @@ auto preview_end(cx::LazyState scroll, Index count, mat::ClickAction more) -> cx
     const auto near = [count](const cx::LazyLayoutInfo& layout) {
         return layout.item_count == count && layout.near_end(2);
     };
-    if (near(cx::read(scroll.layout_info_value().unwrap()).value()))
+    if (near(cx::read(scroll.layout_info_value().unwrap())))
         cx::on_commit([scroll, near, more](cx::CommittedContext&) -> cx::ComposeResult<empty> {
             if (auto layout = scroll.current_layout_info(); layout && near(*layout)) more();
             return Ok(empty {});
@@ -520,7 +557,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     const auto scroll = cx::remember_saveable_lazy_state(cx::Key { "playlist-edit-scroll"_str });
     const auto ref    = cx::node();
     const auto generation   = cx::Key { vui::Serial(state->draft_generation.to_primitive()) };
-    auto       editor_state = cx::remember<Rc<Editors>>({ generation }, [data = data.clone()] {
+    auto       editor_state = cx::remember_ref<Rc<Editors>>({ generation }, [data = data.clone()] {
         return rstd::rc::make_rc<Editors>(data->baseline);
     });
     const auto editors      = cx::require(editor_state.get())->clone();
@@ -535,27 +572,27 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     const auto order =
         cx::state(cx::Key { order_key.as_str() }, make_order(data->baseline.entry_ids.clone()));
     const auto choose = cx::state(cx::Key { mode_key.as_str() }, data->baseline.mode);
-    const auto initial_order = cx::remember<SmartOrdering>(cx::EffectKeys { generation }, [&] {
+    const auto initial_order = cx::remember_ref<SmartOrdering>(cx::EffectKeys { generation }, [&] {
         return SmartOrdering(data->baseline);
     });
     const auto smart_order = cx::state(cx::Key { smart_key.as_str() }, *cx::require(initial_order.get()));
-    const auto initial_rules = cx::remember<FilterRuleDraft>(cx::EffectKeys { generation }, [&] {
+    const auto initial_rules = cx::remember_ref<FilterRuleDraft>(cx::EffectKeys { generation }, [&] {
         return FilterRuleDraft::make(data->baseline.smart ? data->baseline.smart->rules.clone()
                                                          : FilterRules {});
     });
     const auto rule_draft = cx::state(cx::Key { rules_key.as_str() }, *cx::require(initial_rules.get()));
     const auto reset_rules  = cx::state(cx::Key { reset_key.as_str() }, u64());
-    const auto reset_serial = cx::read(reset_rules.value()).value();
-    const auto rules_value  = cx::read(rule_draft.value()).value();
+    const auto reset_serial = reset_rules.get();
+    const auto rules_value  = rule_draft.get();
     const auto rules_valid  = rules_value.value->valid();
-    auto smart_query = cx::read(smart_order.value()).value().with_rules(*rules_value.value);
-    const auto mode         = cx::read(choose.value()).value();
-    const auto sync         = cx::read(selection.value()).value();
-    const auto ids          = cx::read(order.value()).value();
-    const auto name         = cx::read(editors->name.value());
-    const auto hours        = cx::read(editors->hours.value());
-    const auto minutes      = cx::read(editors->minutes.value());
-    const auto seconds      = cx::read(editors->seconds.value());
+    auto smart_query = smart_order.get().with_rules(*rules_value.value);
+    const auto mode         = choose.get();
+    const auto sync         = selection.get();
+    const auto ids          = order.get();
+    const auto name         = cx::snapshot(editors->name.value());
+    const auto hours        = cx::snapshot(editors->hours.value());
+    const auto minutes      = cx::snapshot(editors->minutes.value());
+    const auto seconds      = cx::snapshot(editors->seconds.value());
     const auto hv           = read_time(hours.value().text.text(), u32(999));
     const auto mv           = read_time(minutes.value().text.text(), u32(59));
     const auto sv           = read_time(seconds.value().text.text(), u32(59));
@@ -629,7 +666,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     }
     const auto count    = data->smart ? state->preview.total : u32(ids.ids->len().to_primitive());
     const auto rows =
-        cx::require(cx::remember<Rc<const Vec<PositionedRow>>>(
+        cx::require(cx::remember_ref<Rc<const Vec<PositionedRow>>>(
                         { generation,
                           cx::Key { vui::Serial(ids.version.to_primitive()) },
                           cx::Key { vui::Serial(state->preview.revision.to_primitive()) } },
@@ -650,7 +687,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
                 Option<cx::Element> rules;
                 cx::Element sort;
                 if (smart) {
-                    const auto theme = cx::require(mat::current_theme());
+                    const auto theme = mat::current_theme();
                     const auto rule_scope = cx::group(cx::Key {
                         rstd::format("smart-rules-{}-{}", generation, reset_serial).as_str() });
                     rules = Some(cx::Column {
@@ -679,7 +716,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
          translations = translations.clone(),
          order] [[vui::compose]] (Index index) {
             const auto& row = (*rows)[usize(index)];
-            const auto layout = cx::read(scroll.layout_info_value().unwrap());
+            const auto layout = cx::snapshot(scroll.layout_info_value().unwrap());
             return member(row.row.clone(),
                           row.number,
                           images,
@@ -705,7 +742,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
                 .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
         }, Some(cx::Key { "playlist-edit-footer-loading"_str })));
     } else if (has_footer) {
-        const auto theme    = cx::require(mat::current_theme());
+        const auto theme    = mat::current_theme();
         const auto& error   = preview_failed ? state->preview.error : state->error;
         auto        caption = failed ? (error.is_empty() ? words::unavailable() : error.clone())
                               : data->smart ? words::waiting()
@@ -716,11 +753,11 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
         }, Some(cx::Key { "playlist-edit-footer"_str })));
     }
     auto list =
-        cx::lazy_column(rstd::move(content),
-                        { .padding = { 16, 8, 16, 20 }, .spacing = 6, .estimated_extent = 66 },
-                        scroll)
+        cx::lazy_column(
+            { .state = scroll, .padding = { 16, 8, 16, 20 }, .spacing = 6, .estimated_extent = 66 },
+            rstd::move(content))
             .reference(ref);
-    auto        scroll_view = mat::interactive_scrollbar(rstd::move(list), ref);
+    auto scroll_view = mat::interactive_scrollbar({ .viewport = rstd::move(list), .scroll = ref });
     cx::Element next_page;
     if (data->smart && state->preview.has_more && ! state->preview.loading &&
         ! state->preview.failed)
@@ -744,24 +781,26 @@ auto playlist_editor(Size window, PlaylistEditSnapshot::Ptr state,
                      PlaylistEditorActions actions, PluginTranslations::Ptr translations,
                      FilterOptionsView filter_options = {}) -> cx::Element {
     if (! state->opened) return {};
-    return mat::tooltip_host(cx::Content { [window,
-                                            state = state.clone(),
-                                            types = types.clone(),
-                                            images,
-                                            scale,
-                                            actions,
-                                            filter_options,
-                                            translations = translations.clone()] [[vui::compose]] {
-        if (! state->content) return status_view(window, state.clone(), actions.close);
-        return main_view(window,
-                         state.clone(),
-                         (*state->content).clone(),
-                         types.clone(),
-                         images,
-                         scale,
-                         actions,
-                         translations.clone(),
-                         filter_options);
-    } });
+    return mat::tooltip_host({
+        .content = cx::Content { [window,
+                                  state = state.clone(),
+                                  types = types.clone(),
+                                  images,
+                                  scale,
+                                  actions,
+                                  filter_options,
+                                  translations = translations.clone()] [[vui::compose]] {
+            if (! state->content) return status_view(window, state.clone(), actions.close);
+            return main_view(window,
+                             state.clone(),
+                             (*state->content).clone(),
+                             types.clone(),
+                             images,
+                             scale,
+                             actions,
+                             translations.clone(),
+                             filter_options);
+        } },
+    });
 }
 } // namespace waywallen::vui_ui

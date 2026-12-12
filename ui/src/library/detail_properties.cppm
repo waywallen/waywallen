@@ -37,19 +37,23 @@ auto label(String text, Role role, Color color, const mat::Theme& theme) -> cx::
 
 auto property_caption(const WallpaperProperty& row, const PluginTranslations& translations, ref<str> locale) -> String {
     if (!row.label.is_empty()) return translations.translate(row.label, locale);
+    const auto messages = words::messages(locale);
     switch (row.builtin) {
-    case BuiltinProperty::Scheme: return words::scheme_color();
-    case BuiltinProperty::Audio: return words::enable_audio();
-    case BuiltinProperty::Speed: return words::playback_speed();
-    case BuiltinProperty::Parallax: return words::mouse_parallax();
+    case BuiltinProperty::Scheme: return messages.scheme_color();
+    case BuiltinProperty::Audio: return messages.enable_audio();
+    case BuiltinProperty::Speed: return messages.playback_speed();
+    case BuiltinProperty::Parallax: return messages.mouse_parallax();
     default: return row.key.clone();
     }
 }
 
 auto tooltip(cx::Element target, String text) -> cx::Element {
-    return mat::tooltip_box(rstd::move(target), mat::TooltipContent{[text = rstd::move(text)](const mat::TooltipScope&) {
-        return mat::plain_tooltip(text.clone());
-    }});
+    return mat::tooltip_box({
+        .anchor  = rstd::move(target),
+        .content = mat::TooltipContent { [text = rstd::move(text)](const mat::TooltipScope&) {
+            return mat::plain_tooltip({ .label = text.clone() });
+        } },
+    });
 }
 
 [[vui::compose]]
@@ -60,12 +64,17 @@ auto section_header(WallpaperPropertyProjection::Ptr model, bool builtin, bool e
     for (const auto& row : model->schema->rows)
         if ((row.builtin != BuiltinProperty::None) == builtin && model->changed(row)) { changed = true; break; }
     auto reset_text = words::reset_to_defaults();
-    auto reset = mat::icon_button(reset_text.clone(), icons::slot(icons::restart_alt()),
-        mat::ClickAction{[model = model.clone(), builtin, edit] {
+    auto reset      = mat::icon_button({
+        .label    = reset_text.clone(),
+        .on_click = mat::ClickAction { [model = model.clone(), builtin, edit] {
             for (const auto& row : model->schema->rows)
                 if ((row.builtin != BuiltinProperty::None) == builtin && model->changed(row))
                     edit({.key = row.key.clone(), .value = None()});
-        }}, {.enabled = enabled && changed, .size = mat::ButtonSize::ExtraSmall});
+        } },
+        .enabled  = enabled && changed,
+        .size     = mat::ButtonSize::ExtraSmall,
+        .content  = icons::slot(icons::restart_alt()),
+    });
     return cx::Column{
         cx::Column{cx::Stack{}.style(NodeStyleBuilder{}.height(4).build()),
                    mat::list_item_divider().layout({.horizontal = Alignment::Stretch})}
@@ -86,17 +95,26 @@ auto group_header(String caption, bool expanded, mat::ClickAction toggle, const 
     auto colors = mat::list_item_colors(theme);
     colors.normal.container = theme.colors.surface_container;
     auto typography = theme.typography.get(Role::LabelLarge);
-    return mat::list_item({
-        .headline = caption.clone(),
-        .trailing = Some(mat::ListItemSlot{[expanded](const mat::ListItemScope& scope) {
-            return icons::render(expanded ? icons::expand_less() : icons::expand_more(), 20, scope.color);
-        }}),
-        .headline_content = Some(mat::ListItemSlot{[typography, caption = rstd::move(caption)](const mat::ListItemScope& scope) {
-            return rich_label(caption.clone(), typography, scope.color, RichTextSource::Html, false);
-        }}),
-        .state_description = expanded ? words::expanded() : words::collapsed(),
-    }, toggle, {.padding = Some(vui::Insets{8, 6, 8, 6}), .colors = Some(colors), .shapes = Some(shape)})
-        .layout({.min_height = 40, .horizontal = Alignment::Stretch});
+    return mat::list_item(
+               {
+                   .headline          = caption.clone(),
+                   .state_description = expanded ? words::expanded() : words::collapsed(),
+                   .on_click          = toggle,
+                   .padding           = Some(vui::Insets { 8, 6, 8, 6 }),
+                   .colors            = Some(colors),
+                   .shapes            = Some(shape),
+                   .trailing = Some(mat::ListItemSlot { [expanded](
+                                                            const mat::ListItemScope& scope) {
+                       return icons::render(
+                           expanded ? icons::expand_less() : icons::expand_more(), 20, scope.color);
+                   } }),
+                   .content  = Some(mat::ListItemSlot { [typography, caption = rstd::move(caption)](
+                                                            const mat::ListItemScope& scope) {
+                       return rich_label(
+                           caption.clone(), typography, scope.color, RichTextSource::Html, false);
+                   } }),
+               })
+        .layout({ .min_height = 40, .horizontal = Alignment::Stretch });
 }
 
 auto fixed_number(f64 value, int precision) -> String {
@@ -146,11 +164,20 @@ auto slider(String caption, ref<str> value, f64 from, f64 to, f64 step, int prec
         (continuous_key_step > f64(0) ? continuous_key_step : span);
     auto style = mat::slider_style(theme);
     style.tick_size = style.stop_size = 0;
-    auto scale = mat::slider(rstd::move(caption), Scalar(current.to_primitive()),
-        mat::ValueAction{[set](Scalar selection) { set(rstd::format("{}", f64(selection))); }},
-        {.input = {.minimum = Scalar(lo.to_primitive()), .maximum = Scalar(hi.to_primitive()),
-                   .step = Scalar(increment.to_primitive()), .keyboard_step = Scalar(keyboard_step.to_primitive())},
-         .style = Some(style), .label_visibility = mat::SliderLabelVisibility::Never, .enabled = enabled});
+    auto        scale                 = mat::slider({
+        .label            = rstd::move(caption),
+        .value            = Scalar(current.to_primitive()),
+        .on_change        = mat::ValueAction { [set](Scalar selection) {
+            set(rstd::format("{}", f64(selection)));
+        } },
+        .input            = { .minimum       = Scalar(lo.to_primitive()),
+                              .maximum       = Scalar(hi.to_primitive()),
+                              .step          = Scalar(increment.to_primitive()),
+                              .keyboard_step = Scalar(keyboard_step.to_primitive()) },
+        .style            = Some(style),
+        .label_visibility = mat::SliderLabelVisibility::Never,
+        .enabled          = enabled,
+    });
     auto minimum = display(lo);
     auto maximum = display(hi);
     const auto& reserved = minimum.len() > maximum.len() ? minimum : maximum;
@@ -173,11 +200,11 @@ struct PropertyDraft {
 [[vui::compose]]
 auto text_input(String caption, String value, u64 revision, bool enabled, Set set) -> cx::Element {
     using Draft = Rc<PropertyDraft>;
-    auto local = cx::require(cx::remember<Draft>([value = value.clone(), revision] {
+    auto local = cx::require(cx::remember_ref<Draft>([value = value.clone(), revision] {
         return rstd::rc::make_rc<PropertyDraft>(PropertyDraft{
             vui::TextEdit::create(value.as_str()).unwrap(), value.clone(), revision});
     }).get())->clone();
-    const auto editor = cx::read(local->field.value());
+    const auto editor = cx::snapshot(local->field.value());
     const bool synchronized = local->published == value && local->revision == revision;
     if (!synchronized && !editor.value().composing)
         cx::on_commit([local, value = value.clone(), revision](cx::CommittedContext&) mutable -> cx::ComposeResult<empty> {
@@ -195,19 +222,31 @@ auto text_input(String caption, String value, u64 revision, bool enabled, Set se
         const auto text = draft->value().text.text();
         if (text != value.as_str()) set(String::make(text));
     }};
-    return mat::text_field(local->field, {
-        .trailing = Some(mat::TextFieldContent{[dirty, submit](const mat::TextFieldContentScope& scope) {
-            auto apply = words::apply();
-            auto button = mat::icon_button(apply.clone(), icons::slot(icons::check()), submit,
-                {.enabled = scope.enabled && dirty, .size = mat::ButtonSize::ExtraSmall});
-            return tooltip(rstd::move(button), rstd::move(apply));
-        }}),
-        .semantic_label = rstd::move(caption),
-    }, {
-        .variant = mat::TextFieldVariant::Outlined, .enabled = enabled,
-        .submitted = Some(cx::TextFieldSubmitAction{[submit](const vui::TextEditState&) { submit(); }}),
-        .input = {.propagate_escape = true}, .size = mat::TextFieldSize::Small,
-    }).layout({.horizontal = Alignment::Stretch});
+    return mat::text_field({
+                               .model          = local->field.clone(),
+                               .semantic_label = rstd::move(caption),
+                               .on_submit      = Some(
+                                   cx::TextFieldSubmitAction { [submit](const vui::TextEditState&) {
+                                       submit();
+                                   } }),
+                               .variant  = mat::TextFieldVariant::Outlined,
+                               .enabled  = enabled,
+                               .input    = { .propagate_escape = true },
+                               .size     = mat::TextFieldSize::Small,
+                               .trailing = Some(mat::TextFieldContent {
+                                   [dirty, submit](const mat::TextFieldContentScope& scope) {
+                                       auto apply  = words::apply();
+                                       auto button = mat::icon_button({
+                                           .label    = apply.clone(),
+                                           .on_click = submit,
+                                           .enabled  = scope.enabled && dirty,
+                                           .size     = mat::ButtonSize::ExtraSmall,
+                                           .content  = icons::slot(icons::check()),
+                                       });
+                                       return tooltip(rstd::move(button), rstd::move(apply));
+                                   } }),
+                           })
+        .layout({ .horizontal = Alignment::Stretch });
 }
 
 [[vui::compose]]
@@ -223,9 +262,14 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
     cx::Element editor;
     switch (row.kind) {
     case WallpaperPropertyKind::Boolean:
-        editor = mat::switch_control(rstd::move(caption), current == "true"_str, cx::Action<void(bool)>{[set](bool checked) {
-            set(checked ? "true"_Str : "false"_Str);
-        }}, {.enabled = enabled});
+        editor = mat::switch_control({
+            .label     = rstd::move(caption),
+            .checked   = current == "true"_str,
+            .on_change = cx::Action<void(bool)> { [set](bool checked) {
+                set(checked ? "true"_Str : "false"_Str);
+            } },
+            .enabled   = enabled,
+        });
         break;
     case WallpaperPropertyKind::Slider:
         editor = slider(rstd::move(caption), current, row.minimum, row.maximum, row.step, row.precision,
@@ -240,13 +284,26 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
             if (!matched && item.wire.as_str() == current) { selected = i; matched = true; }
             choices.push({cx::Key{vui::Serial(i.to_primitive())}, translations->translate(item.label, locale)});
         }
-        editor = mat::combo_box(rstd::move(caption), rstd::move(choices), Some(cx::Key{vui::Serial(selected.to_primitive())}),
-            cx::Action<void(cx::Key)>{[set, model = model.clone(), index](cx::Key which) {
-                const auto& choices = model->schema->rows[index].choices;
-                for (usize i; i < choices.len(); ++i)
-                    if (which == cx::Key{vui::Serial(i.to_primitive())}) { set(choices[i].wire.clone()); return; }
-            }}, {.enabled = enabled, .max_popup_height = Some(Scalar(320)), .show_label = false})
-            .layout({.horizontal = Alignment::Stretch});
+        editor =
+            mat::combo_box(
+                {
+                    .label       = rstd::move(caption),
+                    .items       = rstd::move(choices),
+                    .selected    = Some(cx::Key { vui::Serial(selected.to_primitive()) }),
+                    .on_selected = cx::Action<void(cx::Key)> { [set, model = model.clone(), index](
+                                                                   cx::Key which) {
+                        const auto& choices = model->schema->rows[index].choices;
+                        for (usize i; i < choices.len(); ++i)
+                            if (which == cx::Key { vui::Serial(i.to_primitive()) }) {
+                                set(choices[i].wire.clone());
+                                return;
+                            }
+                    } },
+                    .enabled     = enabled,
+                    .max_popup_height = Some(Scalar(320)),
+                    .show_label       = false,
+                })
+                .layout({ .horizontal = Alignment::Stretch });
         break;
     }
     case WallpaperPropertyKind::String:
@@ -255,13 +312,26 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
     case WallpaperPropertyKind::Color: {
         const auto color = WallpaperPropertyColor::from_wire(current);
         const auto initial = mat::argb_from_rgba(color.red, color.green, color.blue, color.alpha);
-        editor = cx::Stack{mat::color_wheel_picker_button(rstd::move(caption), initial,
-            mat::ColorPickerChange{[set, initial, enabled, alpha = color.has_alpha](mat::Argb next) {
-                if (!enabled || next == initial) return;
-                set(WallpaperPropertyColor{mat::red_from_argb(next), mat::green_from_argb(next),
-                    mat::blue_from_argb(next), mat::alpha_from_argb(next), alpha}.to_wire());
-            }}, {.supports_alpha = color.has_alpha})}
-            .style(NodeStyleBuilder{}.enabled(enabled).horizontal(Alignment::Start).build());
+        editor =
+            cx::Stack {
+                mat::color_wheel_picker_button({
+                    .title = rstd::move(caption),
+                    .value = initial,
+                    .on_change =
+                        mat::ColorPickerChange {
+                            [set, initial, enabled, alpha = color.has_alpha](mat::Argb next) {
+                                if (! enabled || next == initial) return;
+                                set(WallpaperPropertyColor { mat::red_from_argb(next),
+                                                             mat::green_from_argb(next),
+                                                             mat::blue_from_argb(next),
+                                                             mat::alpha_from_argb(next),
+                                                             alpha }
+                                        .to_wire());
+                            } },
+                    .options = { .supports_alpha = color.has_alpha },
+                })
+            }
+                .style(NodeStyleBuilder {}.enabled(enabled).horizontal(Alignment::Start).build());
         break;
     }
     case WallpaperPropertyKind::Unsupported:
@@ -278,20 +348,22 @@ export [[vui::compose]]
 auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr translations, Edit edit,
                        bool connected) -> cx::Element {
     const auto key = cx::group(cx::Key{vui::Serial(state->selection.to_primitive())});
-    const auto theme = cx::require(mat::current_theme());
-    const auto locale = cx::require(cx::current_locale().map([](cx::LocaleContext value) {
-        return rstd::move(value.message_locale);
-    }));
+    const auto theme = mat::current_theme();
+    const auto locale = cx::current_locale().message_locale;
     using Schema = WallpaperPropertySchema;
-    auto schema = cx::require(cx::remember<Schema::Ptr>({cx::Key{state->property_schema.as_str()}}, [state = state.clone()] {
-        return Schema::read(state->property_schema.as_str());
-    }).get())->clone();
+    auto        schema      = cx::require(cx::remember_ref<Schema::Ptr>(
+                                              { cx::Key { state->property_schema.as_str() } },
+                                              [state = state.clone()] {
+                                      return Schema::read(state->property_schema.as_str());
+                                              })
+                                              .get())
+                                  ->clone();
     auto model = WallpaperPropertyProjection::Ptr::make(WallpaperPropertyProjection{
         rstd::move(schema), state->parsed_overrides, state->property_pending.as_slice()});
     const auto& rows = model->schema->rows;
     const auto presets = current_wallpaper_preset_controls();
     const auto preset_open = cx::state(false);
-    const bool preset_menu_open = connected && presets.menu && cx::read(preset_open.value()).value();
+    const bool preset_menu_open = connected && presets.menu && preset_open.get();
     bool enabled = state->loaded && (!state->loading || !state->property_pending.is_empty()) && state->error.is_empty()
         && connected && !presets.properties_blocked && !preset_menu_open;
     Vec<cx::Element> children;
@@ -305,7 +377,7 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
         const auto scope = cx::group(cx::Key{row.key.as_str()});
         if (row.kind == WallpaperPropertyKind::Group && row.builtin == BuiltinProperty::None) {
             auto open = cx::state(true);
-            const bool expanded = cx::read(open.value()).value();
+            const bool expanded = open.get();
             bool has_visible_child = false;
             for (auto child = i + usize(1); child < rows.len() && rows[child].kind != WallpaperPropertyKind::Group; ++child)
                 if (model->matches[child]) { has_visible_child = true; break; }

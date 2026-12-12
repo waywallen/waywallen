@@ -59,8 +59,13 @@ auto about_text(ref<str> text, AboutRole role, const mat::Theme& theme, Color co
 }
 
 auto web_button(String label, ref<str> url) -> cx::Element {
-    return mat::button(rstd::move(label), mat::ClickAction{[url] { open_external_web_url(url); }},
-                       {.variant = mat::ButtonVariant::Text});
+    return mat::button({
+        .label    = rstd::move(label),
+        .on_click = mat::ClickAction { [url] {
+            open_external_web_url(url);
+        } },
+        .variant  = mat::ButtonVariant::Text,
+    });
 }
 
 auto centered(cx::Element child) -> cx::Element { return rstd::move(child).align_x(Alignment::Center); }
@@ -124,27 +129,42 @@ auto changelog_view(Scalar height, const mat::Theme& theme) -> cx::Element {
                               theme, theme.colors.error);
         }));
     }
-    return cx::lazy_column(rstd::move(items), {.padding = {20, 0, 20, 0}, .estimated_extent = 220})
+    return cx::lazy_column({.padding = {20, 0, 20, 0}, .estimated_extent = 220}, rstd::move(items))
         .style(NodeStyleBuilder{}.height(height).horizontal(Alignment::Stretch).build());
 }
 
-auto changelog_dialog(vui::Size viewport, mat::ClickAction close, const mat::Theme& theme) -> cx::Element {
+[[vui::compose]] auto changelog_dialog(vui::Size viewport, mat::ClickAction close,
+                                       const mat::Theme& theme) -> cx::Element {
     const auto width = max(Scalar(1), min(Scalar(448), viewport.width - 48));
     const auto height = max(Scalar(1), min(Scalar(640), viewport.height - 48) - 152);
     return mat::alert_dialog({
-        .confirm = mat::button(about_tr::close(), close, {.variant = mat::ButtonVariant::Text}),
-        .title = Some(mat::DialogSlot{[](const mat::DialogContentStyle& title) {
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .width  = Some(Scalar(width)),
+                     .layout = { .padding         = { 0, 24, 0, 24 },
+                                 .header_padding  = { 24, 0, 24, 0 },
+                                 .actions_padding = { 24, 0, 24, 0 } } },
+        .title   = Some(mat::DialogSlot { [](const mat::DialogContentStyle& title) {
             return cx::text(about_tr::about_changelog().as_str()).format(title.text.view()).color(title.color);
-        }}),
-        .body = Some(mat::DialogSlot{[height, theme](const mat::DialogContentStyle&) {
+        } }),
+        .content = Some(mat::DialogSlot { [height, theme](const mat::DialogContentStyle&) {
             return changelog_view(height, theme);
-        }})
-    }, cx::Action<void(vui::PopupCloseReason)>{[close](vui::PopupCloseReason) { close(); }},
-       {.width = Some(Scalar(width)), .layout = {.padding = {0, 24, 0, 24},
-           .header_padding = {24, 0, 24, 0}, .actions_padding = {24, 0, 24, 0}}});
+        } }),
+        .confirm_button =
+            [close] {
+                return mat::button({
+                    .label    = about_tr::close(),
+                    .on_click = close,
+                    .variant  = mat::ButtonVariant::Text,
+                });
+            },
+    });
 }
 
-auto about_body(ref<str> daemon_version, mat::ClickAction show_changelog, const mat::Theme& theme) -> cx::Element {
+[[vui::compose]] auto about_body(ref<str> daemon_version, mat::ClickAction show_changelog,
+                                 const mat::Theme& theme) -> cx::Element {
     constexpr auto ui_version = LITO_PKG_VERSION ""_str;
     auto version = centered(about_text(about_tr::version(ui_version).as_str(), AboutRole::BodyMedium,
                                        theme, theme.colors.on_surface_variant, true));
@@ -157,12 +177,19 @@ auto about_body(ref<str> daemon_version, mat::ClickAction show_changelog, const 
                                                        theme, theme.colors.on_surface_variant, true))}.gap(4);
     }
 
-    auto footer = cx::flow_row(cx::elements({
-        web_button(about_tr::about_github(), "https://github.com/waywallen"_str),
-        web_button(about_tr::about_issues(), "https://github.com/waywallen/waywallen/issues"_str),
-        web_button(about_tr::about_donate(), "https://ko-fi.com/hypengw"_str),
-        mat::button(about_tr::about_changelog(), show_changelog, {.variant = mat::ButtonVariant::Text})
-    }), {.column_spacing = 8}).align_x(Alignment::Center);
+    auto footer =
+        cx::flow_row(
+            cx::elements({ web_button(about_tr::about_github(), "https://github.com/waywallen"_str),
+                           web_button(about_tr::about_issues(),
+                                      "https://github.com/waywallen/waywallen/issues"_str),
+                           web_button(about_tr::about_donate(), "https://ko-fi.com/hypengw"_str),
+                           mat::button({
+                               .label    = about_tr::about_changelog(),
+                               .on_click = show_changelog,
+                               .variant  = mat::ButtonVariant::Text,
+                           }) }),
+            { .column_spacing = 8 })
+            .align_x(Alignment::Center);
 
     return cx::Column{
         centered(brand_logo(96)),
@@ -181,23 +208,46 @@ auto about_body(ref<str> daemon_version, mat::ClickAction show_changelog, const 
 
 export [[vui::compose]] auto about_overlay(vui::Size viewport, ref<str> daemon_version,
                                            cx::Action<void()> close) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const auto changelog = cx::state(false);
     const bool compact = viewport.width < mat::adaptive::MediumWidthLowerBound;
     const auto show = mat::ClickAction{[changelog] { (void)changelog.set(true); }};
     const auto hide = mat::ClickAction{[changelog] { (void)changelog.set(false); }};
-    auto bar = mat::top_app_bar({.navigation = Some(mat::ButtonSlot{[close](const mat::ButtonContentScope&) {
-        return mat::icon_button(about_tr::back(), icons::slot(icons::arrow_back()), close);
-    }})}, {.container_color = Some(Color(theme.colors.surface))});
+    auto       bar       = mat::top_app_bar({
+        .options    = { .container_color = Some(Color(theme.colors.surface)) },
+        .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
+            return mat::icon_button({
+                .label    = about_tr::back(),
+                .on_click = close,
+                .content  = icons::slot(icons::arrow_back()),
+            });
+        } }),
+    });
     auto body = cx::Stack{about_body(daemon_version, show, theme)}.align_x(Alignment::Stretch).align_y(Alignment::Stretch);
-    auto page = mat::page_dialog({rstd::move(body), Some(rstd::move(bar))},
-        cx::Action<void(vui::PopupCloseReason)>{[close](vui::PopupCloseReason) { close(); }},
-        {.presentation = compact ? mat::PageDialogPresentation::FillContent : mat::PageDialogPresentation::Centered,
-         .modal = !compact, .content_insets = {16, 0, 16, 24},
-         .width = compact ? None<Scalar>() : Some(Scalar(448)),
-         .shape = Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)), .label = Some(about_tr::about())});
+    auto             page = mat::page_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
+                                               : mat::PageDialogPresentation::Centered,
+                     .modal          = ! compact,
+                     .content_insets = { 16, 0, 16, 24 },
+                     .width          = compact ? None<Scalar>() : Some(Scalar(448)),
+                     .shape =
+                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
+                     .label = Some(about_tr::about()) },
+        .app_bar =
+            [item = rstd::move(bar)] {
+                return item;
+            },
+        .content =
+            [item = rstd::move(body)] {
+                return item;
+            },
+    });
     Vec<cx::Element> overlays;
-    if (cx::read(changelog.value()).value()) overlays.push(changelog_dialog(viewport, hide, theme));
+    if (changelog.get()) overlays.push(changelog_dialog(viewport, hide, theme));
     return cx::window_popup_host(rstd::move(page), rstd::move(overlays));
 }
 } // namespace waywallen::vui_ui

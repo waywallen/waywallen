@@ -44,13 +44,13 @@ auto browser_login_button(DiscoverSnapshot::Source source, ref<str> action, Stri
                           BrowserLoginButtonActions actions) -> cx::Element {
     const auto scope = cx::group(cx::Key{source->id.as_str()});
     const auto action_scope = cx::group(cx::Key{action});
-    const auto theme = cx::require(mat::current_theme());
-    const auto locale = cx::require(cx::current_locale()).message_locale;
+    const auto theme = mat::current_theme();
+    const auto locale = cx::current_locale().message_locale;
     const auto& helpers = *browser->browser_helpers;
     const auto refreshing = browser->availability_pending;
     const auto anchor = cx::node();
     const auto opened = cx::state(false);
-    const auto expanded = cx::read(opened.value()).value() && !helpers.is_empty() && enabled;
+    const auto expanded = opened.get() && !helpers.is_empty() && enabled;
     const auto find = [&](ref<str> id) -> const RemoteBrowserHelper* {
         for (const auto& helper : helpers.as_slice())
             if (helper.id.as_str() == id) return rstd::addressof(helper);
@@ -71,16 +71,27 @@ auto browser_login_button(DiscoverSnapshot::Source source, ref<str> action, Stri
     if (selected) {
         auto name = name_for(*selected);
         auto tip = browser_strings::browser_tip(name.as_str());
-        auto split = mat::split_button(
-            {.leading = {.label = rstd::move(caption)}, .trailing_label = tip.clone()},
-            login_action(source, action, selected->id.as_str(), actions), expanded,
-            cx::Action<void(bool)>{[opened](bool value) { (void)opened.set(value); }},
-            {.variant = mat::ButtonVariant::FilledTonal, .leading_enabled = enabled && selected->available,
-             .trailing_enabled = enabled}).reference(anchor);
-        auto button = mat::tooltip_box(rstd::move(split),
-            mat::TooltipContent{[tip = rstd::move(tip)](const mat::TooltipScope&) {
-                return mat::plain_tooltip(tip.clone());
-            }});
+        auto split =
+            mat::split_button(
+                {
+                    .label          = rstd::move(caption),
+                    .trailing_label = tip.clone(),
+                    .on_click       = login_action(source, action, selected->id.as_str(), actions),
+                    .expanded       = expanded,
+                    .on_expanded_change = cx::Action<void(bool)> { [opened](bool value) {
+                        (void)opened.set(value);
+                    } },
+                    .variant            = mat::ButtonVariant::FilledTonal,
+                    .leading_enabled    = enabled && selected->available,
+                    .trailing_enabled   = enabled,
+                })
+                .reference(anchor);
+        auto             button = mat::tooltip_box({
+            .anchor  = rstd::move(split),
+            .content = mat::TooltipContent { [tip = rstd::move(tip)](const mat::TooltipScope&) {
+                return mat::plain_tooltip({ .label = tip.clone() });
+            } },
+        });
         Vec<cx::Element> rows;
         for (const auto& helper : helpers.as_slice()) {
             auto error = helper.available ? String{}
@@ -88,36 +99,59 @@ auto browser_login_button(DiscoverSnapshot::Source source, ref<str> action, Stri
             if (!helper.plugin_id.is_empty())
                 error = error.is_empty() ? helper.plugin_id.clone()
                                         : rstd::format("{}\n{}", helper.plugin_id, error);
-            rows.push(mat::dropdown_menu_item(
-                {.label = name_for(helper),
-                 .supporting_text = error.is_empty() ? None<String>() : Some(rstd::move(error))},
-                mat::ClickAction{[opened, source = source.clone(), id = String::make(action),
-                                  choice = helper.id.clone(), select = actions.select] {
+            rows.push(mat::dropdown_menu_item({
+                .label           = name_for(helper),
+                .on_click        = mat::ClickAction { [opened,
+                                                       source = source.clone(),
+                                                       id     = String::make(action),
+                                                       choice = helper.id.clone(),
+                                                       select = actions.select] {
                     select(source->id.as_str(), id.as_str(), choice.as_str());
                     (void)opened.set(false);
-                }},
-                {.enabled = helper.available, .selected = Some(helper.id == selected->id)}));
+                } },
+                .enabled         = helper.available,
+                .selected        = Some(helper.id == selected->id),
+                .supporting_text = error.is_empty() ? None<String>() : Some(rstd::move(error)),
+            }));
         }
         rows.push(mat::dropdown_menu_divider());
-        rows.push(mat::dropdown_menu_item(
-            {.label = browser_strings::refresh_browsers(), .leading = Some(icons::slot(icons::refresh()))},
-            mat::ClickAction{[opened, refresh = actions.refresh] {
+        rows.push(mat::dropdown_menu_item({
+            .label    = browser_strings::refresh_browsers(),
+            .on_click = mat::ClickAction { [opened, refresh = actions.refresh] {
                 (void)opened.set(false);
                 refresh();
-            }}, {.enabled = !refreshing}));
-        auto entries = cx::Content{[group = mat::dropdown_menu_group(rstd::move(rows))] [[vui::compose]] {
+            } },
+            .enabled  = ! refreshing,
+            .leading  = Some(icons::slot(icons::refresh())),
+        }));
+        auto entries = cx::Content { [group = mat::dropdown_menu_group(
+                                          { .items = rstd::move(rows) })] [[vui::compose]] {
             return group;
-        }};
-        elements.push(mat::hosted_dropdown_menu(rstd::move(button).style(button_style), expanded, anchor,
-            rstd::move(entries), mat::ClickAction{[opened] { (void)opened.set(false); }},
-            {.offset = {0, 4}, .max_width = Some(Scalar(420)), .outside_press_anchor_inside = true}));
+        } };
+        elements.push(mat::hosted_dropdown_menu({
+            .expanded           = expanded,
+            .anchor             = anchor,
+            .on_dismiss_request = mat::ClickAction { [opened] {
+                (void)opened.set(false);
+            } },
+            .options            = { .offset                      = { 0, 4 },
+                                    .max_width                   = Some(Scalar(420)),
+                                    .outside_press_anchor_inside = true },
+            .body               = rstd::move(button).style(button_style),
+            .content            = rstd::move(entries),
+        }));
         if (!selected->available) {
             auto error = selected->error.is_empty() ? browser_strings::browser_unavailable() : selected->error.clone();
             selected_error = browser_strings::browser_error(name.as_str(), error.as_str());
         }
     } else {
-        elements.push(mat::button(rstd::move(caption), login_action(source, action, ""_str, actions),
-            {.variant = mat::ButtonVariant::FilledTonal, .enabled = enabled}).style(button_style));
+        elements.push(mat::button({
+                                      .label    = rstd::move(caption),
+                                      .on_click = login_action(source, action, ""_str, actions),
+                                      .enabled  = enabled,
+                                      .variant  = mat::ButtonVariant::FilledTonal,
+                                  })
+                          .style(button_style));
     }
     if (!selected_error.is_empty()) {
         auto format = theme.typography.get(mat::TypographyRole::BodySmall).format();
@@ -126,8 +160,13 @@ auto browser_login_button(DiscoverSnapshot::Source source, ref<str> action, Stri
         elements.push(cx::text(selected_error.as_str()).format(format).color(theme.colors.error)
             .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).build()));
         if (!selected) {
-            elements.push(mat::button(browser_strings::refresh_browsers(), actions.refresh,
-                {.variant = mat::ButtonVariant::Text, .enabled = !refreshing}).style(button_style));
+            elements.push(mat::button({
+                                          .label    = browser_strings::refresh_browsers(),
+                                          .on_click = actions.refresh,
+                                          .enabled  = ! refreshing,
+                                          .variant  = mat::ButtonVariant::Text,
+                                      })
+                              .style(button_style));
         }
     }
     return cx::column(rstd::move(elements))

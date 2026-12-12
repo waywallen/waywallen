@@ -47,14 +47,28 @@ auto key(T value) -> cx::Key { return cx::Key{vui::Serial(value)}; }
     values.push({key(FillMode::Fit), words::fit()});
     values.push({key(FillMode::Crop), words::crop()});
     values.push({key(FillMode::Center), words::center()});
-    return cx::Column{
+    return cx::Column {
         label(words::fill_mode(), Role::LabelMedium, theme),
-        mat::combo_box(words::fill_mode(), rstd::move(values), Some(key(mode)),
-            cx::Action<void(cx::Key)>{[edit](cx::Key chosen) {
-                for (auto value : {FillMode::Stretch, FillMode::Fit, FillMode::Crop, FillMode::Center})
-                    if (chosen == key(value)) { edit({.field = Field::Fill, .fill_mode = value}); return; }
-            }}, {.enabled = enabled, .show_label = false}).layout({.horizontal = Alignment::Stretch}),
-    }.gap(4).style(NodeStyleBuilder{}.width(min(width, Scalar(220))).build());
+        mat::combo_box(
+            {
+                .label       = words::fill_mode(),
+                .items       = rstd::move(values),
+                .selected    = Some(key(mode)),
+                .on_selected = cx::Action<void(cx::Key)> { [edit](cx::Key chosen) {
+                    for (auto value :
+                         { FillMode::Stretch, FillMode::Fit, FillMode::Crop, FillMode::Center })
+                        if (chosen == key(value)) {
+                            edit({ .field = Field::Fill, .fill_mode = value });
+                            return;
+                        }
+                } },
+                .enabled    = enabled,
+                .show_label = false,
+            })
+            .layout({ .horizontal = Alignment::Stretch }),
+    }
+        .gap(4)
+        .style(NodeStyleBuilder {}.width(min(width, Scalar(220))).build());
 }
 
 [[vui::compose]] auto location(String title, Field field, u32 percent, Scalar width, bool enabled, bool supported,
@@ -62,11 +76,21 @@ auto key(T value) -> cx::Key { return cx::Key{vui::Serial(value)}; }
     const auto amount = min(percent, u32(100));
     auto style = mat::slider_style(theme);
     style.tick_size = style.stop_size = 0;
-    auto scale = mat::slider(title.clone(), Scalar(amount.to_primitive()), mat::ValueAction{[edit, field](Scalar value) {
-        const auto rounded = static_cast<unsigned>(max(Scalar(0), min(Scalar(100), value)) + .5);
-        edit({.field = field, .percent = u32(rounded)});
-    }}, {.input = {.minimum = 0, .maximum = 100, .step = 1, .keyboard_step = 1}, .style = Some(style),
-        .label_visibility = mat::SliderLabelVisibility::Never, .enabled = enabled && supported}).weight(1);
+    auto scale =
+        mat::slider({
+                        .label     = title.clone(),
+                        .value     = Scalar(amount.to_primitive()),
+                        .on_change = mat::ValueAction { [edit, field](Scalar value) {
+                            const auto rounded =
+                                static_cast<unsigned>(max(Scalar(0), min(Scalar(100), value)) + .5);
+                            edit({ .field = field, .percent = u32(rounded) });
+                        } },
+                        .input = { .minimum = 0, .maximum = 100, .step = 1, .keyboard_step = 1 },
+                        .style = Some(style),
+                        .label_visibility = mat::SliderLabelVisibility::Never,
+                        .enabled          = enabled && supported,
+                    })
+            .weight(1);
     auto number = label(rstd::format("{}", amount), Role::LabelMedium, theme)
         .layout({.min_width = 24, .vertical = Alignment::Center});
     return cx::Column{
@@ -85,14 +109,24 @@ constexpr Flip flips[]{Flip::None, Flip::Horizontal, Flip::Vertical, Flip::Both}
     for (unsigned i = 0; i < 4; ++i)
         buttons.push({.key = key(rotations[i]), .label = String::make(rotation_labels[i]),
                       .selected = selected == rotations[i], .enabled = enabled});
-    return cx::Column{label(words::rotation(), Role::LabelMedium, theme),
-        mat::single_choice_segmented_button_row(rstd::move(buttons), cx::Action<void(cx::Key)>{[edit](cx::Key chosen) {
-            for (auto value : rotations)
-                if (chosen == key(value)) { edit({.field = Field::Rotation, .rotation = value}); return; }
-        }}, {.size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false})}.gap(4);
+    return cx::Column {
+        label(words::rotation(), Role::LabelMedium, theme),
+        mat::single_choice_segmented_button_row({
+            .items       = rstd::move(buttons),
+            .on_selected = cx::Action<void(cx::Key)> { [edit](cx::Key chosen) {
+                for (auto value : rotations)
+                    if (chosen == key(value)) {
+                        edit({ .field = Field::Rotation, .rotation = value });
+                        return;
+                    }
+            } },
+            .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
+        })
+    }
+        .gap(4);
 }
 
-auto flip_label(Flip value) -> String {
+[[vui::compose]] auto flip_label(Flip value) -> String {
     switch (value) {
     case Flip::Horizontal: return words::horizontal();
     case Flip::Vertical: return words::vertical();
@@ -106,13 +140,21 @@ auto flip_label(Flip value) -> String {
     Vec<mat::SegmentedButtonItem> buttons;
     for (unsigned i = first; i < last; ++i)
         buttons.push({.key = key(flips[i]), .label = flip_label(flips[i]), .selected = selected == flips[i], .enabled = enabled});
-    return mat::single_choice_segmented_button_row(rstd::move(buttons), cx::Action<void(cx::Key)>{[edit](cx::Key chosen) {
-        for (auto value : flips)
-            if (chosen == key(value)) { edit({.field = Field::Flip, .flip = value}); return; }
-    }}, {.size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false});
+    return mat::single_choice_segmented_button_row({
+        .items       = rstd::move(buttons),
+        .on_selected = cx::Action<void(cx::Key)> { [edit](cx::Key chosen) {
+            for (auto value : flips)
+                if (chosen == key(value)) {
+                    edit({ .field = Field::Flip, .flip = value });
+                    return;
+                }
+        } },
+        .options     = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
+    });
 }
 
-auto flip_width(vui::UiDocument& document, Flip selected, const mat::Theme& theme) -> Scalar {
+[[vui::compose]] auto flip_width(vui::UiDocument& document, Flip selected, const mat::Theme& theme)
+    -> Scalar {
     const auto style = theme.typography.get(Role::LabelLarge);
     const auto format = style.format();
     const auto metrics = mat::button_metrics(theme, mat::ButtonSize::ExtraSmall);
@@ -134,7 +176,7 @@ auto flip_width(vui::UiDocument& document, Flip selected, const mat::Theme& them
 
 [[vui::compose]] auto fields(LayoutPreferences values, bool enabled, bool position_enabled, Scalar width, bool wrapped, EditLayout edit)
     -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const bool positioning = values.fill_mode != FillMode::Stretch;
     auto heading = label(words::flip(), Role::LabelMedium, theme);
     // Match the paired rows in FlipButtons once the translated four-segment row cannot fit.
@@ -154,7 +196,7 @@ auto flip_width(vui::UiDocument& document, Flip selected, const mat::Theme& them
 
 export [[vui::compose]] auto layout_fields(LayoutPreferences values, Scalar width, bool enabled,
     bool position_enabled, cx::Action<void(LayoutFieldEdit)> edit) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     return cx::with_constraints(cx::Key{"layout-fields"_str}, [values, enabled, position_enabled, width, edit, theme]
         (cx::CompositionContext& context, vui::LayoutConstraints limits) -> cx::Element {
             const auto available = limits.max_width ? min(width, *limits.max_width) : width;

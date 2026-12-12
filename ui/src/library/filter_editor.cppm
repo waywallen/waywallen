@@ -91,38 +91,38 @@ void change_draft(DraftState state, auto change) {
     });
 }
 
-auto field_label(FilterField field) -> String {
+auto field_label(const tr::Messages& messages, FilterField field) -> String {
     switch (field) {
-    case FilterField::Name: return tr::field_name();
-    case FilterField::WallpaperType: return tr::field_type();
-    case FilterField::Library: return tr::field_library();
-    case FilterField::Width: return tr::field_width();
-    case FilterField::Height: return tr::field_height();
-    case FilterField::Size: return tr::field_size();
-    case FilterField::ContentRating: return tr::field_content_rating();
-    case FilterField::Tags: return tr::field_tags();
+    case FilterField::Name: return messages.field_name();
+    case FilterField::WallpaperType: return messages.field_type();
+    case FilterField::Library: return messages.field_library();
+    case FilterField::Width: return messages.field_width();
+    case FilterField::Height: return messages.field_height();
+    case FilterField::Size: return messages.field_size();
+    case FilterField::ContentRating: return messages.field_content_rating();
+    case FilterField::Tags: return messages.field_tags();
     }
-    return tr::field();
+    return messages.field();
 }
 
-auto condition_label(FilterField field, FilterCondition condition) -> String {
+auto condition_label(const tr::Messages& messages, FilterField field, FilterCondition condition) -> String {
     if (field == FilterField::Library)
-        return condition == FilterCondition::NotEqual ? tr::excludes() : tr::includes();
+        return condition == FilterCondition::NotEqual ? messages.excludes() : messages.includes();
     if (field == FilterField::Tags)
-        return condition == FilterCondition::IsNot ? tr::has_none() : tr::has_any();
+        return condition == FilterCondition::IsNot ? messages.has_none() : messages.has_any();
     switch (condition) {
-    case FilterCondition::Is: return tr::is();
-    case FilterCondition::IsNot: return tr::is_not();
-    case FilterCondition::Contains: return tr::contains();
-    case FilterCondition::ContainsNot: return tr::contains_not();
-    case FilterCondition::Equal: return tr::equal();
-    case FilterCondition::NotEqual: return tr::not_equal();
-    case FilterCondition::Less: return tr::less();
-    case FilterCondition::LessEqual: return tr::less_equal();
-    case FilterCondition::Greater: return tr::greater();
-    case FilterCondition::GreaterEqual: return tr::greater_equal();
+    case FilterCondition::Is: return messages.is();
+    case FilterCondition::IsNot: return messages.is_not();
+    case FilterCondition::Contains: return messages.contains();
+    case FilterCondition::ContainsNot: return messages.contains_not();
+    case FilterCondition::Equal: return messages.equal();
+    case FilterCondition::NotEqual: return messages.not_equal();
+    case FilterCondition::Less: return messages.less();
+    case FilterCondition::LessEqual: return messages.less_equal();
+    case FilterCondition::Greater: return messages.greater();
+    case FilterCondition::GreaterEqual: return messages.greater_equal();
     }
-    return tr::condition();
+    return messages.condition();
 }
 
 auto conditions(FilterField field) -> slice<FilterCondition> {
@@ -144,8 +144,8 @@ auto conditions(FilterField field) -> slice<FilterCondition> {
 
 auto choice_label(const FilterRule& row, const FilterLabels& labels) -> String {
     if (row.field == FilterField::WallpaperType)
-        return row.text.is_empty() ? tr::select_type() : labels.type(row.text.as_str());
-    return row.text.is_empty() ? tr::select_rating() : labels.value(row.text.as_str());
+        return row.text.is_empty() ? labels.messages.select_type() : labels.type(row.text.as_str());
+    return row.text.is_empty() ? labels.messages.select_rating() : labels.value(row.text.as_str());
 }
 
 void close_menu(MenuState state, const RuleMenu& menu) {
@@ -177,11 +177,13 @@ auto menu_items(const FilterRule& rule, MenuKind menu, const FilterEditorOptions
                             F::Size,
                             F::Tags,
                             F::ContentRating })
-            items.push(
-                { field_label(value), {}, i64(static_cast<int>(value)), rule.field == value });
+            items.push({ field_label(labels.messages, value),
+                         {},
+                         i64(static_cast<int>(value)),
+                         rule.field == value });
     } else if (menu == MenuKind::Condition) {
         for (auto value : conditions(rule.field))
-            items.push({ condition_label(rule.field, value),
+            items.push({ condition_label(labels.messages, rule.field, value),
                          {},
                          i64(static_cast<int>(value)),
                          rule.condition == value });
@@ -214,37 +216,45 @@ auto rule_menu(const RuleMenu& menu, Draft current, FilterOptionsView options, F
     Vec<cx::Element> entries;
     for (Index index {}; index < count; ++index) {
         auto& item = options_rows[usize(index)];
-        entries.push(mat::dropdown_menu_item(
-            { .label = rstd::move(item.label) },
-            mat::ClickAction {
-                [menu, draft, state, number = item.number, text = rstd::move(item.text)] {
-                    close_menu(state, menu);
-                    change_draft(draft, [&](FilterRules& rules) {
-                        if (menu.kind == MenuKind::Field) {
-                            (void)rules.set_field(menu.key,
-                                                  static_cast<FilterField>(number.to_primitive()));
-                        } else if (auto row = rules.find(menu.key)) {
-                            if (menu.kind == MenuKind::Condition) {
-                                row->condition =
-                                    static_cast<FilterCondition>(number.to_primitive());
-                            } else {
-                                row->text = text.clone();
+        entries.push(mat::dropdown_menu_item({
+            .label = rstd::move(item.label),
+            .on_click =
+                mat::ClickAction {
+                    [menu, draft, state, number = item.number, text = rstd::move(item.text)] {
+                        close_menu(state, menu);
+                        change_draft(draft, [&](FilterRules& rules) {
+                            if (menu.kind == MenuKind::Field) {
+                                (void)rules.set_field(
+                                    menu.key, static_cast<FilterField>(number.to_primitive()));
+                            } else if (auto row = rules.find(menu.key)) {
+                                if (menu.kind == MenuKind::Condition) {
+                                    row->condition =
+                                        static_cast<FilterCondition>(number.to_primitive());
+                                } else {
+                                    row->text = text.clone();
+                                }
                             }
-                        }
-                    });
-                } },
-            { .enabled  = ! busy,
-              .selected = Some(item.selected),
-              .position = { index, count } }));
+                        });
+                    } },
+            .enabled  = ! busy,
+            .selected = Some(item.selected),
+            .position = { index, count },
+        }));
     }
-    return mat::dropdown_menu(
-        menu.expanded && ! busy && count > 0,
-        menu.anchor,
-        cx::elements({ mat::dropdown_menu_group(rstd::move(entries)) }),
-        cx::Action<void(vui::PopupCloseReason)> { [state, menu](vui::PopupCloseReason) {
-            close_menu(state, menu);
-        } },
-        { .max_height = Some(max(Scalar(80), min(Scalar(420), height - 120))) });
+    return mat::dropdown_menu({
+        .expanded = menu.expanded && ! busy && count > 0,
+        .anchor   = menu.anchor,
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [state, menu](vui::PopupCloseReason) {
+                close_menu(state, menu);
+            } },
+        .options = { .max_height = Some(max(Scalar(80), min(Scalar(420), height - 120))) },
+        .content =
+            [items = cx::column(
+                 cx::elements({ mat::dropdown_menu_group({ .items = rstd::move(entries) }) }))] {
+                return items;
+            },
+    });
 }
 
 auto text_label(ref<str> text, const mat::Theme& theme, mat::TypographyRole role, vui::Color color)
@@ -258,12 +268,16 @@ auto text_label(ref<str> text, const mat::Theme& theme, mat::TypographyRole role
 auto select_chip(String text, u64 key, MenuKind kind, MenuState state, bool enabled, Scalar width)
     -> cx::Element {
     const auto anchor = cx::node();
-    return mat::input_chip({ .label = rstd::move(text) },
-                           false,
-                           mat::ClickAction { [state, open = RuleMenu { key, kind, anchor }] {
-                               (void)state.set(Some(RuleMenu(open)));
-                           } },
-                           { .enabled = enabled, .minimum_interactive_size = Some(Scalar(32)) })
+    return mat::input_chip(
+               {
+                   .label    = rstd::move(text),
+                   .selected = false,
+                   .on_click = mat::ClickAction { [state, open = RuleMenu { key, kind, anchor }] {
+                       (void)state.set(Some(RuleMenu(open)));
+                   } },
+                   .enabled  = enabled,
+                   .minimum_interactive_size = Some(Scalar(32)),
+               })
         .reference(anchor)
         .style(NodeStyleBuilder {}.max_width(width).vertical(Alignment::Center).build());
 }
@@ -284,36 +298,43 @@ auto focus_after_mount(cx::CommittedContext& context, cx::FocusRequester target)
 [[vui::compose]]
 auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool enabled) -> cx::Element {
     const auto editing = cx::state(false);
-    const auto input_focus = *cx::require(cx::remember<cx::FocusRequester>([] {
+    const auto input_focus = *cx::require(cx::remember_ref<cx::FocusRequester>([] {
         return cx::FocusRequester {};
     }).get());
-    const auto chip_focus = *cx::require(cx::remember<cx::FocusRequester>([] {
+    const auto chip_focus = *cx::require(cx::remember_ref<cx::FocusRequester>([] {
         return cx::FocusRequester {};
     }).get());
     const auto return_focus = cx::state(false);
-    const auto model = cx::remember<TextEdit>([&] {
+    const auto model = cx::remember_ref<TextEdit>([&] {
         return TextEdit::create(text.as_str()).unwrap();
     });
     const auto& editor = *cx::require(model.get());
-    if (! cx::read(editing.value()).value()) {
-        if (cx::read(return_focus.value()).value())
+    if (! editing.get()) {
+        if (return_focus.get())
             cx::effect({}, [chip_focus](cx::CommittedContext& context) {
                 return focus_after_mount(context, chip_focus);
             });
-        auto chip = mat::input_chip(
-            { .label = text.is_empty() ? tr::enter_value() : text.clone() }, false,
-            mat::ClickAction { [editor = editor.clone(), text = rstd::move(text), editing, return_focus]() mutable {
+        auto chip = mat::input_chip({
+            .label                    = text.is_empty() ? tr::enter_value() : text.clone(),
+            .selected                 = false,
+            .on_click                 = mat::ClickAction { [editor = editor.clone(),
+                                                            text   = rstd::move(text),
+                                                            editing,
+                                                            return_focus]() mutable {
                 (void)editor.set_text(text.as_str());
                 (void)return_focus.set(false);
                 (void)editing.set(true);
-            } }, { .enabled = enabled, .minimum_interactive_size = Some(Scalar(32)) });
+            } },
+            .enabled                  = enabled,
+            .minimum_interactive_size = Some(Scalar(32)),
+        });
         return cx::focus_requester(rstd::move(chip), chip_focus)
             .style(NodeStyleBuilder {}.max_width(width).build());
     }
     cx::effect({}, [input_focus](cx::CommittedContext& context) {
         return focus_after_mount(context, input_focus);
     });
-    const auto edit = cx::read(editor.value());
+    const auto edit = cx::snapshot(editor.value());
     const bool ready = enabled && ! edit.value().composing;
     auto done = mat::ClickAction { [editor = editor.clone(), editing, return_focus, draft, key] {
         auto value = editor.state();
@@ -326,7 +347,7 @@ auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool ena
     } };
     auto content = mat::ChipSlot { [editor = editor.clone(), input_focus, width, enabled, ready, done]
         [[vui::compose]] (const mat::ChipContentScope& scope) {
-            const auto theme = cx::require(mat::current_theme());
+            const auto theme = mat::current_theme();
             auto format = scope.text_style.view();
             format.wrap = vui::TextWrap::None;
             format.overflow = vui::TextOverflow::Clip;
@@ -342,9 +363,15 @@ auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool ena
                 .gap(2);
         }
     };
-    return mat::input_chip({ .content = Some(rstd::move(content)) }, false, mat::ClickAction { [] {} },
-        { .enabled = enabled, .content_padding = Some(vui::Insets { 12, 0, 0, 0 }),
-          .minimum_interactive_size = Some(Scalar(32)) })
+    return mat::input_chip({
+                               .selected                 = false,
+                               .on_click                 = mat::ClickAction { [] {
+                               } },
+                               .enabled                  = enabled,
+                               .content_padding          = Some(vui::Insets { 12, 0, 0, 0 }),
+                               .minimum_interactive_size = Some(Scalar(32)),
+                               .content                  = Some(rstd::move(content)),
+                           })
         .style(NodeStyleBuilder {}.max_width(width).build());
 }
 
@@ -365,16 +392,25 @@ auto library_combo(i64 number, u64 row_key, FilterOptionsView options, DraftStat
             number > i64() ? tr::unavailable_library(number) : tr::select_library(),
             false, {} });
     }
-    return mat::combo_box(tr::field_library(), rstd::move(choices), rstd::move(selected),
-        cx::Action<void(cx::Key)> { [draft, row_key](cx::Key choice) {
-            auto number = rstd::from_str<i64>(choice.label().as_str());
-            if (!number) return;
-            change_draft(draft, [&](FilterRules& rules) {
-                if (auto entry = rules.find(row_key)) entry->number = *number;
-            });
-        } }, { .enabled = enabled && !options->libraries.is_empty(), .max_popup_height = Some(height),
-                .show_label = false, .size = mat::TextFieldSize::ExtraSmall })
-        .width(min(Scalar(280), width)).align_y(Alignment::Center);
+    return mat::combo_box(
+               {
+                   .label       = tr::field_library(),
+                   .items       = rstd::move(choices),
+                   .selected    = rstd::move(selected),
+                   .on_selected = cx::Action<void(cx::Key)> { [draft, row_key](cx::Key choice) {
+                       auto number = rstd::from_str<i64>(choice.label().as_str());
+                       if (! number) return;
+                       change_draft(draft, [&](FilterRules& rules) {
+                           if (auto entry = rules.find(row_key)) entry->number = *number;
+                       });
+                   } },
+                   .enabled     = enabled && ! options->libraries.is_empty(),
+                   .max_popup_height = Some(height),
+                   .show_label       = false,
+                   .size             = mat::TextFieldSize::ExtraSmall,
+               })
+        .width(min(Scalar(280), width))
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -384,9 +420,14 @@ auto rule_row(u64 key, Draft current, FilterOptionsView choices, FilterLabelsVie
     const auto entry = current.value->find(key);
     if (! entry) return {};
     const auto& row = *entry;
-    auto field = select_chip(field_label(row.field), row.key, MenuKind::Field, menu, ! busy, 128);
-    auto condition = select_chip(
-        condition_label(row.field, row.condition), row.key, MenuKind::Condition, menu, ! busy, 150);
+    auto        field = select_chip(
+        field_label(labels->messages, row.field), row.key, MenuKind::Field, menu, ! busy, 128);
+    auto        condition = select_chip(condition_label(labels->messages, row.field, row.condition),
+                                        row.key,
+                                        MenuKind::Condition,
+                                        menu,
+                                        ! busy,
+                                        150);
     const auto available = max(Scalar(54), width - 66);
     cx::Element value;
     if (row.field == FilterField::Name) {
@@ -395,12 +436,18 @@ auto rule_row(u64 key, Draft current, FilterOptionsView choices, FilterLabelsVie
     } else if (row.field == FilterField::Width || row.field == FilterField::Height ||
                row.field == FilterField::Size) {
         const auto instance = cx::group(cx::Key { Serial(static_cast<int>(row.field)) });
-        value = mat::stepper_input(row.number, field_label(row.field),
-            cx::Action<void(i64)> { [draft, key = row.key](i64 number) {
+        value               = mat::stepper_input({
+            .value          = row.number,
+            .label          = field_label(labels->messages, row.field),
+            .on_change      = cx::Action<void(i64)> { [draft, key = row.key](i64 number) {
                 change_draft(draft, [&](FilterRules& rules) {
                     if (auto entry = rules.find(key)) entry->number = number;
                 });
-            } }, { .enabled = ! busy, .increase_label = tr::increase(), .decrease_label = tr::decrease() });
+            } },
+            .enabled        = ! busy,
+            .increase_label = tr::increase(),
+            .decrease_label = tr::decrease(),
+        });
     } else if (row.field == FilterField::Tags) {
         const auto anchor = cx::node();
         value = filter_tag_chips(row.tags.clone(), labels,
@@ -441,16 +488,17 @@ auto group_header(i32 group, usize ordinal, FilterOperation logic, DraftState dr
                        .label    = tr::logic_or(),
                        .selected = logic == FilterOperation::Or,
                        .enabled  = ! busy });
-        actions.push(mat::single_choice_segmented_button_row(
-            rstd::move(choices),
-            cx::Action<void(cx::Key)> { [draft, group](cx::Key key) {
+        actions.push(mat::single_choice_segmented_button_row({
+            .items       = rstd::move(choices),
+            .on_selected = cx::Action<void(cx::Key)> { [draft, group](cx::Key key) {
                 change_draft(draft, [&](FilterRules& rules) {
                     (void)rules.set_logic_before(
                         group,
                         key == cx::Key { "or"_str } ? FilterOperation::Or : FilterOperation::And);
                 });
             } },
-            { .show_default_icon = false, .size = Some(mat::ButtonSize::ExtraSmall) }));
+            .options = { .show_default_icon = false, .size = Some(mat::ButtonSize::ExtraSmall) },
+        }));
     }
     const auto add = mat::ClickAction { [draft, group] {
         change_draft(draft, [&](FilterRules& rules) {
@@ -499,18 +547,18 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
     const bool busy = presentation.busy;
     const auto reset_version = cx::state(Serial {});
     const auto menu = cx::state(Option<RuleMenu> {});
-    const auto state = cx::read(draft.value()).value();
+    const auto state = draft.get();
     const auto& live = *state.value;
-    const auto open_state = cx::read(menu.value());
+    const auto open_state = cx::snapshot(menu.value());
     const auto& opened = open_state.value();
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const auto width = max(Scalar(1), size.width - (panel ? 32 : 0));
     const auto choices = options ? rstd::move(options) : make_rc<FilterEditorOptions>().to_const();
     const auto labels = choices->labels
-        ? make_rc<FilterLabels>(cx::read(choices->labels->source).value().clone(),
-                                cx::read(choices->labels->translations).value().clone(),
-                                cx::require(cx::current_locale()).message_locale, *choices).to_const()
-        : make_rc<FilterLabels>().to_const();
+        ? make_rc<FilterLabels>(cx::read(choices->labels->source),
+                                cx::read(choices->labels->translations),
+                                cx::current_locale().message_locale, *choices).to_const()
+        : make_rc<FilterLabels>(tr::messages()).to_const();
     const bool changed = live != seed;
     const bool valid = live.valid();
     const auto add = mat::ClickAction { [draft] {
@@ -541,9 +589,13 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
             (void)draft.set(Draft::make(saved.clone()));
             (void)reset_version.update([](Serial version) { return version + 1; });
         } };
-        actions.push(mat::button(busy ? tr::applying() : tr::apply(), submit,
-            { .variant = mat::ButtonVariant::FilledTonal, .enabled = !busy && valid && changed,
-              .size = Some(mat::ButtonSize::ExtraSmall) }));
+        actions.push(mat::button({
+            .label    = busy ? tr::applying() : tr::apply(),
+            .on_click = submit,
+            .enabled  = ! busy && valid && changed,
+            .variant  = mat::ButtonVariant::FilledTonal,
+            .size     = Some(mat::ButtonSize::ExtraSmall),
+        }));
         actions.push(filter_icon(tr::reset(), icons::restart_alt(), reset, !busy && changed));
     }
     actions.push(filter_icon(panel ? tr::clear_all() : presentation.clear_label.clone(),
@@ -576,7 +628,7 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
             overlays.push(rule_menu(*opened, state, choices, labels, draft, menu, busy, size.height).key(key));
         }
     }
-    const auto version = cx::read(reset_version.value()).value();
+    const auto version = reset_version.get();
     auto content = cx::Content { [configuration, state, choices, labels, draft, menu, tools = rstd::move(tools),
                                  version, width, height = size.height, busy, theme] [[vui::compose]] {
         const auto& rows = state.value->rules();
@@ -606,36 +658,60 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
         return cx::column(rstd::move(items)).width(width).gap(2);
     } };
     if (!panel)
-        return cx::window_popup_host(mat::combo_box_host(rstd::move(content)), rstd::move(overlays));
+        return cx::window_popup_host(mat::combo_box_host({ .content = rstd::move(content) }),
+                                     rstd::move(overlays));
 
-    return mat::combo_box_host(rstd::move(content),
-        mat::ComboBoxHostContent { [overlays = rstd::move(overlays), size, close = panel->cancel, busy]
-            [[vui::compose]] (cx::Element body, Vec<cx::Element> combo_layers) {
-                for (const auto& overlay : overlays) combo_layers.push(rstd::as<rstd::clone::Clone>(overlay).clone());
+    return mat::combo_box_host({
+        .content = rstd::move(content),
+        .host =
+            mat::ComboBoxHostContent { [overlays = rstd::move(overlays),
+                                        size,
+                                        close = panel->cancel,
+                                        busy] [[vui::compose]] (
+                                           cx::Element body, Vec<cx::Element> combo_layers) {
+                for (const auto& overlay : overlays)
+                    combo_layers.push(rstd::as<rstd::clone::Clone>(overlay).clone());
                 const auto node = cx::node();
                 auto scroll = cx::scroll_view(rstd::move(body),
                        { .motion = { .enabled = true }, .viewport_layout = { .fit_width = true, .fit_height = true } })
                        .max_height(max(Scalar(48), min(Scalar(480), size.height - 110))).reference(node);
-                auto scroll_body = mat::interactive_scrollbar(rstd::move(scroll), node);
-                return mat::alert_dialog(
-                    { .confirm = mat::button(tr::close(), close,
-                                     { .variant = mat::ButtonVariant::Text, .enabled = !busy }),
-                      .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle& style) {
-                          return cx::text(tr::filters().as_str()).format(style.text.view()).color(style.color);
-                      } }),
-                      .body = Some(mat::DialogSlot { [scroll_body = rstd::move(scroll_body)]
-                          (const mat::DialogContentStyle&) {
-                              return rstd::as<rstd::clone::Clone>(scroll_body).clone();
-                          } }),
-                      .overlays = rstd::move(combo_layers) },
-                    cx::Action<void(vui::PopupCloseReason)> { [close, busy](vui::PopupCloseReason) {
-                        if (!busy) close();
-                    } },
-                    mat::DialogOptions { .width = Some(Scalar(size.width)), .tonal_elevation = 3,
-                        .layout = { .padding = { 0, 24, 0, 16 }, .header_padding = { 24, 0, 24, 0 },
-                                    .body_padding = { 16, 0, 16, 0 }, .actions_padding = { 16, 0, 16, 0 },
-                                    .body_spacing = 16 } });
-            } });
+                auto scroll_body =
+                    mat::interactive_scrollbar({ .viewport = rstd::move(scroll), .scroll = node });
+                return mat::alert_dialog({
+                    .on_dismiss_request =
+                        cx::Action<void(vui::PopupCloseReason)> {
+                            [close, busy](vui::PopupCloseReason) {
+                                if (! busy) close();
+                            } },
+                    .options = mat::DialogOptions { .width           = Some(Scalar(size.width)),
+                                                    .tonal_elevation = 3,
+                                                    .layout = { .padding         = { 0, 24, 0, 16 },
+                                                                .header_padding  = { 24, 0, 24, 0 },
+                                                                .body_padding    = { 16, 0, 16, 0 },
+                                                                .actions_padding = { 16, 0, 16, 0 },
+                                                                .body_spacing    = 16 } },
+                    .overlays = rstd::move(combo_layers),
+                    .title    = Some(mat::DialogSlot { [](const mat::DialogContentStyle& style) {
+                        return cx::text(tr::filters().as_str())
+                            .format(style.text.view())
+                            .color(style.color);
+                    } }),
+                    .content  = Some(mat::DialogSlot {
+                        [scroll_body = rstd::move(scroll_body)](const mat::DialogContentStyle&) {
+                            return rstd::as<rstd::clone::Clone>(scroll_body).clone();
+                        } }),
+                    .confirm_button =
+                        [close, busy] {
+                            return mat::button({
+                                .label    = tr::close(),
+                                .on_click = close,
+                                .enabled  = ! busy,
+                                .variant  = mat::ButtonVariant::Text,
+                            });
+                        },
+                });
+            } },
+    });
 }
 } // namespace
 
@@ -656,7 +732,7 @@ export [[vui::compose]]
 auto filter_editor(vui::Size size, FilterRules seed, Rc<const FilterEditorOptions> options,
                    cx::Action<void(FilterRules)> apply, cx::Action<void()> cancel,
                    cx::Content header, bool busy, ref<str> error) -> cx::Element {
-    const auto initial = cx::remember<Draft>([&] { return Draft::make(seed.clone()); });
+    const auto initial = cx::remember_ref<Draft>([&] { return Draft::make(seed.clone()); });
     const auto draft = cx::state(*cx::require(initial.get()));
     return rules_view(size,
                       draft,

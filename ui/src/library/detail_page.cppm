@@ -80,18 +80,21 @@ auto short_resource(ref<str> resource) -> String {
     return String::make(*name);
 }
 
-auto footer_chip_options(bool enabled = true) -> mat::ChipOptions {
-    return {.enabled = enabled, .minimum_interactive_size = Some(Scalar(32)), .show_selection_indicator = true};
-}
 
 [[vui::compose]]
 auto target_choices(TargetSnapshot::Ptr snapshot, bool enabled, const DetailPageInputs& inputs) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
-    const auto selection = cx::read(inputs.target_selection);
+    const auto theme = mat::current_theme();
+    const auto selection = cx::snapshot(inputs.target_selection);
     const auto& selected_targets = selection.value();
-    auto items = cx::elements({
-        mat::filter_chip({.label = strings::all_targets()}, selected_targets.all, inputs.select_all_targets,
-            footer_chip_options(enabled)),
+    auto        items            = cx::elements({
+        mat::filter_chip({
+            .label                    = strings::all_targets(),
+            .selected                 = selected_targets.all,
+            .on_click                 = inputs.select_all_targets,
+            .enabled                  = enabled,
+            .minimum_interactive_size = Some(Scalar(32)),
+            .show_selection_indicator = true,
+        }),
     });
     for (const auto& target : snapshot->targets) {
         const auto key      = cx::Key { target.key.as_str() };
@@ -101,17 +104,30 @@ auto target_choices(TargetSnapshot::Ptr snapshot, bool enabled, const DetailPage
         auto trailing = mat::ChipSlot{[canvas](const mat::ChipContentScope& scope) {
             return icons::render(canvas ? icons::dashboard() : icons::monitor(), scope.icon_size, scope.color);
         }};
-        auto chip = mat::filter_chip({.label = target.label.clone(), .trailing = Some(rstd::move(trailing))}, selected,
-            mat::ClickAction{[toggle = inputs.toggle_target, key = target.key.clone()] { toggle(key.as_str()); }},
-            footer_chip_options(enabled));
+        auto       chip     = mat::filter_chip({
+            .label    = target.label.clone(),
+            .selected = selected,
+            .on_click =
+                mat::ClickAction { [toggle = inputs.toggle_target, key = target.key.clone()] {
+                    toggle(key.as_str());
+                } },
+            .enabled                  = enabled,
+            .minimum_interactive_size = Some(Scalar(32)),
+            .show_selection_indicator = true,
+            .trailing                 = Some(rstd::move(trailing)),
+        });
         if (canvas) {
             if (const auto* info = snapshot->find_canvas(target.canvas_id.as_str())) {
                 auto tooltip = strings::canvas_targets_online(i64(info->online_display_count().to_primitive()),
                                                               i64(info->members.len().to_primitive()));
-                chip = mat::tooltip_box(rstd::move(chip), mat::TooltipContent{
-                    [tooltip = rstd::move(tooltip)](const mat::TooltipScope&) {
-                        return mat::plain_tooltip(tooltip.clone());
-                    }}, {.enabled = enabled});
+                chip = mat::tooltip_box({
+                    .anchor  = rstd::move(chip),
+                    .options = { .enabled = enabled },
+                    .content = mat::TooltipContent { [tooltip = rstd::move(tooltip)](
+                                                         const mat::TooltipScope&) {
+                        return mat::plain_tooltip({ .label = tooltip.clone() });
+                    } },
+                });
             }
         }
         items.push(rstd::move(chip).layout(vui::LayoutStyle{.max_width = Some(Scalar(canvas ? 240 : 220))}).key(key));
@@ -125,16 +141,24 @@ auto target_choices(TargetSnapshot::Ptr snapshot, bool enabled, const DetailPage
 
 [[vui::compose]]
 auto renderer_choices(RendererPluginsSnapshot::Ptr plugins, ref<str> type, cx::State<String> choice) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
-    const auto chosen = cx::read(choice.value());
+    const auto theme = mat::current_theme();
+    const auto chosen = cx::snapshot(choice.value());
     const auto current = selected_apply_renderer(*plugins, type, chosen.value().as_str());
     Vec<cx::Element> items;
     for (const auto& candidate : plugins->candidates(type)) {
         const auto key = cx::Key{candidate.name.as_str()};
         auto group = cx::group(key);
-        items.push(mat::filter_chip({.label = candidate.name.clone()}, candidate.name.as_str() == current,
-            mat::ClickAction{[choice, name = candidate.name.clone()] { (void)choice.set(name.clone()); }},
-            footer_chip_options()).key(key));
+        items.push(mat::filter_chip(
+                       {
+                           .label    = candidate.name.clone(),
+                           .selected = candidate.name.as_str() == current,
+                           .on_click = mat::ClickAction { [choice, name = candidate.name.clone()] {
+                               (void)choice.set(name.clone());
+                           } },
+                           .minimum_interactive_size = Some(Scalar(32)),
+                           .show_selection_indicator = true,
+                       })
+                       .key(key));
     }
     return cx::Column {
         label(strings::renderer_choice().as_str(), theme, mat::TypographyRole::LabelMedium, false),
@@ -149,15 +173,15 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
                   cx::Action<void(DetailSnapshot::Ptr)> open_info)
     -> cx::Element {
     if (! detail->row) return {};
-    const auto       theme       = cx::require(mat::current_theme());
+    const auto       theme       = mat::current_theme();
     const auto       row         = detail->row->clone();
     constexpr Scalar inset       = 16;
     const auto       panel_w     = rstd::cmp::max(Scalar(1), size.width - inset * 2);
     constexpr Scalar hero_h      = 200;
-    const auto       active      = cx::read(inputs.application);
+    const auto       active      = cx::snapshot(inputs.application);
     const bool       pending     = active.value().phase == ApplyPhase::Pending;
-    const auto       selection   = cx::read(inputs.target_selection);
-    const auto       registry    = cx::read(inputs.renderer_plugins);
+    const auto       selection   = cx::snapshot(inputs.target_selection);
+    const auto       registry    = cx::snapshot(inputs.renderer_plugins);
     const auto       plugins     = registry.value().clone();
     const bool       renderers_known = plugins->phase == RendererPluginsPhase::Loaded;
     const auto       wp_type     = row->wp_type.as_str();
@@ -233,8 +257,8 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
         body.push(cx::Row{cx::column(rstd::move(captions)).gap(4), cx::column(rstd::move(values)).gap(4).weight(1)}
             .gap(12));
     if (!row->tags.is_empty()) {
-        const auto labels = WallpaperLabels{cx::read(inputs.labels.source).value().clone(),
-            cx::read(inputs.labels.translations).value().clone(), cx::require(cx::current_locale()).message_locale};
+        const auto labels = WallpaperLabels{cx::read(inputs.labels.source),
+            cx::read(inputs.labels.translations), cx::current_locale().message_locale};
         Vec<cx::Element> tags;
         for (const auto& value : row->tags)
             tags.push(detail_tag(labels.value(value.as_str()).as_str(), theme));
@@ -248,8 +272,11 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
     } else if (! detail->error.is_empty()) {
         body.push(label(detail->error.as_str(), theme, mat::TypographyRole::BodyMedium));
         if (connected)
-            body.push(mat::button(
-                strings::retry_details(), inputs.refresh, { .variant = mat::ButtonVariant::Text }));
+            body.push(mat::button({
+                .label    = strings::retry_details(),
+                .on_click = inputs.refresh,
+                .variant  = mat::ButtonVariant::Text,
+            }));
     }
     if (!row->id.is_empty())
         body.push(wallpaper_detail_layout(detail.clone(), panel_w, connected, inputs.edit_layout));
@@ -257,7 +284,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
         auto edit = cx::Action<void(WallpaperPropertyEdit)>{[send = inputs.edit_property, row = row.clone()](WallpaperPropertyEdit value) {
             send(row->id.as_str(), rstd::move(value));
         }};
-        body.push(detail_properties(detail.clone(), cx::read(inputs.labels.translations).value().clone(),
+        body.push(detail_properties(detail.clone(), cx::read(inputs.labels.translations),
             rstd::move(edit), connected));
     }
 
@@ -297,11 +324,15 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
     } };
     auto style = mat::button_style(theme);
     style.minimum_interactive_size = style.container_height;
-    auto apply = mat::busy_button(portal ? strings::apply_desktop() : strings::apply(), rstd::move(submit),
-        {.busy = pending},
-        {.enabled = connected && detail->loaded && (portal || (selectable && renderers_known)),
-         .style = Some(style)})
-        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).build());
+    auto apply = mat::busy_button({
+                                      .label = portal ? strings::apply_desktop() : strings::apply(),
+                                      .on_click = rstd::move(submit),
+                                      .state    = { .busy = pending },
+                                      .enabled  = connected && detail->loaded &&
+                                                  (portal || (selectable && renderers_known)),
+                                      .style    = Some(style),
+                                  })
+                     .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
     Vec<cx::Element> footer_contents;
     if (has_targets)
         footer_contents.push(target_choices(targets.clone(), connected && !pending, inputs));
@@ -311,7 +342,12 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
     auto footer = cx::Stack { cx::column(rstd::move(footer_contents))
             .style(NodeStyleBuilder{}.width(panel_w).horizontal(Alignment::Center).gap(8).build()) }
         .style(NodeStyleBuilder{}.width(size.width).padding(8).build());
-    return cx::Column { mat::interactive_scrollbar(rstd::move(scroll), scroll_ref).weight(1), rstd::move(footer) }
+    return cx::Column { mat::interactive_scrollbar({
+                                                       .viewport = rstd::move(scroll),
+                                                       .scroll   = scroll_ref,
+                                                   })
+                            .weight(1),
+                        rstd::move(footer) }
         .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
 }
 } // namespace
@@ -320,22 +356,29 @@ export [[vui::compose]]
 auto wallpaper_detail_content(Scalar scale, ThumbnailStore* images, bool connected, DetailPageInputs inputs,
                               cx::Action<void(DetailSnapshot::Ptr)> open_info)
     -> cx::Element {
-    const auto& detail = cx::read(inputs.detail).value();
+    const auto& detail = cx::read(inputs.detail);
     if (! detail->row) return {};
     auto detail_key = cx::group(cx::Key{(*detail->row)->id.as_str()});
-    const auto& targets = cx::read(inputs.targets).value();
+    const auto& targets = cx::read(inputs.targets);
     return cx::with_constraints(cx::Key{"wallpaper-detail-viewport"_str},
         [scale, images, connected, inputs, open_info, detail = detail.clone(), targets = targets.clone()]
         (cx::CompositionContext&, vui::LayoutConstraints limits) -> cx::Element {
             const Size viewport{limits.max_width.unwrap_or(limits.min_width),
                                 limits.max_height.unwrap_or(limits.min_height)};
             if (viewport.width <= 0 || viewport.height <= 0) return {};
-            return mat::combo_box_host(cx::Content{
-                [viewport, scale, images, detail = detail.clone(), targets = targets.clone(), connected,
-                 inputs, open_info] [[vui::compose]] {
+            return mat::combo_box_host({
+                .content = cx::Content { [viewport,
+                                          scale,
+                                          images,
+                                          detail  = detail.clone(),
+                                          targets = targets.clone(),
+                                          connected,
+                                          inputs,
+                                          open_info] [[vui::compose]] {
                     return detail_panel(viewport, scale, images, detail.clone(), targets.clone(), connected,
                                         inputs, open_info);
-                }});
+                } },
+            });
         }).style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
 }
 } // namespace waywallen::vui_ui

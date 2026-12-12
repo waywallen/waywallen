@@ -43,16 +43,17 @@ export struct RemoteManageActions {
 
 export auto remote_manage_notice(RemoteManageNotice notice, const PluginTranslations& translations,
                                  ref<str> locale) -> String {
+    const auto messages = strings::messages(locale);
     auto text = translations.translate(notice.text, locale);
     if (notice.kind == RemoteManageNoticeKind::SignedIn)
-        return text.is_empty() ? strings::signed_in() : strings::signed_in_as(text.as_str());
+        return text.is_empty() ? messages.signed_in() : messages.signed_in_as(text.as_str());
     if (! text.is_empty()) return text;
     switch (notice.kind) {
-    case RemoteManageNoticeKind::LoadFailed: return strings::load_failed();
-    case RemoteManageNoticeKind::SaveFailed: return strings::save_failed();
-    case RemoteManageNoticeKind::ActionFailed: return strings::action_failed();
-    case RemoteManageNoticeKind::SignInFailed: return strings::sign_in_failed();
-    case RemoteManageNoticeKind::SignInExpired: return strings::sign_in_expired();
+    case RemoteManageNoticeKind::LoadFailed: return messages.load_failed();
+    case RemoteManageNoticeKind::SaveFailed: return messages.save_failed();
+    case RemoteManageNoticeKind::ActionFailed: return messages.action_failed();
+    case RemoteManageNoticeKind::SignInFailed: return messages.sign_in_failed();
+    case RemoteManageNoticeKind::SignInExpired: return messages.sign_in_expired();
     case RemoteManageNoticeKind::SignedIn: break;
     }
     return {};
@@ -93,7 +94,7 @@ auto account_title(const DiscoverSource& source, const Labels& labels) -> String
         return labels.value(source.statuses[usize()].group_label);
     if (! source.actions.is_empty() && ! source.actions[usize()].group.is_empty())
         return labels.value(source.actions[usize()].group_label);
-    return strings::account_login();
+    return strings::messages(labels.locale.as_str()).account_login();
 }
 
 auto group_title(String title, const mat::Theme& theme) -> cx::Element {
@@ -146,12 +147,12 @@ struct ManagedText {
 [[vui::compose]]
 auto text_setting(String setting_key, String label, String value, bool enabled,
                   const RemoteManageActions& actions) -> cx::Element {
-    const auto  remembered = cx::remember<rstd::rc::Rc<ManagedText>>([initial = value.clone()] {
+    const auto  remembered = cx::remember_ref<rstd::rc::Rc<ManagedText>>([initial = value.clone()] {
         return rstd::rc::make_rc<ManagedText>(ManagedText {
             vui::TextEdit::create(initial.as_str()).unwrap(), initial.clone(), initial.clone() });
     });
     const auto  state      = cx::require(remembered.get())->clone();
-    const auto  current    = cx::read(state->model.value());
+    const auto  current    = cx::snapshot(state->model.value());
     const auto& input      = current.value();
     if (enabled && ! input.composing &&
         (value != state->published || input.text.text() != state->draft.as_str())) {
@@ -173,12 +174,15 @@ auto text_setting(String setting_key, String label, String value, bool enabled,
                 return Ok(empty {});
             });
     }
-    return mat::text_field(state->model,
-                           { .placeholder = label.clone(), .semantic_label = rstd::move(label) },
-                           { .variant = mat::TextFieldVariant::Outlined,
-                             .enabled = enabled,
-                             .input   = { .propagate_escape = true },
-                             .size    = mat::TextFieldSize::Small });
+    return mat::text_field({
+        .model          = state->model.clone(),
+        .placeholder    = label.clone(),
+        .semantic_label = rstd::move(label),
+        .variant        = mat::TextFieldVariant::Outlined,
+        .enabled        = enabled,
+        .input          = { .propagate_escape = true },
+        .size           = mat::TextFieldSize::Small,
+    });
 }
 
 auto numeric(ref<str> text, Scalar fallback) -> Scalar {
@@ -219,42 +223,50 @@ auto setting_field(DiscoverSnapshot::Source source, usize index, RemoteManageSna
         Vec<String> values;
         for (const auto& choice : item.choices.as_slice()) values.push(choice.value.clone());
         auto options = rstd::rc::make_rc<Vec<String>>(rstd::move(values));
-        body.push(mat::combo_box(
-            label.clone(),
-            rstd::move(choices),
-            Some(cx::Key { vui::Serial((found ? selected : usize()).to_primitive()) }),
-            cx::Action<void(cx::Key)> {
-                [options, key = item.key.clone(), edit = actions.edit](cx::Key chosen) {
-                    for (usize i; i < options->len(); ++i)
-                        if (chosen == cx::Key { vui::Serial(i.to_primitive()) }) {
-                            edit(key.as_str(), (*options)[i].as_str());
-                            break;
-                        }
-                } },
-            { .enabled = enabled, .show_label = false }));
+        body.push(mat::combo_box({
+            .label    = label.clone(),
+            .items    = rstd::move(choices),
+            .selected = Some(cx::Key { vui::Serial((found ? selected : usize()).to_primitive()) }),
+            .on_selected =
+                cx::Action<void(cx::Key)> {
+                    [options, key = item.key.clone(), edit = actions.edit](cx::Key chosen) {
+                        for (usize i; i < options->len(); ++i)
+                            if (chosen == cx::Key { vui::Serial(i.to_primitive()) }) {
+                                edit(key.as_str(), (*options)[i].as_str());
+                                break;
+                            }
+                    } },
+            .enabled    = enabled,
+            .show_label = false,
+        }));
     } else if (item.kind == RemoteSettingKind::Bool) {
-        body.push(cx::Row { mat::switch_control(
-            label.clone(),
-            value == "true"_str,
-            cx::Action<void(bool)> { [key = item.key.clone(), edit = actions.edit](bool checked) {
+        body.push(cx::Row { mat::switch_control({
+            .label     = label.clone(),
+            .checked   = value == "true"_str,
+            .on_change = cx::Action<void(bool)> { [key  = item.key.clone(),
+                                                   edit = actions.edit](bool checked) {
                 edit(key.as_str(), checked ? "true"_str : "false"_str);
             } },
-            { .enabled = enabled }) });
+            .enabled   = enabled,
+        }) });
     } else if (ranged) {
         const auto n    = max(lo, min(hi, numeric(value, lo)));
         const auto step = numeric(item.step.as_str(), integer ? 1. : .01);
         body.push(cx::Row {
-            mat::slider(label.clone(),
-                        n,
-                        mat::ValueAction {
-                            [key = item.key.clone(), edit = actions.edit, integer](Scalar changed) {
+            mat::slider({
+                            .label     = label.clone(),
+                            .value     = n,
+                            .on_change = mat::ValueAction { [key  = item.key.clone(),
+                                                             edit = actions.edit,
+                                                             integer](Scalar changed) {
                                 auto selected = integer ? rstd::format("{:.0f}", changed)
                                                         : rstd::format("{}", changed);
                                 edit(key.as_str(), selected.as_str());
                             } },
-                        { .input   = { .minimum = lo, .maximum = hi, .step = step > 0 ? step : 0. },
-                          .style   = Some(mat::slider_style(theme, mat::SliderSize::Small)),
-                          .enabled = enabled })
+                            .input = { .minimum = lo, .maximum = hi, .step = step > 0 ? step : 0. },
+                            .style = Some(mat::slider_style(theme, mat::SliderSize::Small)),
+                            .enabled = enabled,
+                        })
                 .weight(1),
             wrap((integer ? rstd::format("{:.0f}", n) : rstd::format("{:.2f}", n)).as_str(),
                  theme,
@@ -328,25 +340,28 @@ auto account_card(DiscoverSnapshot::Source source, DiscoverSnapshot::Ptr browser
             action.push(wrap(description.as_str(), theme, Role::BodyMedium, true));
         const bool enabled = state->ready && ! state->invoking && item.enabled;
         if (item.kind == RemoteActionKind::Browser) {
-            const auto& preferences = cx::read(actions.browser_preferences).value();
+            const auto& preferences = cx::read(actions.browser_preferences);
             auto preferred = preferences->browser_helper(source->id.as_str(), item.id.as_str());
             action.push(browser_login_button(source.clone(), item.id.as_str(), rstd::move(caption),
                 browser.clone(), labels->translations.clone(), String::make(preferred), enabled, false,
                 {actions.invoke, actions.refresh_helpers, actions.select_browser_helper}));
         } else if (item.kind == RemoteActionKind::Form) {
-            action.push(
-                cx::Row { mat::button(rstd::move(caption),
-                                      mat::ClickAction { [form, id = item.id.clone()] {
-                                          (void)form.set(id.clone());
-                                      } },
-                                      { .variant = Variant::FilledTonal, .enabled = enabled }) });
+            action.push(cx::Row { mat::button({
+                .label    = rstd::move(caption),
+                .on_click = mat::ClickAction { [form, id = item.id.clone()] {
+                    (void)form.set(id.clone());
+                } },
+                .enabled  = enabled,
+                .variant  = Variant::FilledTonal,
+            }) });
         } else {
-            action.push(cx::Row {
-                mat::button(rstd::move(caption),
-                            invocation(source.clone(), item.id.as_str(), {}, actions),
-                            { .variant = Variant::FilledTonal,
-                              .enabled = enabled && (item.kind == RemoteActionKind::Invoke ||
-                                                     item.kind == RemoteActionKind::Qr) }) });
+            action.push(cx::Row { mat::button({
+                .label    = rstd::move(caption),
+                .on_click = invocation(source.clone(), item.id.as_str(), {}, actions),
+                .enabled  = enabled && (item.kind == RemoteActionKind::Invoke ||
+                                        item.kind == RemoteActionKind::Qr),
+                .variant  = Variant::FilledTonal,
+            }) });
         }
         methods.push(cx::column(rstd::move(action)).gap(6));
     }
@@ -381,25 +396,27 @@ auto form_dialog(Size window, DiscoverSnapshot::Source source, String action_id,
     auto values   = rstd::rc::make_rc<Vec<rstd::tuple<String, vui::TextEdit>>>();
     for (const auto& field : action->fields.as_slice()) {
         auto       key   = cx::group(cx::Key { field.key.as_str() });
-        auto       edit  = cx::remember<vui::TextEdit>([] {
+        auto       edit  = cx::remember_ref<vui::TextEdit>([] {
             return vui::TextEdit::create(""_str).unwrap();
         });
         const auto model = cx::require(edit.get());
-        const auto value = cx::read(model->value());
+        const auto value = cx::snapshot(model->value());
         if (value.value().composing || (field.required && value.value().text.text().is_empty()))
             complete = false;
         values.get()->push({ field.key.clone(), model->clone() });
         auto label = labels->value(field.label);
         if (label.is_empty()) label = field.key.clone();
         auto field_help = labels->value(field.description);
-        auto body       = cx::elements(
-            { wrap(label.as_str(), theme, Role::LabelLarge),
-              mat::text_field(*model,
-                              { .placeholder    = labels->value(field.placeholder),
-                                .semantic_label = label.clone() },
-                              { .variant = mat::TextFieldVariant::Outlined,
-                                .input   = { .secure = field.secret, .propagate_escape = true },
-                                .size    = mat::TextFieldSize::Small }) });
+        auto body =
+            cx::elements({ wrap(label.as_str(), theme, Role::LabelLarge),
+                           mat::text_field({
+                               .model          = model->clone(),
+                               .placeholder    = labels->value(field.placeholder),
+                               .semantic_label = label.clone(),
+                               .variant        = mat::TextFieldVariant::Outlined,
+                               .input = { .secure = field.secret, .propagate_escape = true },
+                               .size  = mat::TextFieldSize::Small,
+                           }) });
         if (! field_help.is_empty())
             body.push(rich_label(rstd::move(field_help), theme.typography.get(Role::BodySmall),
                 theme.colors.on_surface_variant, RichTextSource::AutoLink));
@@ -424,23 +441,37 @@ auto form_dialog(Size window, DiscoverSnapshot::Source source, String action_id,
     auto content =
         cx::scroll_view(cx::column(rstd::move(fields)).gap(12),
                         { .viewport_layout = { .fit_width = true, .fit_height = true } });
-    return mat::alert_dialog(
-        mat::AlertDialogSlots {
-            .confirm = mat::button(
-                caption.clone(), accept, { .variant = Variant::Text, .enabled = complete }),
-            .dismiss = Some(mat::button(strings::cancel(), close, { .variant = Variant::Text })),
-            .title   = Some(mat::DialogSlot {
-                [caption = caption.clone()](const mat::DialogContentStyle& style) {
-                    return cx::text(caption.as_str()).format(style.text.view()).color(style.color);
-                } }),
-            .body    = Some(mat::DialogSlot { [content](const mat::DialogContentStyle&) {
-                return content;
+    return mat::alert_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = mat::DialogOptions { .width = Some(Scalar(width)) },
+        .title   = Some(
+            mat::DialogSlot { [caption = caption.clone()](const mat::DialogContentStyle& style) {
+                return cx::text(caption.as_str()).format(style.text.view()).color(style.color);
             } }),
-        },
-        cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-            close();
-        } },
-        mat::DialogOptions { .width = Some(Scalar(width)) });
+        .content = Some(mat::DialogSlot { [content](const mat::DialogContentStyle&) {
+            return content;
+        } }),
+        .dismiss_button =
+            [close] {
+                return mat::button({
+                    .label    = strings::cancel(),
+                    .on_click = close,
+                    .variant  = Variant::Text,
+                });
+            },
+        .confirm_button =
+            [caption = caption.clone(), accept, complete] {
+                return mat::button({
+                    .label    = caption.clone(),
+                    .on_click = accept,
+                    .enabled  = complete,
+                    .variant  = Variant::Text,
+                });
+            },
+    });
 }
 
 [[vui::compose]]
@@ -474,23 +505,29 @@ auto browser_dialog(Size window, RemoteLoginView::Ptr login, Labels::Ptr labels,
                   .format(format)
                   .color(busy ? theme.colors.on_surface : theme.colors.error));
     auto content = cx::column(rstd::move(body)).gap(16);
-    return mat::alert_dialog(
-        mat::AlertDialogSlots {
-            .confirm = mat::button(
-                busy ? strings::cancel() : strings::close(), close, { .variant = Variant::Text }),
-            .title = Some(mat::DialogSlot {
-                [title = rstd::move(title)](const mat::DialogContentStyle& style) {
-                    return cx::text(title.as_str()).format(style.text.view()).color(style.color);
-                } }),
-            .body  = Some(mat::DialogSlot { [content](const mat::DialogContentStyle&) {
-                return content;
+    return mat::alert_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = mat::DialogOptions { .outside_press = vui::OutsidePressPolicy::Ignore,
+                                        .width         = Some(Scalar(width)) },
+        .title   = Some(
+            mat::DialogSlot { [title = rstd::move(title)](const mat::DialogContentStyle& style) {
+                return cx::text(title.as_str()).format(style.text.view()).color(style.color);
             } }),
-        },
-        cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-            close();
-        } },
-        mat::DialogOptions { .outside_press = vui::OutsidePressPolicy::Ignore,
-                             .width         = Some(Scalar(width)) });
+        .content = Some(mat::DialogSlot { [content](const mat::DialogContentStyle&) {
+            return content;
+        } }),
+        .confirm_button =
+            [close, busy] {
+                return mat::button({
+                    .label    = busy ? strings::cancel() : strings::close(),
+                    .on_click = close,
+                    .variant  = Variant::Text,
+                });
+            },
+    });
 }
 
 struct QrPainter {
@@ -550,20 +587,30 @@ auto qr_dialog(Size window, RemoteLoginView::Ptr login, Labels::Ptr labels,
             .style(NodeStyleBuilder{}.width(available).build()));
     }
     auto content = cx::column(rstd::move(body)).gap(16);
-    return mat::alert_dialog(
-        mat::AlertDialogSlots {
-            .confirm = mat::button(strings::cancel(), close, { .variant = Variant::Text }),
-            .title = Some(mat::DialogSlot {
-                [title = rstd::move(title)](const mat::DialogContentStyle& style) {
-                    return cx::text(title.as_str()).format(style.text.view()).color(style.color);
-                } }),
-            .body = Some(mat::DialogSlot { [content](const mat::DialogContentStyle&) {
-                return content;
-            } })
-        },
-        cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) { close(); } },
-        mat::DialogOptions { .outside_press = vui::OutsidePressPolicy::Ignore,
-                             .width = Some(Scalar(width)), .layout = { .body_spacing = 16 } });
+    return mat::alert_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = mat::DialogOptions { .outside_press = vui::OutsidePressPolicy::Ignore,
+                                        .width         = Some(Scalar(width)),
+                                        .layout        = { .body_spacing = 16 } },
+        .title   = Some(
+            mat::DialogSlot { [title = rstd::move(title)](const mat::DialogContentStyle& style) {
+                return cx::text(title.as_str()).format(style.text.view()).color(style.color);
+            } }),
+        .content = Some(mat::DialogSlot { [content](const mat::DialogContentStyle&) {
+            return content;
+        } }),
+        .confirm_button =
+            [close] {
+                return mat::button({
+                    .label    = strings::cancel(),
+                    .on_click = close,
+                    .variant  = Variant::Text,
+                });
+            },
+    });
 }
 } // namespace
 
@@ -572,8 +619,8 @@ auto remote_manage(Size window, DiscoverSnapshot::Ptr browser, RemoteManageSnaps
                    PluginTranslations::Ptr translations, ThumbnailStore* images, Scalar scale,
                    RemoteManageActions actions) -> cx::Element {
     if (! state->opened && ! state->login) return {};
-    const auto  theme  = cx::require(mat::current_theme());
-    auto        locale = cx::require(cx::current_locale()).message_locale;
+    const auto  theme  = mat::current_theme();
+    auto        locale = cx::current_locale().message_locale;
     const auto  labels = Labels::Ptr::make(Labels { translations.clone(), locale.clone(), theme });
     cx::Element page, form_layer;
     if (state->opened && state->source) {
@@ -586,7 +633,7 @@ auto remote_manage(Size window, DiscoverSnapshot::Ptr browser, RemoteManageSnaps
         const auto page_width = compact ? window.width : min(Scalar(400), window.width);
         const auto width      = max(Scalar(1), min(Scalar(720), page_width - 32));
         auto       form       = cx::state(String {});
-        auto       current    = cx::read(form.value()).value().clone();
+        auto       current    = form.get();
         auto       close_form = mat::ClickAction { [form] {
             (void)form.set(String {});
         } };
@@ -594,113 +641,139 @@ auto remote_manage(Size window, DiscoverSnapshot::Ptr browser, RemoteManageSnaps
         if (selected && selected->visible)
             form_layer = form_dialog(
                 window, source.clone(), selected->id.clone(), labels.clone(), actions, close_form);
-        const auto body = mat::combo_box_host(cx::Content { [browser = browser.clone(),
-                                                             state   = state.clone(),
-                                                             source  = source.clone(),
-                                                             width,
-                                                             translations = translations.clone(),
-                                                             locale       = locale.clone(),
-                                                             images,
-                                                             scale,
-                                                             form,
-                                                             actions] [[vui::compose]] {
-            return mat::tooltip_host(cx::Content { [browser = browser.clone(),
-                                                    state   = state.clone(),
-                                                    source  = source.clone(),
-                                                    width,
-                                                    translations = translations.clone(),
-                                                    locale       = locale.clone(),
-                                                    images,
-                                                    scale,
-                                                    form,
-                                                    actions] [[vui::compose]] {
-                const auto current = cx::require(mat::current_theme());
-                const auto label =
-                    Labels::Ptr::make(Labels { translations.clone(), locale.clone(), current });
-                Vec<cx::Element> body;
-                const bool account = ! source->statuses.is_empty() || ! source->actions.is_empty();
-                if (account) {
-                    body.push(group_title(account_title(*source, *label), current));
-                    body.push(account_card(source.clone(),
-                                           browser.clone(),
-                                           state.clone(),
-                                           label.clone(),
-                                           width,
-                                           images,
-                                           scale,
-                                           form,
-                                           actions));
-                }
-                for (usize i; i < source->settings.len();) {
-                    const auto& first = source->settings[i];
-                    auto        group = label->value(first.group_label);
-                    if (group.is_empty()) group = strings::general();
-                    body.push(group_title(rstd::move(group), current));
-                    Vec<cx::Element> fields;
-                    while (i < source->settings.len() && source->settings[i].group == first.group) {
-                        const auto  index = i++;
-                        const auto& field = source->settings[index];
-                        auto        key   = cx::group(cx::Key { field.key.as_str() });
-                        fields.push(setting_field(
-                            source.clone(), index, state.clone(), label.clone(), actions));
-                    }
-                    body.push(cx::Column { cx::column(rstd::move(fields))
-                                               .style(NodeStyleBuilder {}
-                                                          .width(width - 32)
-                                                          .gap(2)
-                                                          .horizontal(Alignment::Center)
-                                                          .build()) }
-                                  .style(NodeStyleBuilder {}
-                                             .width(width)
-                                             .radius(16)
-                                             .background(current.colors.surface_container)
-                                             .build()));
-                }
-                if (state->saving) {
-                    body.push(spacer(8));
-                    body.push(
-                        cx::Row { cx::native(vui::LayoutKind::Leaf).weight(1),
-                                  mat::circular_progress_indicator(
-                                      { .extent = Some(Scalar(18)), .label = strings::saving() }),
-                                  wrap(strings::saving().as_str(), current, Role::BodySmall, true) }
-                            .gap(8));
-                }
-                if (! account && source->settings.is_empty() && ! browser->loading) {
-                    body.push(spacer(48));
-                    body.push(wrap(strings::empty().as_str(), current, Role::BodyMedium, true, true)
-                                  .style(NodeStyleBuilder {}.width(width).build()));
-                }
-                return cx::scroll_view(
-                    cx::column(rstd::move(body))
-                        .style(
-                            NodeStyleBuilder {}.width(width).horizontal(Alignment::Center).build()),
-                    { .motion          = { .enabled = true, .synchronous_drag = true },
-                      .viewport_layout = { .fit_width = true, .fit_height = true } });
-            } });
-        } });
-        auto       bar  = mat::top_app_bar(
-            { .title = title.clone(),
-              .navigation =
-                  Some(mat::ButtonSlot { [close = actions.close](const mat::ButtonContentScope&) {
-                      return mat::icon_button(
-                          l10n::library::back(), icons::slot(icons::arrow_back()), close);
-                  } }) },
-            { .container_color = Some(vui::Color(theme.colors.surface)) });
-        page = mat::page_dialog(
-            { rstd::move(body), Some(rstd::move(bar)) },
-            cx::Action<void(vui::PopupCloseReason)> {
-                [close = actions.close](vui::PopupCloseReason) {
-                    close();
-                } },
-            { .presentation   = compact ? mat::PageDialogPresentation::FillContent
-                                        : mat::PageDialogPresentation::Centered,
-              .modal          = true,
-              .content_insets = { 16, 4, 16, 24 },
-              .width          = compact ? None<Scalar>() : Some(Scalar(page_width)),
-              .max_height     = compact ? None<Scalar>() : Some(window.height * .8),
-              .scrim          = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
-              .shape = Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-              .label = Some(rstd::move(title)) });
+        const auto body = mat::combo_box_host({
+            .content = cx::Content { [browser = browser.clone(),
+                                      state   = state.clone(),
+                                      source  = source.clone(),
+                                      width,
+                                      translations = translations.clone(),
+                                      locale       = locale.clone(),
+                                      images,
+                                      scale,
+                                      form,
+                                      actions] [[vui::compose]] {
+                return mat::tooltip_host({
+                    .content = cx::Content { [browser = browser.clone(),
+                                              state   = state.clone(),
+                                              source  = source.clone(),
+                                              width,
+                                              translations = translations.clone(),
+                                              locale       = locale.clone(),
+                                              images,
+                                              scale,
+                                              form,
+                                              actions] [[vui::compose]] {
+                        const auto current = mat::current_theme();
+                        const auto label   = Labels::Ptr::make(
+                            Labels { translations.clone(), locale.clone(), current });
+                        Vec<cx::Element> body;
+                        const bool       account =
+                            ! source->statuses.is_empty() || ! source->actions.is_empty();
+                        if (account) {
+                            body.push(group_title(account_title(*source, *label), current));
+                            body.push(account_card(source.clone(),
+                                                   browser.clone(),
+                                                   state.clone(),
+                                                   label.clone(),
+                                                   width,
+                                                   images,
+                                                   scale,
+                                                   form,
+                                                   actions));
+                        }
+                        for (usize i; i < source->settings.len();) {
+                            const auto& first = source->settings[i];
+                            auto        group = label->value(first.group_label);
+                            if (group.is_empty()) group = strings::general();
+                            body.push(group_title(rstd::move(group), current));
+                            Vec<cx::Element> fields;
+                            while (i < source->settings.len() &&
+                                   source->settings[i].group == first.group) {
+                                const auto  index = i++;
+                                const auto& field = source->settings[index];
+                                auto        key   = cx::group(cx::Key { field.key.as_str() });
+                                fields.push(setting_field(
+                                    source.clone(), index, state.clone(), label.clone(), actions));
+                            }
+                            body.push(cx::Column { cx::column(rstd::move(fields))
+                                                       .style(NodeStyleBuilder {}
+                                                                  .width(width - 32)
+                                                                  .gap(2)
+                                                                  .horizontal(Alignment::Center)
+                                                                  .build()) }
+                                          .style(NodeStyleBuilder {}
+                                                     .width(width)
+                                                     .radius(16)
+                                                     .background(current.colors.surface_container)
+                                                     .build()));
+                        }
+                        if (state->saving) {
+                            body.push(spacer(8));
+                            body.push(cx::Row {
+                                cx::native(vui::LayoutKind::Leaf).weight(1),
+                                mat::circular_progress_indicator(
+                                    { .extent = Some(Scalar(18)), .label = strings::saving() }),
+                                wrap(strings::saving().as_str(), current, Role::BodySmall, true) }
+                                          .gap(8));
+                        }
+                        if (! account && source->settings.is_empty() && ! browser->loading) {
+                            body.push(spacer(48));
+                            body.push(wrap(strings::empty().as_str(),
+                                           current,
+                                           Role::BodyMedium,
+                                           true,
+                                           true)
+                                          .style(NodeStyleBuilder {}.width(width).build()));
+                        }
+                        return cx::scroll_view(
+                            cx::column(rstd::move(body))
+                                .style(NodeStyleBuilder {}
+                                           .width(width)
+                                           .horizontal(Alignment::Center)
+                                           .build()),
+                            { .motion          = { .enabled = true, .synchronous_drag = true },
+                              .viewport_layout = { .fit_width = true, .fit_height = true } });
+                    } },
+                });
+            } },
+        });
+        auto       bar  = mat::top_app_bar({
+            .title   = title.clone(),
+            .options = { .container_color = Some(vui::Color(theme.colors.surface)) },
+            .navigation =
+                Some(mat::ButtonSlot { [close = actions.close](const mat::ButtonContentScope&) {
+                    return mat::icon_button({
+                        .label    = l10n::library::back(),
+                        .on_click = close,
+                        .content  = icons::slot(icons::arrow_back()),
+                    });
+                } }),
+        });
+        page            = mat::page_dialog({
+            .on_dismiss_request =
+                cx::Action<void(vui::PopupCloseReason)> {
+                    [close = actions.close](vui::PopupCloseReason) {
+                        close();
+                    } },
+            .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
+                                                   : mat::PageDialogPresentation::Centered,
+                         .modal          = true,
+                         .content_insets = { 16, 4, 16, 24 },
+                         .width          = compact ? None<Scalar>() : Some(Scalar(page_width)),
+                         .max_height     = compact ? None<Scalar>() : Some(window.height * .8),
+                         .scrim = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
+                         .shape =
+                             Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
+                         .label = Some(rstd::move(title)) },
+            .app_bar =
+                [item = rstd::move(bar)] {
+                    return item;
+                },
+            .content =
+                [item = rstd::move(body)] {
+                    return item;
+                },
+        });
     }
     cx::Element login_layer;
     if (state->login) {

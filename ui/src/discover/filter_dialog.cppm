@@ -148,16 +148,21 @@ auto dismiss(Close close) -> cx::Action<void(vui::PopupCloseReason)> {
 
 [[vui::compose]]
 auto action_button(String label, Close action, bool enabled = true) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     auto style = mat::button_style(theme, mat::ButtonVariant::Text);
     const auto metrics = mat::button_metrics(theme, mat::ButtonSize::Small);
     style.minimum_width = 88;
     style.container_height = metrics.height;
     style.minimum_interactive_size = metrics.height;
     style.content_padding = metrics.padding;
-    return mat::button(rstd::move(label), action,
-        {.variant = mat::ButtonVariant::Text, .enabled = enabled, .style = Some(style),
-         .size = Some(mat::ButtonSize::Small)});
+    return mat::button({
+        .label    = rstd::move(label),
+        .on_click = action,
+        .enabled  = enabled,
+        .variant  = mat::ButtonVariant::Text,
+        .style    = Some(style),
+        .size     = Some(mat::ButtonSize::Small),
+    });
 }
 
 [[vui::compose]]
@@ -168,7 +173,10 @@ auto scroll_body(cx::Element child, Scalar max_height) -> cx::Element {
          .viewport_layout = {.fit_width = true, .fit_height = true}})
         .style(NodeStyleBuilder{}.max_height(max_height).horizontal(Alignment::Stretch).build())
         .reference(scroll_node);
-    return mat::interactive_scrollbar(rstd::move(scroll), scroll_node);
+    return mat::interactive_scrollbar({
+        .viewport = rstd::move(scroll),
+        .scroll   = scroll_node,
+    });
 }
 
 [[vui::compose]]
@@ -183,21 +191,30 @@ auto combo(View view, const DiscoverFilter* field, String label) -> cx::Element 
         items.push({key, view->translate(option.label)});
         if (contains(current.required, option.value.as_str())) selected = key;
     }
-    return mat::combo_box(rstd::move(label), rstd::move(items), Some(rstd::move(selected)),
-        cx::Action<void(cx::Key)>{[view, id = filter.id.clone()](cx::Key key) {
-            view->change(id.as_str(), [&](DiscoverFilters& next, const DiscoverFilter& fresh) {
-                if (key == cx::Key{vui::Serial(0)}) {
-                    assign_one(next, fresh, None<ref<str>>());
-                    return;
-                }
-                for (const auto& option : fresh.options.as_slice()) {
-                    if (key != cx::Key{option.value.as_str()}) continue;
-                    assign_one(next, fresh, Some(option.value.as_str()));
-                    return;
-                }
-            });
-        }}, {.max_popup_height = Some(Scalar(320)), .show_label = false})
-        .layout(vui::LayoutStyle{.horizontal = Alignment::Stretch});
+    return mat::combo_box(
+               {
+                   .label            = rstd::move(label),
+                   .items            = rstd::move(items),
+                   .selected         = Some(rstd::move(selected)),
+                   .on_selected      = cx::Action<void(cx::Key)> { [view, id = filter.id.clone()](
+                                                                       cx::Key key) {
+                       view->change(id.as_str(),
+                                    [&](DiscoverFilters& next, const DiscoverFilter& fresh) {
+                                        if (key == cx::Key { vui::Serial(0) }) {
+                                            assign_one(next, fresh, None<ref<str>>());
+                                            return;
+                                        }
+                                        for (const auto& option : fresh.options.as_slice()) {
+                                            if (key != cx::Key { option.value.as_str() }) continue;
+                                            assign_one(next, fresh, Some(option.value.as_str()));
+                                            return;
+                                        }
+                                    });
+                   } },
+                   .max_popup_height = Some(Scalar(320)),
+                   .show_label       = false,
+               })
+        .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch });
 }
 
 [[vui::compose]]
@@ -212,8 +229,13 @@ auto toggle_row(View view, const DiscoverFilter* field, SelectedFilter active, c
     const bool enabled = !filter.options.is_empty();
     const bool checked = enabled && contains(current.required, filter.options[usize{}].value.as_str());
     const bool requires_confirmation = !view->translate(filter.confirmation).is_empty();
-    auto control = mat::switch_control(rstd::move(title), checked,
-        cx::Action<void(bool)>{[view, id = filter.id.clone(), active, requires_confirmation](bool next) {
+    auto       control               = mat::switch_control({
+        .label     = rstd::move(title),
+        .checked   = checked,
+        .on_change = cx::Action<void(bool)> { [view,
+                                               id = filter.id.clone(),
+                                               active,
+                                               requires_confirmation](bool next) {
             if (next && requires_confirmation) {
                 (void)active.set(Some(cx::Key{id.as_str()}));
                 return;
@@ -222,7 +244,9 @@ auto toggle_row(View view, const DiscoverFilter* field, SelectedFilter active, c
                 if (!fresh.options.is_empty())
                     assign_one(values, fresh, next ? Some(fresh.options[usize{}].value.as_str()) : None<ref<str>>());
             });
-        }}, {.enabled = enabled});
+        } },
+        .enabled   = enabled,
+    });
     return cx::Row{cx::column(rstd::move(labels)).layout({.gap = 2, .weight = 1}),
                    cx::Stack{rstd::move(control)}.layout({.vertical = Alignment::Center})}
         .layout(vui::LayoutStyle{.gap = 12, .horizontal = Alignment::Stretch});
@@ -240,14 +264,17 @@ auto match_mode(View view, const DiscoverFilter* field) -> cx::Element {
         if (value != "any"_str && value != "all"_str) continue;
         segments.push({cx::Key{value}, value == "any"_str ? tr::match_any() : tr::match_all(), value == selected});
     }
-    return mat::single_choice_segmented_button_row(rstd::move(segments),
-        cx::Action<void(cx::Key)>{[view, id = filter.id.clone()](cx::Key key) {
+    return mat::single_choice_segmented_button_row({
+        .items       = rstd::move(segments),
+        .on_selected = cx::Action<void(cx::Key)> { [view, id = filter.id.clone()](cx::Key key) {
             view->change(id.as_str(), [&](DiscoverFilters& next, const DiscoverFilter& fresh) {
                 for (const auto& mode : fresh.match_modes.as_slice())
                     if (cx::Key{mode.as_str()} == key)
                         (void)next.match_modes.insert(fresh.id.clone(), mode.clone());
             }, false);
-        }}, {.size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false});
+        } },
+        .options     = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
+    });
 }
 
 auto chip_flow(Vec<cx::Element> chips, Scalar gap) -> cx::Element {
@@ -274,9 +301,14 @@ auto multi_row(View view, const DiscoverFilter* field, SelectedFilter active, co
     if (filter.match_modes.len() > usize(1))
         headings.push(cx::Stack{match_mode(view, field)}.layout({.vertical = Alignment::Center}));
     if (!inline_values)
-        headings.push(mat::icon_button(tr::edit_filter_values(), icons::slot(icons::edit()),
-            mat::ClickAction{[active, id = filter.id.clone()] { (void)active.set(Some(cx::Key{id.as_str()})); }},
-            {.size = mat::ButtonSize::Small}));
+        headings.push(mat::icon_button({
+            .label    = tr::edit_filter_values(),
+            .on_click = mat::ClickAction { [active, id = filter.id.clone()] {
+                (void)active.set(Some(cx::Key { id.as_str() }));
+            } },
+            .size     = mat::ButtonSize::Small,
+            .content  = icons::slot(icons::edit()),
+        }));
     auto rows = cx::elements({cx::row(rstd::move(headings)).layout(vui::LayoutStyle{.horizontal = Alignment::Stretch})});
     const auto description = view->translate(filter.description);
     if (!description.is_empty())
@@ -286,13 +318,21 @@ auto multi_row(View view, const DiscoverFilter* field, SelectedFilter active, co
         for (const auto& option : filter.options.as_slice()) {
             const auto key = cx::Key{option.value.as_str()};
             const auto group = cx::group(key);
-            chips.push(mat::filter_chip({.label = view->translate(option.label)},
-                contains(current.required, option.value.as_str()),
-                mat::ClickAction{[view, id = filter.id.clone(), value = option.value.clone()] {
-                    view->change(id.as_str(), [&](DiscoverFilters& next, const DiscoverFilter&) {
-                        toggle(next, value.as_str(), false);
-                    });
-                }}, {.show_selection_indicator = true}).key(key));
+            chips.push(mat::filter_chip(
+                           {
+                               .label    = view->translate(option.label),
+                               .selected = contains(current.required, option.value.as_str()),
+                               .on_click = mat::ClickAction { [view,
+                                                               id    = filter.id.clone(),
+                                                               value = option.value.clone()] {
+                                   view->change(id.as_str(),
+                                                [&](DiscoverFilters& next, const DiscoverFilter&) {
+                                                    toggle(next, value.as_str(), false);
+                                                });
+                               } },
+                               .show_selection_indicator = true,
+                           })
+                           .key(key));
         }
     } else {
         for (bool excluded : {false, true})
@@ -306,7 +346,7 @@ auto multi_row(View view, const DiscoverFilter* field, SelectedFilter active, co
 
 [[vui::compose]]
 auto filter_content(View view, SelectedFilter active) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     Vec<cx::Element> rows;
     for (const auto& filter : view->source->filters.as_slice()) {
         const auto key = cx::Key{filter.id.as_str()};
@@ -344,14 +384,25 @@ auto confirm_toggle(View view, const DiscoverFilter* field, Close close) -> cx::
     auto dialog = options(280, false);
     dialog.width = None<Scalar>();
     dialog.fit_width = true;
-    return mat::alert_dialog(
-        {.confirm = action_button(tr::filter_ok(), accept), .dismiss = Some(action_button(tr::cancel(), close)),
-         .title = Some(title_slot(view->translate(filter.title))),
-         .body = Some(mat::DialogSlot{[message = view->translate(filter.confirmation)](const mat::DialogContentStyle& style) {
-             auto format = style.text.view();
-             format.wrap = vui::TextWrap::Word;
-             return cx::text(message.as_str()).format(format).color(style.color);
-         }})}, dismiss(close), dialog);
+    return mat::alert_dialog({
+        .on_dismiss_request = dismiss(close),
+        .options            = rstd::move(dialog),
+        .title              = Some(title_slot(view->translate(filter.title))),
+        .content            = Some(mat::DialogSlot {
+            [message = view->translate(filter.confirmation)](const mat::DialogContentStyle& style) {
+                auto format = style.text.view();
+                format.wrap = vui::TextWrap::Word;
+                return cx::text(message.as_str()).format(format).color(style.color);
+            } }),
+        .dismiss_button =
+            [close] {
+                return action_button(tr::cancel(), close);
+            },
+        .confirm_button =
+            [accept] {
+                return action_button(tr::filter_ok(), accept);
+            },
+    });
 }
 
 struct PickerSelection {
@@ -369,8 +420,9 @@ auto tag_picker(View view, const DiscoverFilter* field, Scalar window_width, Clo
     const auto current_values = selected_values(view->data->filters, filter);
     const auto draft = cx::state(pending(current_values.clone()));
     const auto tab = cx::state(false);
-    const auto& values = *cx::read(draft.value()).value().values;
-    const bool excluded = filter.supports_exclusion && cx::read(tab.value()).value();
+    const auto snapshot = cx::snapshot(draft);
+    const auto& values = *snapshot.value().values;
+    const bool excluded = filter.supports_exclusion && tab.get();
     const bool changed = !same_values(values.required, current_values.required) ||
                          !same_values(values.excluded, current_values.excluded);
     const auto apply = Close{[view, draft, id = filter.id.clone(), close] {
@@ -405,23 +457,35 @@ auto tag_picker(View view, const DiscoverFilter* field, Scalar window_width, Clo
                     Vec<mat::TabItem> tabs;
                     tabs.push({cx::Key{"include"_str}, tr::include(), Close{[tab] { (void)tab.set(false); }}});
                     tabs.push({cx::Key{"exclude"_str}, tr::exclude(), Close{[tab] { (void)tab.set(true); }}});
-                    rows.push(mat::primary_tab_row(Index(excluded), rstd::move(tabs),
-                        {.container_color = Some(vui::Color{0, 0, 0, 0})}));
+                    rows.push(mat::primary_tab_row({
+                        .selected_index = Index(excluded),
+                        .items          = rstd::move(tabs),
+                        .options        = { .container_color = Some(vui::Color { 0, 0, 0, 0 }) },
+                    }));
                 }
-                const auto& current = *cx::read(draft.value()).value().values;
+                const auto snapshot = cx::snapshot(draft);
+                const auto& current = *snapshot.value().values;
                 Vec<cx::Element> chips;
                 for (const auto& option : field.options.as_slice()) {
                     const auto key = cx::Key{option.value.as_str()};
                     const auto group = cx::group(key);
-                    chips.push(mat::filter_chip({.label = view->translate(option.label)},
-                        contains(excluded ? current.excluded : current.required, option.value.as_str()),
-                        Close{[draft, excluded, value = option.value.clone()] {
-                            (void)draft.update([&](const PickerSelection& old) {
-                                auto next = old.values->clone();
-                                toggle(next, value.as_str(), excluded);
-                                return pending(rstd::move(next));
-                            });
-                        }}, {.show_selection_indicator = true}).key(key));
+                    chips.push(
+                        mat::filter_chip(
+                            {
+                                .label    = view->translate(option.label),
+                                .selected = contains(excluded ? current.excluded : current.required,
+                                                     option.value.as_str()),
+                                .on_click =
+                                    Close { [draft, excluded, value = option.value.clone()] {
+                                        (void)draft.update([&](const PickerSelection& old) {
+                                            auto next = old.values->clone();
+                                            toggle(next, value.as_str(), excluded);
+                                            return pending(rstd::move(next));
+                                        });
+                                    } },
+                                .show_selection_indicator = true,
+                            })
+                            .key(key));
                 }
                 if (chips.is_empty()) rows.push(cx::text(tr::filter_no_values().as_str()));
                 else rows.push(chip_flow(rstd::move(chips), 8));
@@ -431,11 +495,24 @@ auto tag_picker(View view, const DiscoverFilter* field, Scalar window_width, Clo
         }};
     auto dialog = options(max(Scalar(1), min(Scalar(330), window_width - 48)), false);
     dialog.layout.body_padding = {16, 0, 16, 0};
-    return mat::alert_dialog(
-        {.confirm = action_button(tr::filter_apply(), apply, changed), .dismiss = Some(action_button(tr::cancel(), close)),
-         .title = Some(title_slot(view->translate(filter.title))), .body = Some(rstd::move(body)),
-         .auxiliary_action = Some(action_button(tr::filter_reset(), reset, changed))},
-        dismiss(close), dialog);
+    return mat::alert_dialog({
+        .on_dismiss_request = dismiss(close),
+        .options            = rstd::move(dialog),
+        .title              = Some(title_slot(view->translate(filter.title))),
+        .content            = Some(rstd::move(body)),
+        .auxiliary_action =
+            [changed, reset] {
+                return action_button(tr::filter_reset(), reset, changed);
+            },
+        .dismiss_button =
+            [close] {
+                return action_button(tr::cancel(), close);
+            },
+        .confirm_button =
+            [changed, apply] {
+                return action_button(tr::filter_apply(), apply, changed);
+            },
+    });
 }
 } // namespace
 
@@ -446,20 +523,34 @@ auto discover_filter_dialog(Scalar width, DiscoverSnapshot::Ptr data, DiscoverSn
     auto view = make_rc<FilterView>(
         FilterView{snapshot, rstd::move(data), rstd::move(source), rstd::move(translations), locale.clone(), apply});
     const auto active = cx::state(None<cx::Key>());
-    const auto selected_value = cx::read(active.value());
+    const auto selected_value = cx::snapshot(active.value());
     const auto& selected = selected_value.value();
     const auto close_child = Close{[active] { (void)active.set(None<cx::Key>()); }};
     auto layout = options(max(Scalar(1), min(Scalar(440), width - 48)), true);
     layout.layout.body_padding = {16, 4, 16, 4};
-    auto parent = mat::combo_box_host(
-        cx::Content{[view, active] [[vui::compose]] { return scroll_body(filter_content(view, active), 520); }},
-        mat::ComboBoxHostContent{[layout = rstd::as<rstd::clone::Clone>(layout).clone(), close] [[vui::compose]]
-            (cx::Element body, Vec<cx::Element> menu_layers) {
-                return mat::alert_dialog(
-                    {.confirm = action_button(tr::close(), close), .title = Some(title_slot(tr::filters())),
-                     .body = Some(mat::DialogSlot{[body = rstd::move(body)](const mat::DialogContentStyle&) { return body; }}),
-                     .overlays = rstd::move(menu_layers)}, dismiss(close), layout);
-            }});
+    auto             parent    = mat::combo_box_host({
+        .content = cx::Content { [view, active] [[vui::compose]] {
+            return scroll_body(filter_content(view, active), 520);
+        } },
+        .host = mat::ComboBoxHostContent { [layout = rstd::as<rstd::clone::Clone>(layout).clone(),
+                                            close] [[vui::compose]] (
+                                               cx::Element body, Vec<cx::Element> menu_layers) {
+            return mat::alert_dialog({
+                .on_dismiss_request = dismiss(close),
+                .options            = rstd::as<rstd::clone::Clone>(layout).clone(),
+                .overlays           = rstd::move(menu_layers),
+                .title              = Some(title_slot(tr::filters())),
+                .content            = Some(
+                    mat::DialogSlot { [body = rstd::move(body)](const mat::DialogContentStyle&) {
+                        return body;
+                    } }),
+                .confirm_button =
+                    [close] {
+                        return action_button(tr::close(), close);
+                    },
+            });
+        } },
+    });
     Vec<cx::Element> overlays;
     if (selected) for (const auto& filter : view->source->filters.as_slice()) {
         if (cx::Key{filter.id.as_str()} != *selected) continue;

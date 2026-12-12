@@ -21,7 +21,7 @@ namespace mat = vui::material3;
 namespace strings = waywallen::vui_ui::l10n::library;
 
 namespace waywallen::vui_ui {
-export auto detail_type_label(ref<str> value) -> String {
+export [[vui::compose]] auto detail_type_label(ref<str> value) -> String {
     if (value == "image"_str) return strings::type_image();
     if (value == "video"_str) return strings::type_video();
     if (value == "scene"_str) return strings::type_scene();
@@ -51,7 +51,7 @@ struct Entry {
 export [[vui::compose]]
 auto detail_info_row(String label, String value, bool tertiary, const mat::Theme& theme) -> cx::Element {
     auto value_key = cx::group(cx::Key{value.as_str()});
-    auto model = cx::remember<vui::TextEdit>([&] {
+    auto model = cx::remember_ref<vui::TextEdit>([&] {
         return vui::TextEdit::create(value.as_str(), {.single_line = false}).unwrap();
     });
     auto caption = theme.typography.get(mat::TypographyRole::LabelMedium).format();
@@ -94,8 +94,8 @@ auto wallpaper_info(Size window, DetailSnapshot::Ptr detail, WallpaperLabelInput
     add(strings::info_update(), strings::info_update_available(), row.update_available, true);
     if (row.width != u32()) add(strings::info_width(), rstd::format("{}", row.width));
     if (row.height != u32()) add(strings::info_height(), rstd::format("{}", row.height));
-    const auto labels = WallpaperLabels{cx::read(label_inputs.source).value().clone(),
-        cx::read(label_inputs.translations).value().clone(), cx::require(cx::current_locale()).message_locale};
+    const auto labels = WallpaperLabels{cx::read(label_inputs.source),
+        cx::read(label_inputs.translations), cx::current_locale().message_locale};
     add(strings::info_rating(), labels.value(row.content_rating.as_str()), !row.content_rating.is_empty());
     String tags;
     for (const auto& tag : row.tags) {
@@ -112,7 +112,7 @@ auto wallpaper_info(Size window, DetailSnapshot::Ptr detail, WallpaperLabelInput
         add(strings::info_overrides(), rstd::move(text));
     }
 
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     Vec<cx::Element> rows;
     for (const auto& info : fields) {
         auto key = cx::group(cx::Key{info.caption.as_str()});
@@ -120,22 +120,43 @@ auto wallpaper_info(Size window, DetailSnapshot::Ptr detail, WallpaperLabelInput
     }
     const bool compact = window.width < mat::adaptive::MediumWidthLowerBound;
     auto title = strings::info_title();
-    auto bar = mat::top_app_bar({.title = title.clone(),
-        .navigation = Some(mat::ButtonSlot{[close](const mat::ButtonContentScope&) {
-            return mat::icon_button(strings::back(), icons::slot(icons::arrow_back()), close);
-        }})}, {.container_color = Some(vui::Color(theme.colors.surface))});
+    auto       bar     = mat::top_app_bar({
+        .title      = title.clone(),
+        .options    = { .container_color = Some(vui::Color(theme.colors.surface)) },
+        .navigation = Some(mat::ButtonSlot { [close](const mat::ButtonContentScope&) {
+            return mat::icon_button({
+                .label    = strings::back(),
+                .on_click = close,
+                .content  = icons::slot(icons::arrow_back()),
+            });
+        } }),
+    });
     auto scroll = cx::scroll_view(cx::column(rstd::move(rows)).gap(10),
         {.motion = {.enabled = true, .synchronous_drag = true},
          .viewport_layout = {.fit_width = true, .fit_height = !compact}});
-    return mat::page_dialog({rstd::move(scroll), Some(rstd::move(bar))},
-        cx::Action<void(vui::PopupCloseReason)>{[close](vui::PopupCloseReason) { close(); }},
-        {.presentation = compact ? mat::PageDialogPresentation::FillContent : mat::PageDialogPresentation::Centered,
-         .modal = true,
-         .content_insets = {16, 12, 16, 24},
-         .width = compact ? None<Scalar>() : Some(Scalar(400)),
-         .max_height = compact ? None<Scalar>() : Some(window.height * .8),
-         .scrim = compact ? Some(vui::Color{0, 0, 0, 0}) : None<vui::Color>(),
-         .shape = Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-         .label = Some(rstd::move(title))});
+    return mat::page_dialog({
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
+                                               : mat::PageDialogPresentation::Centered,
+                     .modal          = true,
+                     .content_insets = { 16, 12, 16, 24 },
+                     .width          = compact ? None<Scalar>() : Some(Scalar(400)),
+                     .max_height     = compact ? None<Scalar>() : Some(window.height * .8),
+                     .scrim = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
+                     .shape =
+                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
+                     .label = Some(rstd::move(title)) },
+        .app_bar =
+            [item = rstd::move(bar)] {
+                return item;
+            },
+        .content =
+            [item = rstd::move(scroll)] {
+                return item;
+            },
+    });
 }
 }

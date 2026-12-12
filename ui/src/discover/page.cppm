@@ -108,13 +108,19 @@ auto selector_row(ref<str> key, String label, ref<str> value, bool active, Index
                   cx::Action<void(ref<str>)> select, mat::ClickAction close)
     -> cx::Element {
     return mat::dropdown_menu_item(
-               { .label = rstd::move(label), .selected_leading = Some(selected_mark()) },
-               mat::ClickAction { [close, active, select, value = String::make(value)] {
-                   close();
-                   if (! active) select(value.as_str());
-               } },
-               { .selected = Some(bool(active)), .position = {index, count}, .item_height = Some(Scalar(48)) })
-        .key(cx::Key{key});
+               {
+                   .label = rstd::move(label),
+                   .on_click =
+                       mat::ClickAction { [close, active, select, value = String::make(value)] {
+                           close();
+                           if (! active) select(value.as_str());
+                       } },
+                   .selected         = Some(bool(active)),
+                   .position         = { index, count },
+                   .item_height      = Some(Scalar(48)),
+                   .selected_leading = Some(selected_mark()),
+               })
+        .key(cx::Key { key });
 }
 
 [[vui::compose]]
@@ -154,24 +160,43 @@ auto selectors(cx::NodeRef anchor, Dialog kind, DiscoverSnapshot::Ptr snapshot,
                                    index++, count, inputs.sort, close));
         }
     }
-    auto group = mat::dropdown_menu_group(rstd::move(rows), {.item_spacing = 2});
-    return mat::dropdown_menu(true, rstd::move(anchor), cx::elements({rstd::move(group)}),
-        cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) { close(); } });
+    auto group = mat::dropdown_menu_group({
+        .items   = rstd::move(rows),
+        .options = { .item_spacing = 2 },
+    });
+    return mat::dropdown_menu({
+        .expanded = true,
+        .anchor   = rstd::move(anchor),
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .content =
+            [items = cx::column(cx::elements({ rstd::move(group) }))] {
+                return items;
+            },
+    });
 }
 
 [[vui::compose]]
 auto selector_chip(String label, cx::NodeRef anchor, DialogState dialog, Dialog open,
                    Scalar max_width, bool enabled = true) -> cx::Element {
     return mat::assist_chip(
-        { .label = rstd::move(label),
-          .trailing = Some(mat::ChipSlot{[](const mat::ChipContentScope& scope) {
-              return dropdown_mark(scope.icon_size, scope.color);
-          }}) },
-        mat::ClickAction{[dialog, open] { (void)dialog.set(open); }},
-        { .enabled = enabled, .content_padding = Some(vui::Insets{12, 0, 8, 0}),
-          .spacing = Some(Scalar(4)), .minimum_interactive_size = Some(Scalar(32)) })
+               {
+                   .label                    = rstd::move(label),
+                   .on_click                 = mat::ClickAction { [dialog, open] {
+                       (void)dialog.set(open);
+                   } },
+                   .enabled                  = enabled,
+                   .content_padding          = Some(vui::Insets { 12, 0, 8, 0 }),
+                   .spacing                  = Some(Scalar(4)),
+                   .minimum_interactive_size = Some(Scalar(32)),
+                   .trailing = Some(mat::ChipSlot { [](const mat::ChipContentScope& scope) {
+                       return dropdown_mark(scope.icon_size, scope.color);
+                   } }),
+               })
         .reference(rstd::move(anchor))
-        .style(NodeStyleBuilder{}.max_width(max_width).vertical(Alignment::Center).build());
+        .style(NodeStyleBuilder {}.max_width(max_width).vertical(Alignment::Center).build());
 }
 
 [[vui::compose]]
@@ -216,31 +241,51 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
         items.push(spacer(toolbar_gap, 0));
     }
     if (search_shown) {
-        const auto edit   = cx::remember<vui::TextEdit>([initial = data.query.clone()] {
+        const auto edit   = cx::remember_ref<vui::TextEdit>([initial = data.query.clone()] {
             return vui::TextEdit::create(initial.as_str()).unwrap();
         });
         const auto input  = cx::require(edit.get());
-        items.push(mat::search_chip(*input, {
-            .placeholder = l10n::library::search_placeholder(), .semantic_label = tr::search(),
-            .enabled = search_enabled,
-            .edited = Some(mat::SearchChipEditAction(inputs.search)),
-            .edit_idle_ns = vui::Serial(1'000'000'000),
-        }).style(NodeStyleBuilder{}.width(search_width).vertical(Alignment::Center).build())
-            .key(cx::Key{"discover-search"_str}));
+        items.push(
+            mat::search_chip({
+                                 .query          = input->clone(),
+                                 .placeholder    = l10n::library::search_placeholder(),
+                                 .semantic_label = tr::search(),
+                                 .on_edit        = Some(mat::SearchChipEditAction(inputs.search)),
+                                 .edit_idle_ns   = vui::Serial(1'000'000'000),
+                                 .enabled        = search_enabled,
+                             })
+                .style(NodeStyleBuilder {}.width(search_width).vertical(Alignment::Center).build())
+                .key(cx::Key { "discover-search"_str }));
     }
     items.push(spacer(0, 0).weight(1));
     const bool filtered = ! data.filters.required.is_empty() || ! data.filters.excluded.is_empty();
-    items.push(cx::Row{
-        mat::icon_button(l10n::manage::manage(), icons::slot(icons::manage_accounts()),
-            mat::ClickAction{[source = source.clone(), open_manage = inputs.open_manage] {
-                if (source) open_manage((*source).clone());
-            }},
-            {.enabled = bool(source)}).style(NodeStyleBuilder{}.width(48).height(48).build()),
-        library_toolbar_button(WallpaperToolbarIcon::Tweak, l10n::library::browse_tweak(), inputs.tweak, inputs.tweak_open),
-        library_toolbar_button(WallpaperToolbarIcon::Filter, tr::filters(),
-            inputs.open_filters, filtered, browse && ! (*source)->filters.is_empty()),
-        library_toolbar_button(WallpaperToolbarIcon::Refresh, tr::refresh(), inputs.refresh, false, browse && ! data.loading),
-    }.style(NodeStyleBuilder{}.height(toolbar_height).hit_self(false).build()));
+    items.push(cx::Row {
+        mat::icon_button({
+                             .label    = l10n::manage::manage(),
+                             .on_click = mat::ClickAction { [source      = source.clone(),
+                                                             open_manage = inputs.open_manage] {
+                                 if (source) open_manage((*source).clone());
+                             } },
+                             .enabled  = bool(source),
+                             .content  = icons::slot(icons::manage_accounts()),
+                         })
+            .style(NodeStyleBuilder {}.width(48).height(48).build()),
+        library_toolbar_button(WallpaperToolbarIcon::Tweak,
+                               l10n::library::browse_tweak(),
+                               inputs.tweak,
+                               inputs.tweak_open),
+        library_toolbar_button(WallpaperToolbarIcon::Filter,
+                               tr::filters(),
+                               inputs.open_filters,
+                               filtered,
+                               browse && ! (*source)->filters.is_empty()),
+        library_toolbar_button(WallpaperToolbarIcon::Refresh,
+                               tr::refresh(),
+                               inputs.refresh,
+                               false,
+                               browse && ! data.loading),
+    }
+                   .style(NodeStyleBuilder {}.height(toolbar_height).hit_self(false).build()));
     items.push(spacer(toolbar_inset, 0));
     auto line = cx::row(rstd::move(items)).style(
         NodeStyleBuilder{}.width(size.width).height(toolbar_height).hit_self(false).build());
@@ -250,7 +295,7 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
 [[vui::compose]]
 auto feedback_button(mat::ButtonSlots slots, mat::ClickAction clicked, mat::ButtonVariant variant)
     -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const auto metrics = mat::button_metrics(theme, mat::ButtonSize::Small, bool(slots.leading));
     auto style = mat::button_style(theme, variant);
     style.minimum_width = 64;
@@ -258,10 +303,16 @@ auto feedback_button(mat::ButtonSlots slots, mat::ClickAction clicked, mat::Butt
     style.minimum_interactive_size = metrics.height;
     style.content_padding = {24, metrics.padding.top, 24, metrics.padding.bottom};
     style.outline_width = metrics.outline_width;
-    return mat::button(rstd::move(slots), clicked, {.variant = variant,
-        .style = Some(rstd::move(style)), .size = Some(mat::ButtonSize::Small),
-        .shapes = Some(mat::ButtonShapes(metrics.shapes))})
-        .style(NodeStyleBuilder{}.horizontal(Alignment::Center).build());
+    return mat::button({
+                           .label    = rstd::move(slots.label),
+                           .on_click = clicked,
+                           .variant  = variant,
+                           .style    = Some(rstd::move(style)),
+                           .size     = Some(mat::ButtonSize::Small),
+                           .shapes   = Some(mat::ButtonShapes(metrics.shapes)),
+                           .leading  = rstd::move(slots.leading),
+                       })
+        .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
 }
 
 auto feedback_label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, bool centered,
@@ -283,7 +334,7 @@ auto feedback_label(ref<str> value, const mat::Theme& theme, mat::TypographyRole
 auto empty_feedback(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<DiscoverSource>>& source,
                     PluginTranslations::Ptr translations, ref<str> locale,
                     const DiscoverPageInputs& inputs) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const auto width = min(Scalar(420), max(Scalar(0), size.width - 48));
     const auto& data = *snapshot;
     Vec<cx::Element> content;
@@ -307,8 +358,8 @@ auto empty_feedback(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<
         content.push(feedback_label(title.as_str(), theme, mat::TypographyRole::TitleMedium, true, width));
         content.push(feedback_label(hint.as_str(), theme, mat::TypographyRole::BodyMedium, true, width, Some(Index(4))));
         if (action && action->kind == RemoteActionKind::Browser) {
-            const auto& management = cx::read(inputs.management).value();
-            const auto& preferences = cx::read(inputs.tweak_preferences).value();
+            const auto& management = cx::read(inputs.management);
+            const auto& preferences = cx::read(inputs.tweak_preferences);
             auto preferred = preferences->browser_helper(provider.id.as_str(), action->id.as_str());
             content.push(browser_login_button((*source).clone(), action->id.as_str(), rstd::move(caption),
                 snapshot.clone(), translations.clone(), String::make(preferred),
@@ -325,7 +376,7 @@ auto empty_feedback(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<
         content.push(feedback_button({.label = tr::retry()}, inputs.retry, mat::ButtonVariant::Elevated));
         if (data.search_failed) {
             const auto expanded = cx::state(false);
-            const auto show = cx::read(expanded.value()).value();
+            const auto show = expanded.get();
             content.push(feedback_button({.label = tr::error_details(), .leading = Some(icons::slot(show ? icons::expand_less() : icons::expand_more()))},
                 mat::ClickAction{[expanded, show] { (void)expanded.set(!show); }}, mat::ButtonVariant::Text));
             if (show) {
@@ -353,14 +404,14 @@ export [[vui::compose]]
 auto discover_page(Size size, const DiscoverPageInputs& inputs, const Option<DiscoverSnapshot::Row>& selected)
     -> cx::Element {
     if (size.width < 2 * inset || size.height < 120) return {};
-    const auto  snapshot = cx::read(inputs.snapshot);
+    const auto  snapshot = cx::snapshot(inputs.snapshot);
     const auto& data     = snapshot.value();
     if (! data) return {};
     const auto artist_identity = cx::group(cx::Key { data->artist_id.as_str() });
     const auto source     = source_for(*data);
     const auto selection = source ? (*source)->find_sort(data->sort_key.as_str()) : None<DiscoverSortSelection>();
-    const auto translations = cx::read(inputs.translations);
-    const auto locale = cx::require(cx::current_locale()).message_locale;
+    const auto translations = cx::snapshot(inputs.translations);
+    const auto locale = cx::current_locale().message_locale;
     const bool has_rows = ! data->rows.is_empty();
     const bool search_progress = has_rows && data->searching && size.width > 2 * toolbar_inset;
     const auto viewport = max(Scalar(0), size.height - toolbar_top - toolbar_height -
@@ -373,8 +424,8 @@ auto discover_page(Size size, const DiscoverPageInputs& inputs, const Option<Dis
     if (! data->artist_scoped && data->sources.len() > usize(1)) source_anchor.insert(cx::node());
     if (source && ! (*source)->sorts.is_empty()) sort_anchor.insert(cx::node());
     if (selection && selection->choice) choice_anchor.insert(cx::node());
-    const auto shown      = cx::read(dialog.value()).value();
-    const auto scale      = cx::read(inputs.scale).value();
+    const auto shown      = dialog.get();
+    const auto scale      = cx::read(inputs.scale);
     auto children = cx::elements({toolbar(size, data.clone(), source, selection, translations.value().clone(), locale,
                                           inputs, dialog, source_anchor, sort_anchor, choice_anchor)});
     if (search_progress) {
@@ -385,10 +436,10 @@ auto discover_page(Size size, const DiscoverPageInputs& inputs, const Option<Dis
             .key(cx::Key{"discover-search-progress"_str}));
     }
     if (has_rows) {
-        const auto installations = cx::read(inputs.installations);
+        const auto installations = cx::snapshot(inputs.installations);
         auto gallery = discover_gallery({size.width, viewport}, data.clone(), grid, inputs.images, scale,
                                         inputs.more, inputs.open, installations.value().clone(), inputs.view_options,
-                                        cx::read(inputs.tweak_preferences).value().clone(), selected);
+                                        cx::read(inputs.tweak_preferences), selected);
         auto retry = data->search_failed && !data->searching
             ? cx::Column{feedback_button({.label = tr::retry()}, inputs.retry, mat::ButtonVariant::Elevated)}
                 .style(NodeStyleBuilder{}.horizontal(Alignment::Center).vertical(Alignment::End)

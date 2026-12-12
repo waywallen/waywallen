@@ -36,11 +36,11 @@ auto inset(Scalar width, Scalar height) -> cx::Element {
         .hit_test_visible(false).build());
 }
 
-auto type_label(WindowExclusionType type) -> String {
+[[vui::compose]] auto type_label(WindowExclusionType type) -> String {
     return type == WindowExclusionType::ApplicationId ? words::application_id() : words::window_title();
 }
 
-auto type_tag(WindowExclusionType type, const mat::Theme& theme) -> cx::Element {
+[[vui::compose]] auto type_tag(WindowExclusionType type, const mat::Theme& theme) -> cx::Element {
     auto ink = label(type_label(type), Role::LabelSmall, theme, theme.colors.on_primary_container, false);
     return cx::Row{inset(8, 0), cx::Column{inset(0, 3), rstd::move(ink), inset(0, 3)}, inset(8, 0)}
         .style(NodeStyleBuilder{}.background(theme.colors.primary_container).radius(16)
@@ -59,39 +59,57 @@ auto exclusion_row(String value, WindowExclusionBucket bucket, bool enabled, boo
     const Scalar bottom = last ? 16 : 0;
     shape.radii = {top, top, bottom, bottom};
     shapes.normal = shapes.hovered = shapes.pressed = shape;
-    return mat::list_item({
-        .headline = pattern->clone(),
-        .trailing = Some(mat::ListItemSlot{[pattern, bucket, edit, theme, enabled]
-            [[vui::compose]] (const mat::ListItemScope&) {
-                return cx::Row{
-                    type_tag(exclusion_type(bucket), theme),
-                    mat::icon_button(words::remove(), icons::slot(icons::icon_delete()), mat::ClickAction{
-                        [pattern, bucket, edit] { edit(window_exclusion_edit(false, bucket, pattern->clone())); }
-                    }, {.enabled = enabled}).layout({.vertical = Alignment::Center}),
-                }.gap(8).hit_self(false);
-            }}),
-        .headline_content = Some(mat::ListItemSlot{[pattern](const mat::ListItemScope& scope) {
-            auto format = scope.text_style.view();
-            format.wrap = vui::TextWrap::WordOrCharacter;
-            format.max_lines = 3;
-            format.overflow = vui::TextOverflow::Ellipsis;
-            return cx::text(pattern->as_str()).format(format).color(scope.color);
-        }}),
-    }, {.enabled = enabled, .colors = Some(colors), .shapes = Some(shapes), .variant = mat::ListItemVariant::Baseline})
-        .layout({.horizontal = Alignment::Stretch});
+    return mat::list_item(
+               {
+                   .headline = pattern->clone(),
+                   .enabled  = enabled,
+                   .colors   = Some(colors),
+                   .shapes   = Some(shapes),
+                   .variant  = mat::ListItemVariant::Baseline,
+                   .trailing = Some(mat::ListItemSlot {
+                       [pattern, bucket, edit, theme, enabled] [[vui::compose]] (
+                           const mat::ListItemScope&) {
+                           return cx::Row {
+                               type_tag(exclusion_type(bucket), theme),
+                               mat::icon_button(
+                                   {
+                                       .label    = words::remove(),
+                                       .on_click = mat::ClickAction { [pattern, bucket, edit] {
+                                           edit(window_exclusion_edit(
+                                               false, bucket, pattern->clone()));
+                                       } },
+                                       .enabled = enabled,
+                                       .content = icons::slot(icons::icon_delete()),
+                                   })
+                                   .layout({ .vertical = Alignment::Center }),
+                           }
+                               .gap(8)
+                               .hit_self(false);
+                       } }),
+                   .content  = Some(mat::ListItemSlot { [pattern](const mat::ListItemScope& scope) {
+                       auto format      = scope.text_style.view();
+                       format.wrap      = vui::TextWrap::WordOrCharacter;
+                       format.max_lines = 3;
+                       format.overflow  = vui::TextOverflow::Ellipsis;
+                       return cx::text(pattern->as_str()).format(format).color(scope.color);
+                   } }),
+               })
+        .layout({ .horizontal = Alignment::Stretch });
 }
 
 [[vui::compose]]
 auto insert_exclusion(vui::state::Value<SettingsSnapshot::Ptr> settings, cx::Action<void(SettingsEdit)> edit)
     -> cx::Element {
     const auto selected = cx::state(WindowExclusionType::ApplicationId);
-    const auto current = cx::read(selected.value()).value();
-    const auto remembered = cx::remember<vui::TextEdit>([] { return vui::TextEdit::create(""_str).unwrap(); });
+    const auto current = selected.get();
+    const auto  remembered       = cx::remember_ref<vui::TextEdit>([] {
+        return vui::TextEdit::create(""_str).unwrap();
+    });
     const auto model = cx::require(remembered.get());
     const auto model_value = model->value();
-    const auto editor = cx::read(model_value);
+    const auto editor = cx::snapshot(model_value);
     const auto& state = editor.value();
-    const auto current_settings = cx::read(settings);
+    const auto current_settings = cx::snapshot(settings);
     const auto& snapshot = current_settings.value();
     const auto text = state.text.text();
     const auto bucket = exclusion_bucket(current, text);
@@ -109,29 +127,56 @@ auto insert_exclusion(vui::state::Value<SettingsSnapshot::Ptr> settings, cx::Act
         edit(window_exclusion_edit(true, bucket, String::make(text)));
         (void)(*model)->set_text(""_str);
     }};
-    auto input = mat::text_field(*model, {
-        .placeholder = words::new_exclusion(), .trailing = Some(mat::TextFieldContent{[enabled, add]
-            [[vui::compose]] (const mat::TextFieldContentScope&) {
-                return mat::tooltip_box(mat::icon_button(words::add(), icons::slot(icons::check()), add,
-                    {.enabled = enabled, .size = mat::ButtonSize::ExtraSmall}),
-                    mat::TooltipContent{[](const mat::TooltipScope&) { return mat::plain_tooltip(words::add()); }});
-            }}),
-        .semantic_label = words::new_exclusion(),
-    }, {
-        .variant = mat::TextFieldVariant::Outlined, .enabled = snapshot->loaded,
-        .submitted = Some(cx::TextFieldSubmitAction{[add](const vui::TextEditState&) { add(); }}),
-        .input = {.propagate_escape = true}, .size = mat::TextFieldSize::Small,
-    }).weight(1);
+    auto       input =
+        mat::text_field(
+            {
+                .model          = model->clone(),
+                .placeholder    = words::new_exclusion(),
+                .semantic_label = words::new_exclusion(),
+                .on_submit = Some(cx::TextFieldSubmitAction { [add](const vui::TextEditState&) {
+                    add();
+                } }),
+                .variant   = mat::TextFieldVariant::Outlined,
+                .enabled   = snapshot->loaded,
+                .input     = { .propagate_escape = true },
+                .size      = mat::TextFieldSize::Small,
+                .trailing  = Some(mat::TextFieldContent {
+                    [enabled, add] [[vui::compose]] (const mat::TextFieldContentScope&) {
+                        return mat::tooltip_box({
+                            .anchor  = mat::icon_button({
+                                .label    = words::add(),
+                                .on_click = add,
+                                .enabled  = enabled,
+                                .size     = mat::ButtonSize::ExtraSmall,
+                                .content  = icons::slot(icons::check()),
+                            }),
+                            .content = mat::TooltipContent { [](const mat::TooltipScope&) {
+                                return mat::plain_tooltip({ .label = words::add() });
+                            } },
+                        });
+                    } }),
+            })
+            .weight(1);
     Vec<mat::ComboBoxItem> types;
     types.push({cx::Key{"application-id"_str}, words::application_id()});
     types.push({cx::Key{"window-title"_str}, words::window_title()});
-    auto picker = mat::combo_box(words::type(), rstd::move(types), Some(cx::Key{
-        current == WindowExclusionType::ApplicationId ? "application-id"_str : "window-title"_str}),
-        cx::Action<void(cx::Key)>{[selected](cx::Key key) {
-            (void)selected.set(key == cx::Key{"window-title"_str}
-                ? WindowExclusionType::WindowTitle : WindowExclusionType::ApplicationId);
-        }}, {.enabled = snapshot->loaded})
-        .layout({.width = Some(Scalar(150)), .height = Some(Scalar(48)), .vertical = Alignment::Center});
+    auto picker =
+        mat::combo_box({
+                           .label    = words::type(),
+                           .items    = rstd::move(types),
+                           .selected = Some(cx::Key { current == WindowExclusionType::ApplicationId
+                                                          ? "application-id"_str
+                                                          : "window-title"_str }),
+                           .on_selected = cx::Action<void(cx::Key)> { [selected](cx::Key key) {
+                               (void)selected.set(key == cx::Key { "window-title"_str }
+                                                      ? WindowExclusionType::WindowTitle
+                                                      : WindowExclusionType::ApplicationId);
+                           } },
+                           .enabled     = snapshot->loaded,
+                       })
+            .layout({ .width    = Some(Scalar(150)),
+                      .height   = Some(Scalar(48)),
+                      .vertical = Alignment::Center });
     return cx::Row{rstd::move(input), rstd::move(picker)}.gap(8).layout({.horizontal = Alignment::Stretch});
 }
 }
@@ -140,9 +185,9 @@ export [[vui::compose]]
 auto window_exclusions_content(vui::state::Value<SettingsSnapshot::Ptr> settings,
                                vui::state::Value<TargetSnapshot::Ptr> targets,
                                cx::Action<void(SettingsEdit)> edit) -> cx::Element {
-    const auto theme = cx::require(mat::current_theme());
-    const auto current_settings = cx::read(settings);
-    const auto current_targets = cx::read(targets);
+    const auto theme = mat::current_theme();
+    const auto current_settings = cx::snapshot(settings);
+    const auto current_targets = cx::snapshot(targets);
     const auto& view = current_settings.value();
     const auto& topology = current_targets.value();
     Vec<cx::Element> entries;

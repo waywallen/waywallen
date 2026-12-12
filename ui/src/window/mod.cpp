@@ -177,23 +177,24 @@ auto resolve_theme(const AppearancePreferences& preferences, const SystemAppeara
 auto stopped_playlist_notice(const StoppedPlaylist& playlist, const TargetSnapshot::Ptr& targets)
     -> mat::SnackbarRequest {
     using rstd::sync::Arc;
-    return { .message_content = Some(cx::Action<String()>{
-        [row = Arc<StoppedPlaylist>::make(playlist.clone()), targets = targets.clone()] {
-            using namespace l10n::library;
-            const auto name = row->name.is_empty()
-                                  ? apply_playlist_number(rstd::format("{}", row->id).as_str())
-                                  : row->name.clone();
-            if (row->all_displays) return apply_playlist_all_displays(name.as_str());
-            String labels;
-            for (auto id : row->display_ids) {
-                if (!labels.is_empty()) labels.push_str(", "_str);
-                const auto* display = targets ? targets->find_display(id) : nullptr;
-                const auto label = display ? display->display_label()
-                                           : apply_display_number(rstd::format("{}", id).as_str());
-                labels.push_str(label.as_str());
-            }
-            return apply_playlist_displays(name.as_str(), labels.as_str());
-        }}) };
+    return { .message_content = [row     = Arc<StoppedPlaylist>::make(playlist.clone()),
+                                 targets = targets.clone()](const cx::LocaleContext& context) {
+        const auto words = l10n::library::messages(context.message_locale.as_str());
+        const auto name  = row->name.is_empty()
+                               ? words.apply_playlist_number(rstd::format("{}", row->id).as_str())
+                               : row->name.clone();
+        if (row->all_displays) return words.apply_playlist_all_displays(name.as_str());
+        String labels;
+        for (auto id : row->display_ids) {
+            if (! labels.is_empty()) labels.push_str(", "_str);
+            const auto* display = targets ? targets->find_display(id) : nullptr;
+            const auto  label   = display
+                                      ? display->display_label()
+                                      : words.apply_display_number(rstd::format("{}", id).as_str());
+            labels.push_str(label.as_str());
+        }
+        return words.apply_playlist_displays(name.as_str(), labels.as_str());
+    } };
 }
 
 auto copyable_error_notice(ref<str> error) -> mat::SnackbarRequest {
@@ -202,8 +203,12 @@ auto copyable_error_notice(ref<str> error) -> mat::SnackbarRequest {
                                       .with_dismiss_action = true,
                                       .duration = Some(mat::SnackbarDuration::Indefinite)};
     if (error->is_empty())
-        notice.message_content = Some(cx::Action<String()>{[] { return apply_failed(); }});
-    notice.action_label_content = Some(cx::Action<String()>{[] { return error_copy(); }});
+        notice.message_content = [](const cx::LocaleContext& context) {
+            return l10n::library::messages(context.message_locale.as_str()).apply_failed();
+        };
+    notice.action_label_content = [](const cx::LocaleContext& context) {
+        return l10n::library::messages(context.message_locale.as_str()).error_copy();
+    };
     notice.action_content = Some(mat::SnackbarActionContent{
         [message = String::make(error)](cx::Element button, mat::SnackbarId, cx::Action<void()> complete) {
             return cx::with_clipboard_write(rstd::move(button),
@@ -221,28 +226,36 @@ auto acquisition_notice(AcquisitionNotice notice, const PluginTranslations& tran
     if (detail.is_empty()) detail = rstd::move(notice.error);
     if (notice.kind == AcquisitionNoticeKind::SubscriptionStatusFailed && detail.is_empty()) return None();
     if (notice.source) detail = (*notice.source)->display_hint(translations, locale);
-    return Some(mat::SnackbarRequest{.message_content = Some(cx::Action<String()>{[kind = notice.kind, detail = rstd::move(detail)] {
-        using namespace l10n::remote;
-        switch (kind) {
-        case AcquisitionNoticeKind::DownloadRejected: return acquire_rejected_notice(detail.as_str());
-        case AcquisitionNoticeKind::DownloadFailed: return acquire_failed_notice(detail.as_str());
-        case AcquisitionNoticeKind::Removed: return acquire_removed_notice();
-        case AcquisitionNoticeKind::RemoveFailed: return acquire_remove_failed_notice(detail.as_str());
-        case AcquisitionNoticeKind::SubscriptionChangedFailed: return acquire_subscription_changed_failed_notice(detail.as_str());
-        case AcquisitionNoticeKind::SubscriptionStatusFailed: return acquire_subscription_status_failed_notice(detail.as_str());
-        case AcquisitionNoticeKind::Subscribed:
-        case AcquisitionNoticeKind::Unsubscribed: {
-            auto text = kind == AcquisitionNoticeKind::Subscribed ? acquire_subscription_accepted_notice()
-                                                                  : acquire_unsubscription_accepted_notice();
-            if (!detail.is_empty()) {
-                text.push_str("\n"_str);
-                text.push_str(detail.as_str());
+    return Some(
+        mat::SnackbarRequest { .message_content = [kind = notice.kind, detail = rstd::move(detail)](
+                                                      const cx::LocaleContext& context) {
+            const auto words = l10n::remote::messages(context.message_locale.as_str());
+            switch (kind) {
+            case AcquisitionNoticeKind::DownloadRejected:
+                return words.acquire_rejected_notice(detail.as_str());
+            case AcquisitionNoticeKind::DownloadFailed:
+                return words.acquire_failed_notice(detail.as_str());
+            case AcquisitionNoticeKind::Removed: return words.acquire_removed_notice();
+            case AcquisitionNoticeKind::RemoveFailed:
+                return words.acquire_remove_failed_notice(detail.as_str());
+            case AcquisitionNoticeKind::SubscriptionChangedFailed:
+                return words.acquire_subscription_changed_failed_notice(detail.as_str());
+            case AcquisitionNoticeKind::SubscriptionStatusFailed:
+                return words.acquire_subscription_status_failed_notice(detail.as_str());
+            case AcquisitionNoticeKind::Subscribed:
+            case AcquisitionNoticeKind::Unsubscribed: {
+                auto text = kind == AcquisitionNoticeKind::Subscribed
+                                ? words.acquire_subscription_accepted_notice()
+                                : words.acquire_unsubscription_accepted_notice();
+                if (! detail.is_empty()) {
+                    text.push_str("\n"_str);
+                    text.push_str(detail.as_str());
+                }
+                return text;
             }
-            return text;
-        }
-        }
-        return String{};
-    }})});
+            }
+            return String {};
+        } });
 }
 
 auto discover_inputs(rstd::rc::Rc<DiscoverFeed> feed, vui::state::Value<DiscoverSnapshot::Ptr> data,
@@ -1034,9 +1047,12 @@ auto run_window(WindowOptions options) -> int {
                               .state = plugins_state.value(),
                               .translations = plugin_translations.value(),
                               .check_updates = mat::ClickAction{[plugins]() mutable { plugins.get()->check_updates(); }},
-                              .pick_zip = mat::ClickAction{[file_picker]() mutable {
-                                  (void)file_picker.get()->start({l10n::plugins::choose_package(),
-                                      l10n::plugins::package_filter(), "*.[zZ][iI][pP]"_Str, l10n::plugins::all_filter()});
+                              .pick_zip = mat::ClickAction{[file_picker, language = language.value()]() mutable {
+                                  auto locale = vui::state::read(language);
+                                  if (!locale) return;
+                                  auto words = l10n::plugins::messages(locale->value().message_locale.as_str());
+                                  (void)file_picker.get()->start({words.choose_package(),
+                                      words.package_filter(), "*.[zZ][iI][pP]"_Str, words.all_filter()});
                               }},
                               .confirm_install = mat::ClickAction{[plugins]() mutable { plugins.get()->confirm_install(); }},
                               .dismiss_inspect = mat::ClickAction{[plugins]() mutable { plugins.get()->dismiss_inspect(); }},
@@ -1144,10 +1160,16 @@ auto run_window(WindowOptions options) -> int {
             const bool suspended = events.suspended && *events.suspended;
             thumbnails.set_animation_active(!minimized && !suspended);
             if (auto feedback = copy_feedback.get()->take())
-                (void)window_notices.show({.message_content = Some(cx::Action<String()>{[feedback = *feedback] {
-                                                return feedback == CopyFeedback::Discover ? l10n::discover::error_copied()
-                                                                                            : l10n::library::error_copied(); }}),
-                                            .timeout_ns = Some(vui::Serial(2'000'000'000))});
+                (void)window_notices.show(
+                    { .message_content =
+                          [feedback = *feedback](const cx::LocaleContext& context) {
+                              return feedback == CopyFeedback::Discover
+                                         ? l10n::discover::messages(context.message_locale.as_str())
+                                               .error_copied()
+                                         : l10n::library::messages(context.message_locale.as_str())
+                                               .error_copied();
+                          },
+                      .timeout_ns = Some(vui::Serial(2'000'000'000)) });
             if (desktop.advance()) {
                 auto current = vui::state::read(preferences.value());
                 if (current.is_err() ||
@@ -1222,11 +1244,16 @@ auto run_window(WindowOptions options) -> int {
                 using Kind = PlaylistNoticeKind;
                 if (notice.kind == Kind::CreateFailed || notice.kind == Kind::DeleteFailed ||
                     notice.kind == Kind::PlaybackFailed || notice.kind == Kind::UnhideFailed) {
-                    auto error = playlist_notice(rstd::move(notice));
+                    const auto locale = vui::state::read(language.value());
+                    if (!locale) return Err(vui::UiError::InvalidValue);
+                    auto error = playlist_notice(rstd::move(notice), locale->value().message_locale.as_str());
                     show_error_notice(error.as_str());
                 } else {
-                    (void)window_notices.show({.message_content = Some(cx::Action<String()>{
-                        [kind = notice.kind] { return playlist_notice({kind, {}}); }})});
+                    (void)window_notices.show(
+                        { .message_content = [kind =
+                                                  notice.kind](const cx::LocaleContext& context) {
+                            return playlist_notice({ kind, {} }, context.message_locale.as_str());
+                        } });
                 }
             }
             if (auto snapshot = playlist_editor.get()->drain())
@@ -1234,10 +1261,16 @@ auto run_window(WindowOptions options) -> int {
                     return Err(vui::UiError::InvalidValue);
             for (auto& notice : playlist_editor.get()->take_notices()) {
                 if (notice.saved)
-                    (void)window_notices.show({.message_content = Some(cx::Action<String()>{
-                        [] { return playlist_edit_notice({true, {}}); }})});
+                    (void)window_notices.show(
+                        { .message_content = [](const cx::LocaleContext& context) {
+                            return playlist_edit_notice({ true, {} },
+                                                        context.message_locale.as_str());
+                        } });
                 else {
-                    auto error = playlist_edit_notice(rstd::move(notice));
+                    const auto locale = vui::state::read(language.value());
+                    if (!locale) return Err(vui::UiError::InvalidValue);
+                    auto error = playlist_edit_notice(rstd::move(notice),
+                                                      locale->value().message_locale.as_str());
                     show_error_notice(error.as_str());
                 }
             }
@@ -1267,13 +1300,16 @@ auto run_window(WindowOptions options) -> int {
                     return Err(vui::UiError::InvalidValue);
             for (auto& notice : plugins.get()->take_notices()) {
                 if (!notice.succeeded) {
-                    auto text = plugin_manage_notice_text(notice);
+                    const auto locale = vui::state::read(language.value());
+                    if (!locale) return Err(vui::UiError::InvalidValue);
+                    auto text = plugin_manage_notice_text(notice, locale->value().message_locale.as_str());
                     if (!text.is_empty()) show_error_notice(text.as_str());
                 } else if (notice.operation != PluginManageOperation::CheckUpdates) {
-                    (void)window_notices.show({.message_content = Some(cx::Action<String()>{
-                        [notice = Arc<PluginManageNotice>::make(rstd::move(notice))] {
-                            return plugin_manage_notice_text(*notice);
-                        }})});
+                    (void)window_notices.show(
+                        { .message_content = [notice = Arc<PluginManageNotice>::make(rstd::move(
+                                                  notice))](const cx::LocaleContext& context) {
+                            return plugin_manage_notice_text(*notice, context.message_locale.as_str());
+                        } });
                 }
             }
             plugin_translation_feed.activate(active_session, connection.generation());
@@ -1408,25 +1444,30 @@ auto run_window(WindowOptions options) -> int {
             for (auto operation : detail_operations) {
                 auto write = detail.get()->drain_mutation(operation);
                 if (!write) continue;
-                using namespace l10n::library;
                 const bool remove = operation == Operation::Remove;
                 mat::SnackbarRequest request;
                 switch (write->status) {
                 case Status::Succeeded:
                     refresh_library |= remove;
-                    request.message_content = Some(cx::Action<String()>{[remove] {
-                        return remove ? detail_removed() : detail_unsubscribed(); }});
+                    request.message_content = [remove](const cx::LocaleContext& context) {
+                        const auto words = l10n::library::messages(context.message_locale.as_str());
+                        return remove ? words.detail_removed() : words.detail_unsubscribed();
+                    };
                     break;
                 case Status::Failed:
                     request.message = rstd::move(write->reason);
                     if (request.message.is_empty())
-                        request.message_content = Some(cx::Action<String()>{[remove] {
-                            return remove ? detail_remove_failed() : detail_unsubscribe_failed(); }});
+                        request.message_content = [remove](const cx::LocaleContext& context) {
+                            const auto words = l10n::library::messages(context.message_locale.as_str());
+                            return remove ? words.detail_remove_failed() : words.detail_unsubscribe_failed();
+                        };
                     break;
                 case Status::Unconfirmed:
                     refresh_library |= remove;
-                    request.message_content = Some(cx::Action<String()>{[remove] {
-                        return remove ? detail_remove_unconfirmed() : detail_unsubscribe_unconfirmed(); }});
+                    request.message_content = [remove](const cx::LocaleContext& context) {
+                        const auto words = l10n::library::messages(context.message_locale.as_str());
+                        return remove ? words.detail_remove_unconfirmed() : words.detail_unsubscribe_unconfirmed();
+                    };
                     break;
                 }
                 request.with_dismiss_action = write->status != Status::Succeeded;
@@ -1440,31 +1481,50 @@ auto run_window(WindowOptions options) -> int {
                 if (details.set(rstd::move(view).unwrap()).is_err())
                     return Err(vui::UiError::InvalidValue);
             if (detail.get()->take_layout_failed())
-                (void)window_notices.show({.message_content = Some(cx::Action<String()>{[] {
-                    return l10n::library::wallpaper_layout_update_failed();
-                }}), .duration = Some(mat::SnackbarDuration::Long), .with_dismiss_action = true});
+                (void)window_notices.show({ .message_content =
+                                                [](const cx::LocaleContext& context) {
+                                                    return l10n::library::messages(
+                                                               context.message_locale.as_str())
+                                                        .wallpaper_layout_update_failed();
+                                                },
+                                            .duration = Some(mat::SnackbarDuration::Long),
+                                            .with_dismiss_action = true });
             if (auto failure = detail.get()->take_property_failure()) {
                 if (!failure->is_empty()) show_error_notice(failure->as_str());
-                else (void)window_notices.show({.message_content = Some(cx::Action<String()>{[] {
-                    return l10n::detail_properties::property_update_failed();
-                }}), .duration = Some(mat::SnackbarDuration::Long), .with_dismiss_action = true});
+                else
+                    (void)window_notices.show({ .message_content =
+                                                    [](const cx::LocaleContext& context) {
+                                                        return l10n::detail_properties::messages(
+                                                                   context.message_locale.as_str())
+                                                            .property_update_failed();
+                                                    },
+                                                .duration = Some(mat::SnackbarDuration::Long),
+                                                .with_dismiss_action = true });
             }
             if (auto view = apply.get()->drain()) {
-                using namespace l10n::library;
                 mat::SnackbarRequest notice;
                 if (view->phase == ApplyPhase::Failed) {
                     if (view->portal) {
-                        notice.message_content = Some(cx::Action<String()>{[] { return apply_portal_failed(); }});
+                        notice.message_content = [](const cx::LocaleContext& context) {
+                            return l10n::library::messages(context.message_locale.as_str())
+                                .apply_portal_failed();
+                        };
                     } else {
                         show_error_notice(view->error.as_str());
                     }
                 } else if (view->phase == ApplyPhase::Unknown) {
-                    notice.message_content = Some(cx::Action<String()>{[] { return apply_unconfirmed(); }});
+                    notice.message_content = [](const cx::LocaleContext& context) {
+                        return l10n::library::messages(context.message_locale.as_str())
+                            .apply_unconfirmed();
+                    };
                     notice.duration = Some(mat::SnackbarDuration::Long);
                     notice.with_dismiss_action = true;
                 } else if (view->phase == ApplyPhase::Applied || view->phase == ApplyPhase::Deferred) {
                     if (view->portal) {
-                        notice.message_content = Some(cx::Action<String()>{[] { return apply_portal_sent(); }});
+                        notice.message_content = [](const cx::LocaleContext& context) {
+                            return l10n::library::messages(context.message_locale.as_str())
+                                .apply_portal_sent();
+                        };
                     } else {
                         auto current = vui::state::read(targets.value());
                         const auto topology = current ? current->value().clone() : TargetSnapshot::Ptr::make();
@@ -1505,8 +1565,13 @@ auto run_window(WindowOptions options) -> int {
                 if (notice.kind == Kind::Hidden || notice.kind == Kind::Unhidden || notice.kind == Kind::Removed)
                     refresh_library = true;
                 if (!notice.error.is_empty()) show_error_notice(notice.error.as_str());
-                else (void)window_notices.show({.message_content = Some(cx::Action<String()>{
-                    [kind = notice.kind, count = notice.count] { return library_selection_notice({kind, count, {}}); }})});
+                else
+                    (void)window_notices.show(
+                        { .message_content = [kind = notice.kind, count = notice.count](
+                                                 const cx::LocaleContext& context) {
+                            return library_selection_notice({ kind, count, {} },
+                                                            context.message_locale.as_str());
+                        } });
             }
             if (ready && filters_loaded && ! library_loading &&
                 rstd::exchange(refresh_library, false))
@@ -1515,13 +1580,20 @@ auto run_window(WindowOptions options) -> int {
             if (auto cache = thumbnails.drain_network_cache()) {
                 if (network_cache.set(cache->view).is_err()) return Err(vui::UiError::InvalidValue);
                 if (cache->notice == NetworkThumbnailCacheNotice::Cleared)
-                    (void)window_notices.show({.message_content = Some(cx::Action<String()>{[] {
-                        return l10n::settings::pref_network_image_cache_cleared();
-                    }})});
+                    (void)window_notices.show(
+                        { .message_content = [](const cx::LocaleContext& context) {
+                            return l10n::settings::messages(context.message_locale.as_str())
+                                .pref_network_image_cache_cleared();
+                        } });
                 else if (cache->notice == NetworkThumbnailCacheNotice::Failed)
-                    (void)window_notices.show({.message_content = Some(cx::Action<String()>{[] {
-                        return l10n::settings::pref_network_image_cache_operation_failed();
-                    }}), .duration = Some(mat::SnackbarDuration::Long), .with_dismiss_action = true});
+                    (void)window_notices.show(
+                        { .message_content =
+                              [](const cx::LocaleContext& context) {
+                                  return l10n::settings::messages(context.message_locale.as_str())
+                                      .pref_network_image_cache_operation_failed();
+                              },
+                          .duration            = Some(mat::SnackbarDuration::Long),
+                          .with_dismiss_action = true });
             }
             auto size = events.surface.logical_size;
             if (size.width <= 0 || size.height <= 0) return Ok(empty {});
