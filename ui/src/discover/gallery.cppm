@@ -199,17 +199,16 @@ auto badges_on_card(Size size, slice<String> labels, ref<str> acquisition, const
 
 [[vui::compose]]
 auto remote_card(DiscoverSnapshot::Row row, ThumbnailStore* images, GalleryLayout layout, OpenRemote open,
-                 bool current, bool playing, Vec<String> labels, String acquisition) -> cx::Element {
+                 bool current, ThumbnailViewport viewport, Vec<String> labels, String acquisition) -> cx::Element {
     auto title = row->title.is_empty() ? tr::untitled() : row->title.clone();
     const auto theme = mat::current_theme();
     const auto radius = min(theme.shapes.extra_small.radii.top_left, layout.spacing);
     return cx::with_constraints(cx::Key{"discover-card-content"_str},
         [row = rstd::move(row), images, layout, open, labels = rstd::move(labels),
-         title = rstd::move(title), acquisition = rstd::move(acquisition), theme, radius, current, playing](
+         title = rstd::move(title), acquisition = rstd::move(acquisition), theme, radius, current, viewport](
             cx::CompositionContext&, LayoutConstraints constraints) -> cx::Element {
             const auto lane = constraints.max_width.unwrap_or(constraints.min_width);
-            const auto request = ThumbnailRequest::from_sources(row->preview_url.as_str(), {}, 512, row->preview_headers.as_slice());
-            return with_thumbnail(images, request, ThumbnailContent{
+            return with_thumbnail(images, row->preview_request, ThumbnailContent{
                 [lane, row = row.clone(), layout, open, labels = labels.clone(), title = title.clone(),
                  acquisition = acquisition.clone(), theme, radius, current](ThumbnailPresentation preview) -> cx::Element {
                     const auto size = layout.card_size(lane, *row, preview);
@@ -250,7 +249,7 @@ auto remote_card(DiscoverSnapshot::Row row, ThumbnailStore* images, GalleryLayou
                             min(Scalar(4), layout.spacing / 2)});
                     return cx::Stack{rstd::move(outline)}.style(NodeStyleBuilder{}
                         .width(lane).height(size.height).hit_self(false).build());
-                }}, playing);
+                }}, true, Some(ThumbnailViewport(viewport)));
         });
 }
 
@@ -288,8 +287,7 @@ auto discover_gallery(Size size, DiscoverSnapshot::Ptr data, cx::LazyState scrol
             const auto& row = data->rows[usize(index)];
             const auto source = data->find_source(row->source_id.as_str());
             const bool current = selected && (*selected)->source_id == row->source_id && (*selected)->id == row->id;
-            const auto visible = cx::snapshot(scroll.layout_info_value().unwrap());
-            return remote_card(row.clone(), store, layout, open, current, thumbnail_item_visible(visible.value(), index),
+            return remote_card(row.clone(), store, layout, open, current, ThumbnailViewport{scroll, index},
                                source && badges ? badges->visible_badges(**source, *row) : Vec<String>{},
                                source ? acquisition_badge(**source, *row, installations) : String{});
         }, [data = data.clone()](Index index) -> cx::LazyItemInfo {

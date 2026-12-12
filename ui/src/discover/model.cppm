@@ -1,7 +1,7 @@
 export module waywallen.vui_ui:discover.model;
 import :backend.plugin_translation;
 import :discover.value_labels;
-import :images.thumbnail_http;
+import :images.thumbnail_request;
 import rstd;
 
 using namespace rstd::prelude;
@@ -187,7 +187,7 @@ struct DiscoverRow {
     String                   wp_type;
     String                   author;
     String                   preview_url;
-    Vec<ThumbnailHttpHeader> preview_headers;
+    ThumbnailRequest         preview_request;
     String                   author_avatar_url;
     Vec<ThumbnailHttpHeader> author_avatar_headers;
     u32                      width {}, height {};

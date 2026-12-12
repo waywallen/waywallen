@@ -4,7 +4,7 @@ import :backend.transport;
 import :discover.model;
 import :discover.tweak_state;
 import :discover.value_labels;
-import :images.thumbnail_http;
+import :images.thumbnail_request;
 import rstd;
 import vui;
 import waywallen.control;
@@ -252,6 +252,7 @@ auto item_row(control::M_RemoteItem& item, ref<str> source_id) -> DiscoverSnapsh
     for (auto& badge : item.f_badges)
         badges.push({ rstd::move(badge->f_id), rstd::move(badge->f_text) });
     auto title = fallback_text(rstd::move(item.f_title), item.f_id.as_str());
+    auto preview = ThumbnailRequest::from_sources(item.f_preview_url.as_str(), {}, 512, headers.as_slice());
     return DiscoverSnapshot::Row::make(DiscoverRow {
         .id                    = rstd::move(item.f_id),
         .title                 = rstd::move(title),
@@ -259,7 +260,7 @@ auto item_row(control::M_RemoteItem& item, ref<str> source_id) -> DiscoverSnapsh
         .wp_type               = rstd::move(item.f_wp_type),
         .author                = rstd::move(item.f_author),
         .preview_url           = rstd::move(item.f_preview_url),
-        .preview_headers       = rstd::move(headers),
+        .preview_request       = rstd::move(preview),
         .author_avatar_url     = rstd::move(item.f_author_avatar_url),
         .author_avatar_headers = rstd::move(avatar_headers),
         .width                 = item.f_width.unwrap_or(u32()),

@@ -124,14 +124,8 @@ auto detail_surface(Size size, DiscoverDetail::Ptr detail, ThumbnailStore* image
     const auto& row = **detail->row;
     const auto theme = mat::current_theme();
     const auto inner = max(Scalar(1), size.width - inset * 2);
-    auto       preview = thumbnail(images,
-                                   row.preview_url.as_str(),
-                                   {},
-                                   512,
-                                   {},
-                                   vui::ImageFit::Contain,
-                                   Some(Size { inner, preview_height }),
-                                   row.preview_headers.as_slice());
+    auto preview = thumbnail(images, row.preview_request, {}, vui::ImageFit::Contain,
+                             Some(Size { inner, preview_height }));
     auto title = row.title.is_empty() ? labels::untitled() : row.title.clone();
     auto body  = cx::elements({
         cx::Stack { rstd::move(preview) }.style(

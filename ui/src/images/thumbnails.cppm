@@ -1,5 +1,5 @@
 export module waywallen.vui_ui:images.thumbnails;
-export import :images.thumbnail_http;
+export import :images.thumbnail_request;
 import :images.thumbnail_disk;
 import :images.thumbnail_decode;
 import :settings.network_cache_preferences;
@@ -48,102 +48,7 @@ constexpr unsigned    retained_open_source_limit = 8;
 constexpr vui::Serial parked_body_byte_limit = 32 * 1024 * 1024;
 constexpr usize       parked_body_count_limit { 4 };
 constexpr usize       network_proof_limit { 2048 };
-constexpr vui::Index  max_extent   = 512;
 
-auto local_thumbnail_input(ref<str> value) -> ref<str> {
-    if (value.len() <= usize(16 * 1024) && ! value.contains("\0"_str) &&
-        (value.starts_with("/"_str) || value.starts_with("file://"_str)))
-        return value;
-    return {};
-}
-
-auto remote_thumbnail_input(ref<str> value) -> bool {
-    return (value.starts_with("http://"_str) || value.starts_with("https://"_str)) &&
-           thumbnail_http_url(value);
-}
-
-auto thumbnail_input(ref<str> value) -> ref<str> {
-    return remote_thumbnail_input(value) ? value : local_thumbnail_input(value);
-}
-
-auto copy_headers(slice<ThumbnailHttpHeader> headers) -> Vec<ThumbnailHttpHeader> {
-    Vec<ThumbnailHttpHeader> copy;
-    for (const auto& header : headers) {
-        auto current = header.clone();
-        current.name.as_mut_str().make_ascii_lowercase();
-        usize next;
-        while (next < copy.len() && copy[next].name < current.name) ++next;
-        copy.insert(next, rstd::move(current));
-    }
-    return copy;
-}
-
-auto same_headers(slice<ThumbnailHttpHeader> left, slice<ThumbnailHttpHeader> right) -> bool {
-    if (left.len() != right.len()) return false;
-    for (usize i; i < left.len(); ++i)
-        if (left[i] != right[i]) return false;
-    return true;
-}
-
-auto extent_bucket(vui::Scalar pixels) -> vui::Index {
-    if (! vui::finite(pixels) || pixels <= 0) return 0;
-    if (pixels <= 128) return 128;
-    if (pixels <= 256) return 256;
-    if (pixels <= 384) return 384;
-    return max_extent;
-}
-
-export struct ThumbnailRequest {
-    String     preview;
-    String     fallback;
-    vui::Index extent;
-    Vec<ThumbnailHttpHeader> headers;
-
-    static auto from_sources(ref<str> preview, ref<str> fallback, vui::Scalar pixels,
-                             slice<ThumbnailHttpHeader> headers = {}) -> ThumbnailRequest {
-        preview  = thumbnail_input(preview);
-        fallback = thumbnail_input(fallback);
-        if (fallback == preview) fallback = {};
-        if (! remote_thumbnail_input(preview)) headers = {};
-        if (headers.len() > usize(16)) {
-            preview = {};
-            headers = {};
-        }
-        for (const auto& header : headers) {
-            if (header.name.len() > usize(64) || header.value.len() > usize(8192)) {
-                preview = {};
-                headers = {};
-                break;
-            }
-        }
-        return { String::make(preview), String::make(fallback), extent_bucket(pixels),
-                 copy_headers(headers) };
-    }
-
-    auto valid() const -> bool {
-        return extent && extent <= max_extent && (! preview.is_empty() || ! fallback.is_empty());
-    }
-
-    auto clone() const -> ThumbnailRequest {
-        Vec<ThumbnailHttpHeader> copy;
-        for (const auto& header : headers) copy.push(header.clone());
-        return { preview.clone(), fallback.clone(), extent, rstd::move(copy) };
-    }
-    auto operator==(const ThumbnailRequest& other) const -> bool {
-        return preview.as_str() == other.preview.as_str() && fallback.as_str() == other.fallback.as_str() &&
-               extent == other.extent && same_headers(headers.as_slice(), other.headers.as_slice());
-    }
-};
-} // namespace waywallen::vui_ui
-
-template<>
-struct rstd::Impl<rstd::clone::Clone, waywallen::vui_ui::ThumbnailRequest>
-    : rstd::DefaultInImpl<rstd::clone::Clone, waywallen::vui_ui::ThumbnailRequest> {
-    auto clone() const -> waywallen::vui_ui::ThumbnailRequest { return this->self().clone(); }
-};
-
-namespace waywallen::vui_ui
-{
 auto thumbnail_request_digest(const ThumbnailRequest& request) -> Option<String> {
     auto identity = rstd::format("{}:{}{}:{}", request.preview.len(), request.preview.as_str(),
                                  request.fallback.len(), request.fallback.as_str());
@@ -183,14 +88,14 @@ export struct ThumbnailPresentation {
     vui::ImageResidentRef    resident;
     vui::Serial              ticket {};
     u32                      resident_width {}, resident_height {};
-    bool                     bound {};
+    bool                     bound {}, animated {};
 
     auto seen() const -> vui::Serial { return frame ? frame->image.id() : ticket; }
     auto intrinsic_width() const -> u32 { return frame ? frame->intrinsic_width : bound ? resident_width : u32(); }
     auto intrinsic_height() const -> u32 { return frame ? frame->intrinsic_height : bound ? resident_height : u32(); }
     auto clone() const -> ThumbnailPresentation {
         return { frame ? Some(DecodedThumbnail(*frame)) : None<DecodedThumbnail>(),
-                 resident, ticket, resident_width, resident_height, bound };
+                 resident, ticket, resident_width, resident_height, bound, animated };
     }
 };
 
@@ -329,6 +234,7 @@ export class ThumbnailStore {
         auto input() const -> ref<str> {
             return fallback ? request.fallback.as_str() : request.preview.as_str();
         }
+        bool remote() const { return fallback ? request.remote_fallback : request.remote_preview; }
         auto headers() const -> slice<ThumbnailHttpHeader> {
             return fallback ? slice<ThumbnailHttpHeader> {} : request.headers.as_slice();
         }
@@ -745,7 +651,7 @@ export class ThumbnailStore {
                 entry.use_next_input();
                 continue;
             }
-            if (!remote_thumbnail_input(entry.input())) {
+            if (!entry.remote()) {
                 (void)start_source_check(entry);
                 break;
             }
@@ -821,7 +727,7 @@ export class ThumbnailStore {
 
     void fail_image(Entry& entry, Option<vui::ImageReadStage> stage) {
         using Stage = vui::ImageReadStage;
-        if (stage == Some(Stage::Cancelled) && !remote_thumbnail_input(entry.input()) && !entry.retried_local) {
+        if (stage == Some(Stage::Cancelled) && !entry.remote() && !entry.retried_local) {
             auto key = entry.image->key.clone();
             loader_.invalidate(key);
             entry.image = None();
@@ -1041,7 +947,9 @@ public:
         const auto i = local.index(request);
         if (!i) return {};
         const auto& entry = local.entries[*i];
-        if (entry.frame) return { .frame = Some(DecodedThumbnail(*entry.frame)) };
+        if (entry.frame)
+            return { .frame = Some(DecodedThumbnail(*entry.frame)),
+                     .animated = bool(entry.playback || entry.animating || entry.next_frame) };
         if (!entry.image) return {};
         auto sample = loader_.sample(entry.image->key, entry.image_request(false));
         const auto width = u32(sample.intrinsic_width), height = u32(sample.intrinsic_height);
@@ -1132,9 +1040,14 @@ export auto thumbnail_watch_keys(ThumbnailStore* store, const ThumbnailRequest& 
                                cx::Key{key->as_str()}, cx::Key{vui::Serial(request.extent)}});
 }
 
+export struct ThumbnailViewport {
+    cx::LazyState scroll;
+    vui::Index    index;
+};
+
 export [[vui::compose]]
 auto with_thumbnail(ThumbnailStore* store, const ThumbnailRequest& request, const ThumbnailContent& content,
-                    bool playing = true)
+                    bool playing = true, Option<ThumbnailViewport> viewport = {})
     -> cx::Element {
     const auto slot = cx::Key{"thumbnail-content"_str};
     auto watch_keys = thumbnail_watch_keys(store, request);
@@ -1146,10 +1059,28 @@ auto with_thumbnail(ThumbnailStore* store, const ThumbnailRequest& request, cons
     const auto visibility = *cx::require(cx::remember_ref<Rc<bool>>([playing] {
         return rstd::rc::make_rc<bool>(playing);
     }).get());
-    cx::on_commit([store, visibility, playing](cx::CommittedContext&) -> cx::ComposeResult<empty> {
-        store->set_thumbnail_playing(visibility, playing);
-        return Ok(empty{});
-    });
+    if (viewport && frame.animated && playing) {
+        const auto layout = viewport->scroll.layout_info_value().unwrap();
+        cx::effect({cx::Key{layout.graph().id()}, cx::Key{vui::Serial(viewport->index)},
+                    cx::Key{vui::Serial(reinterpret_cast<rstd::uintptr_t>(store))}},
+            [store, visibility, layout, item = *viewport](cx::CommittedContext&) -> cx::ComposeResult<cx::EffectLease> {
+                const auto update = [store, visibility, item] {
+                    const auto info = item.scroll.current_layout_info();
+                    store->set_thumbnail_playing(visibility, info && thumbnail_item_visible(*info, item.index));
+                };
+                auto subscription = layout.graph().watch(layout, [update](vui::state::Invalidation) { update(); });
+                if (!subscription) return Err(cx::state_error(subscription.unwrap_err()));
+                update();
+                return Ok(cx::EffectLease([watch = rstd::move(subscription).unwrap()]() mutable {
+                    watch.disconnect();
+                }));
+            });
+    } else {
+        cx::on_commit([store, visibility, playing](cx::CommittedContext&) -> cx::ComposeResult<empty> {
+            store->set_thumbnail_playing(visibility, playing);
+            return Ok(empty{});
+        });
+    }
     cx::effect(rstd::move(watch_keys).unwrap(),
                [store, request = request.clone(), seen, revision, visibility](cx::CommittedContext&) {
                    return store->watch(request, seen, cx::Action<void()> { [revision] {
@@ -1168,12 +1099,8 @@ export auto thumbnail_artwork(ThumbnailPresentation frame, vui::ImageFit fit) ->
 }
 
 export [[vui::compose]]
-auto thumbnail(ThumbnailStore* store, ref<str> preview, ref<str> fallback_image,
-               vui::Scalar pixel_extent, cx::Element placeholder,
-               vui::ImageFit fit = vui::ImageFit::Cover, Option<vui::Size> extent = {},
-               slice<ThumbnailHttpHeader> headers = {}, bool playing = true)
-    -> cx::Element {
-    const auto request = ThumbnailRequest::from_sources(preview, fallback_image, pixel_extent, headers);
+auto thumbnail(ThumbnailStore* store, const ThumbnailRequest& request, cx::Element placeholder,
+               vui::ImageFit fit, Option<vui::Size> extent, bool playing = true) -> cx::Element {
     return with_thumbnail(store, request, ThumbnailContent{
         [placeholder, fit, extent](ThumbnailPresentation frame) -> cx::Element {
             if (! frame.frame && ! frame.resident.valid()) return placeholder;
@@ -1186,5 +1113,15 @@ auto thumbnail(ThumbnailStore* store, ref<str> preview, ref<str> fallback_image,
             if (pending) return cx::Stack { placeholder, rstd::move(artwork) };
             return artwork;
         }}, playing);
+}
+
+export [[vui::compose]]
+auto thumbnail(ThumbnailStore* store, ref<str> preview, ref<str> fallback_image,
+               vui::Scalar pixel_extent, cx::Element placeholder,
+               vui::ImageFit fit = vui::ImageFit::Cover, Option<vui::Size> extent = {},
+               slice<ThumbnailHttpHeader> headers = {}, bool playing = true)
+    -> cx::Element {
+    const auto request = ThumbnailRequest::from_sources(preview, fallback_image, pixel_extent, headers);
+    return thumbnail(store, request, rstd::move(placeholder), fit, extent, playing);
 }
 } // namespace waywallen::vui_ui
