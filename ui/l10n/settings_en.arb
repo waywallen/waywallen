@@ -139,6 +139,7 @@
   "pref_s": "s",
   "pref_cache": "Cache",
   "pref_network_image_cache": "Network image cache",
+  "pref_local_thumbnail_cache": "Local thumbnail cache",
   "pref_cache_usage": "{used} of {limit} used",
   "@pref_cache_usage": {
     "placeholders": {
@@ -153,6 +154,8 @@
   "pref_clear": "Clear",
   "pref_network_image_cache_cleared": "Network image cache cleared",
   "pref_network_image_cache_operation_failed": "Could not update the network image cache",
+  "pref_local_thumbnail_cache_cleared": "Local thumbnail cache cleared",
+  "pref_local_thumbnail_cache_operation_failed": "Could not update the local thumbnail cache",
   "pref_maximum_cache_size": "Maximum cache size",
   "pref_cancel": "Cancel"
 }

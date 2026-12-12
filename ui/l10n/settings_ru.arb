@@ -122,6 +122,7 @@
   "pref_s": "с",
   "pref_cache": "Кэш",
   "pref_network_image_cache": "Кэш сетевых изображений",
+  "pref_local_thumbnail_cache": "Кэш локальных миниатюр",
   "pref_cache_usage": "Использовано {used} из {limit}",
   "@pref_cache_usage": {
     "placeholders": {
@@ -136,6 +137,8 @@
   "pref_clear": "Очистить",
   "pref_network_image_cache_cleared": "Кэш сетевых изображений очищен",
   "pref_network_image_cache_operation_failed": "Не удалось обновить кэш сетевых изображений",
+  "pref_local_thumbnail_cache_cleared": "Кэш локальных миниатюр очищен",
+  "pref_local_thumbnail_cache_operation_failed": "Не удалось обновить кэш локальных миниатюр",
   "pref_maximum_cache_size": "Максимальный размер кэша",
   "pref_cancel": "Отмена"
 }

@@ -122,6 +122,7 @@
   "pref_s": "秒",
   "pref_cache": "缓存",
   "pref_network_image_cache": "网络图片缓存",
+  "pref_local_thumbnail_cache": "本地缩略图缓存",
   "pref_cache_usage": "已使用 {used} / {limit}",
   "@pref_cache_usage": {
     "placeholders": {
@@ -136,6 +137,8 @@
   "pref_clear": "清除",
   "pref_network_image_cache_cleared": "已清除网络图片缓存",
   "pref_network_image_cache_operation_failed": "无法更新网络图片缓存",
+  "pref_local_thumbnail_cache_cleared": "已清除本地缩略图缓存",
+  "pref_local_thumbnail_cache_operation_failed": "无法更新本地缩略图缓存",
   "pref_maximum_cache_size": "最大缓存大小",
   "pref_cancel": "取消"
 }

@@ -122,6 +122,7 @@
   "pref_s": "s",
   "pref_cache": "Caché",
   "pref_network_image_cache": "Caché de imágenes de red",
+  "pref_local_thumbnail_cache": "Caché de miniaturas locales",
   "pref_cache_usage": "{used} de {limit} en uso",
   "@pref_cache_usage": {
     "placeholders": {
@@ -136,6 +137,8 @@
   "pref_clear": "Vaciar",
   "pref_network_image_cache_cleared": "Caché de imágenes de red vaciada",
   "pref_network_image_cache_operation_failed": "No se pudo actualizar la caché de imágenes de red",
+  "pref_local_thumbnail_cache_cleared": "Caché de miniaturas locales vaciada",
+  "pref_local_thumbnail_cache_operation_failed": "No se pudo actualizar la caché de miniaturas locales",
   "pref_maximum_cache_size": "Tamaño máximo de la caché",
   "pref_cancel": "Cancelar"
 }

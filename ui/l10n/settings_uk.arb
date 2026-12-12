@@ -122,6 +122,7 @@
   "pref_s": "с",
   "pref_cache": "Кеш",
   "pref_network_image_cache": "Кеш мережевих зображень",
+  "pref_local_thumbnail_cache": "Кеш локальних мініатюр",
   "pref_cache_usage": "Використано {used} з {limit}",
   "@pref_cache_usage": {
     "placeholders": {
@@ -136,6 +137,8 @@
   "pref_clear": "Очистити",
   "pref_network_image_cache_cleared": "Кеш мережевих зображень очищено",
   "pref_network_image_cache_operation_failed": "Не вдалося оновити кеш мережевих зображень",
+  "pref_local_thumbnail_cache_cleared": "Кеш локальних мініатюр очищено",
+  "pref_local_thumbnail_cache_operation_failed": "Не вдалося оновити кеш локальних мініатюр",
   "pref_maximum_cache_size": "Максимальний розмір кешу",
   "pref_cancel": "Скасувати"
 }

@@ -5,9 +5,9 @@ import :l10n.remote;
 import :icons.slots;
 import :presentation.targets;
 import :settings.about;
+import :settings.disk_cache_preferences;
 import :settings.exclusions;
 import :settings.language;
-import :settings.network_cache_preferences;
 import :settings.page_feed;
 import :settings.preferences;
 import :ui.byte_size;
@@ -29,6 +29,13 @@ namespace cx = vui::compose;
 namespace mat = vui::material3;
 
 namespace waywallen::vui_ui {
+export template<class View>
+struct DiskCacheInputs {
+    vui::state::Value<View> view;
+    cx::Action<void()> clear;
+    cx::Action<void(u32)> set_maximum;
+};
+
 export struct SettingsOverlayInputs {
     vui::state::Value<AppearancePreferences> preferences;
     vui::state::Value<String> error;
@@ -39,9 +46,8 @@ export struct SettingsOverlayInputs {
     cx::Action<void(bool)> set_autostart;
     cx::Action<void(ref<str>)> open_log;
     vui::state::Value<TargetSnapshot::Ptr> exclusion_targets;
-    vui::state::Value<NetworkThumbnailCacheView> network_cache;
-    cx::Action<void()> clear_network_cache;
-    cx::Action<void(u32)> set_network_cache_maximum;
+    DiskCacheInputs<NetworkThumbnailCacheView> network_cache;
+    DiskCacheInputs<LocalThumbnailCacheView> local_cache;
     vui::state::Value<bool> quit_with_daemon;
     cx::Action<void(bool)> set_quit_with_daemon;
     vui::state::Value<bool> single_ui_instance;
@@ -316,70 +322,71 @@ auto toggle_edit(const SettingsOverlayInputs& inputs, SettingField field) -> cx:
         label(tr::pref_s(), Role::BodyMedium, theme, theme.colors.on_surface_variant)}));
 }
 
-[[vui::compose]] auto network_cache_section(const SettingsOverlayInputs& inputs, const mat::Theme& theme,
-                                           Scalar width) -> cx::Element {
-    const auto cache = cx::read(inputs.network_cache);
+template<class View>
+[[vui::compose]] auto disk_cache_controls(const DiskCacheInputs<View>& inputs, String title,
+                                          const mat::Theme& theme, Scalar width) -> cx::Element {
+    const auto cache = cx::read(inputs.view);
     const auto draft = cx::state(None<u32>());
     const auto& edited = draft.get();
     const auto preview = edited ? *edited : cache.maximum_mib;
     const auto units = l10n::remote::messages();
     const auto capacity_text = [units, words = tr::messages()](u32 mib) {
         if (mib == u32()) return words.pref_none();
-        return format_byte_size(double(mib.to_primitive()) * double(network_cache_mib.to_primitive()), units);
+        return format_byte_size(double(mib.to_primitive()) * double(disk_cache_mib.to_primitive()), units);
     };
-    const auto maximum_label = tr::pref_maximum_cache_size();
     const bool enabled = cache.available && !cache.busy;
     constexpr Scalar value_width = 64;
     const auto slider_width = rstd::cmp::max(Scalar(1), width - 2 * (16 + 16) - value_width - 8);
-    auto slider = mat::slider({ .label = maximum_label.clone(), .value = Scalar(preview.to_primitive()), .on_change = mat::ValueAction{[draft](Scalar value) { (void)draft.set(Some(u32(unsigned(value + .5f)))); }}, .input = {.minimum = Scalar(network_cache_minimum_mib.to_primitive()),
-                   .maximum = Scalar(network_cache_maximum_mib.to_primitive()),
-                   .step = Scalar(network_cache_step_mib.to_primitive()),
-                   .keyboard_step = Scalar(network_cache_step_mib.to_primitive())}, .label_visibility = mat::SliderLabelVisibility::Never, .enabled = enabled, .interaction = {
-             .drag_phase = Some(cx::Action<void(vui::SliderDragPhase)>{[draft](vui::SliderDragPhase phase) {
-                 if (phase == vui::SliderDragPhase::Cancelled) (void)draft.set(None<u32>());
-             }}),
-             .value_change_finished = Some(cx::Action<void()>{[draft, submit = inputs.set_network_cache_maximum] {
-                 if (auto current = vui::state::read(draft.value()); current && current->value()) {
-                     submit(*current->value());
-                     (void)draft.set(None<u32>());
-                 }
-             }}),
-         },
-}).width(slider_width);
+    auto slider = mat::slider({
+        .label = title.clone(),
+        .value = Scalar(preview.to_primitive()),
+        .on_change = mat::ValueAction{[draft](Scalar value) {
+            (void)draft.set(Some(u32(unsigned(value + .5f))));
+        }},
+        .input = {
+            .minimum = Scalar(disk_cache_minimum_mib.to_primitive()),
+            .maximum = Scalar(disk_cache_maximum_mib.to_primitive()),
+            .step = Scalar(disk_cache_step_mib.to_primitive()),
+            .keyboard_step = Scalar(disk_cache_step_mib.to_primitive()),
+        },
+        .label_visibility = mat::SliderLabelVisibility::Never,
+        .enabled = enabled,
+        .interaction = {
+            .drag_phase = Some(cx::Action<void(vui::SliderDragPhase)>{[draft](vui::SliderDragPhase phase) {
+                if (phase == vui::SliderDragPhase::Cancelled) (void)draft.set(None<u32>());
+            }}),
+            .value_change_finished = Some(cx::Action<void()>{[draft, submit = inputs.set_maximum] {
+                if (auto current = vui::state::read(draft.value()); current && current->value()) {
+                    submit(*current->value());
+                    (void)draft.set(None<u32>());
+                }
+            }}),
+        },
+    }).width(slider_width);
     auto format = theme.typography.get(Role::LabelMedium).format();
     format.alignment = vui::TextAlignment::End;
     auto value_label = cx::Stack{
-        cx::text(capacity_text(network_cache_maximum_mib).as_str()).format(format)
+        cx::text(capacity_text(disk_cache_maximum_mib).as_str()).format(format)
             .style(NodeStyleBuilder{}.opacity(0).hit_test_visible(false).build()),
         cx::text(capacity_text(preview).as_str()).format(format).color(theme.colors.on_surface_variant),
     }.width(value_width);
-    Vec<cx::Element> rows;
-    section(
-        rows,
-        tr::pref_cache(),
-        cx::elements({
-            horizontal(cx::elements({
-                caption(tr::pref_network_image_cache(),
-                        theme,
-                        cache.available
-                            ? tr::pref_cache_usage(
-                                  format_byte_size(double(cache.bytes_used.to_primitive()), units)
-                                      .as_str(),
-                                  capacity_text(cache.maximum_mib).as_str())
-                            : String {}),
-                mat::button({
-                    .label    = tr::pref_clear(),
-                    .on_click = inputs.clear_network_cache,
-                    .enabled  = enabled && cache.bytes_used != u64 {},
-                    .variant  = mat::ButtonVariant::Text,
-                }),
-            })),
-            cx::Column { caption(maximum_label.clone(), theme).weight(0),
-                         horizontal(cx::elements({ rstd::move(slider), rstd::move(value_label) })) }
-                .gap(4),
-        }),
-        theme);
-    return cx::column(rstd::move(rows)).layout({.horizontal = Alignment::Stretch}).gap(2);
+    auto usage = cache.available && cache.maximum_mib != u32{}
+                     ? tr::pref_cache_usage(format_byte_size(double(cache.bytes_used.to_primitive()), units).as_str(),
+                                            capacity_text(cache.maximum_mib).as_str())
+                     : String{};
+    return cx::Column{
+        horizontal(cx::elements({
+            caption(rstd::move(title), theme, rstd::move(usage)),
+            mat::button({
+                .label = tr::pref_clear(),
+                .on_click = inputs.clear,
+                .enabled = enabled && cache.bytes_used != u64{},
+                .variant = mat::ButtonVariant::Text,
+            }),
+        })),
+        caption(tr::pref_maximum_cache_size(), theme).weight(0),
+        horizontal(cx::elements({rstd::move(slider), rstd::move(value_label)})),
+    }.layout({.horizontal = Alignment::Stretch}).gap(4);
 }
 
 [[vui::compose]] auto settings_body(const SettingsOverlayInputs& inputs, const AppearancePreferences& prefs,
@@ -577,7 +584,10 @@ auto toggle_edit(const SettingsOverlayInputs& inputs, SettingField field) -> cx:
             slice<Label>::from_array(modes), global.queue_mode, 180, ready, SettingField::QueueMode, inputs)})),
         rotation_interval(global.rotation_interval, ready, inputs, theme),
     }), theme);
-    rows.push(network_cache_section(inputs, theme, width));
+    section(rows, tr::pref_cache(), cx::elements({
+        disk_cache_controls(inputs.network_cache, tr::pref_network_image_cache(), theme, width),
+        disk_cache_controls(inputs.local_cache, tr::pref_local_thumbnail_cache(), theme, width),
+    }), theme);
     section(rows,
             tr::pref_debug(),
             cx::elements({
@@ -765,7 +775,8 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
                             inputs.edit({ SettingField::Reset, {}, {} });
                             inputs.flush();
                             inputs.save(AppearancePreferences {});
-                            inputs.set_network_cache_maximum(network_cache_default_mib);
+                            inputs.network_cache.set_maximum(network_cache_default_mib);
+                            inputs.local_cache.set_maximum(local_cache_default_mib);
                             inputs.set_quit_with_daemon(default_quit_with_daemon);
                             if (inputs.single_ui_supported)
                                 inputs.set_single_ui_instance(default_single_ui_instance);

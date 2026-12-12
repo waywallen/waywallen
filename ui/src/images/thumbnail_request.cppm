@@ -8,7 +8,8 @@ using namespace rstd::literals;
 
 namespace waywallen::vui_ui
 {
-constexpr vui::Index max_extent = 512;
+inline constexpr vui::Index thumbnail_extent = 512;
+inline constexpr usize thumbnail_byte_limit { thumbnail_extent * thumbnail_extent * 4 };
 
 auto local_thumbnail_input(ref<str> value) -> ref<str> {
     if (value.len() <= usize(16 * 1024) && ! value.contains("\0"_str) &&
@@ -46,7 +47,7 @@ auto extent_bucket(vui::Scalar pixels) -> vui::Index {
     if (pixels <= 128) return 128;
     if (pixels <= 256) return 256;
     if (pixels <= 384) return 384;
-    return max_extent;
+    return thumbnail_extent;
 }
 
 export class ThumbnailRequest {

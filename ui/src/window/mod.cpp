@@ -154,6 +154,31 @@ auto apply_image_cache_budget(host::Application& app, ThumbnailStore& thumbnails
     return false;
 }
 
+using CacheMessage = String (l10n::settings::Messages::*)() const;
+
+template<class View, class Update>
+auto publish_cache_update(vui::state::Cell<View>& state, const Option<Update>& update,
+                          const mat::SnackbarHostState& notices, CacheMessage cleared,
+                          CacheMessage failed) -> bool {
+    if (!update) return true;
+    if (state.set(update->view).is_err()) return false;
+    using Notice = decltype(update->notice);
+    if (update->notice == Notice::None) return true;
+    const bool error = update->notice == Notice::Failed;
+    mat::SnackbarRequest request{
+        .message_content = [message = error ? failed : cleared](const cx::LocaleContext& context) {
+            const auto words = l10n::settings::messages(context.message_locale.as_str());
+            return (words.*message)();
+        },
+    };
+    if (error) {
+        request.duration = Some(mat::SnackbarDuration::Long);
+        request.with_dismiss_action = true;
+    }
+    (void)notices.show(rstd::move(request));
+    return true;
+}
+
 auto resolve_theme(const AppearancePreferences& preferences, const SystemAppearance& desktop)
     -> mat::Theme {
     const bool dark = preferences.theme == ThemePreference::Dark ||
@@ -440,6 +465,7 @@ auto run_window(WindowOptions options) -> int {
     vui::state::Graph state;
     auto image_caches = state.cell(cache_preferences).unwrap();
     auto network_cache = state.cell(NetworkThumbnailCacheView{}).unwrap();
+    auto local_cache = state.cell(LocalThumbnailCacheView{}).unwrap();
     auto set_image_cache = SetImageCache {
         [&app, &thumbnails, &image_caches](ImageCacheBudget budget, u32 mib) {
             auto current = vui::state::read(image_caches.value());
@@ -1093,6 +1119,7 @@ auto run_window(WindowOptions options) -> int {
                           .refresh = cx::Action<void()>{[settings_feed, &thumbnails]() mutable {
                               settings_feed.get()->refresh();
                               thumbnails.refresh_network_cache();
+                              thumbnails.refresh_local_cache();
                           }},
                           .flush = cx::Action<void()>{[settings_feed]() mutable { settings_feed.get()->flush(); }},
                           .set_autostart = cx::Action<void(bool)>{[settings_feed](bool enabled) mutable {
@@ -1103,11 +1130,20 @@ auto run_window(WindowOptions options) -> int {
                                   (void)runtime.spawn(show_containing_folder(rstd::move(uri).unwrap()));
                           }},
                           .exclusion_targets = targets.value(),
-                          .network_cache = network_cache.value(),
-                          .clear_network_cache = cx::Action<void()>{[&thumbnails] { thumbnails.clear_network_cache(); }},
-                          .set_network_cache_maximum = cx::Action<void(u32)>{[&thumbnails](u32 mib) {
-                              thumbnails.set_network_cache_maximum(mib);
-                          }},
+                          .network_cache = {
+                              .view = network_cache.value(),
+                              .clear = cx::Action<void()>{[&thumbnails] { thumbnails.clear_network_cache(); }},
+                              .set_maximum = cx::Action<void(u32)>{[&thumbnails](u32 mib) {
+                                  thumbnails.set_network_cache_maximum(mib);
+                              }},
+                          },
+                          .local_cache = {
+                              .view = local_cache.value(),
+                              .clear = cx::Action<void()>{[&thumbnails] { thumbnails.clear_local_cache(); }},
+                              .set_maximum = cx::Action<void(u32)>{[&thumbnails](u32 mib) {
+                                  thumbnails.set_local_cache_maximum(mib);
+                              }},
+                          },
                           .quit_with_daemon = quit_with_daemon.value(),
                           .set_quit_with_daemon = cx::Action<void(bool)>{[&quit_with_daemon, &preferences_error](bool enabled) {
                               auto saved = save_quit_with_daemon(enabled);
@@ -1577,24 +1613,14 @@ auto run_window(WindowOptions options) -> int {
                 rstd::exchange(refresh_library, false))
                 feed.get()->refresh();
             thumbnails.drain();
-            if (auto cache = thumbnails.drain_network_cache()) {
-                if (network_cache.set(cache->view).is_err()) return Err(vui::UiError::InvalidValue);
-                if (cache->notice == NetworkThumbnailCacheNotice::Cleared)
-                    (void)window_notices.show(
-                        { .message_content = [](const cx::LocaleContext& context) {
-                            return l10n::settings::messages(context.message_locale.as_str())
-                                .pref_network_image_cache_cleared();
-                        } });
-                else if (cache->notice == NetworkThumbnailCacheNotice::Failed)
-                    (void)window_notices.show(
-                        { .message_content =
-                              [](const cx::LocaleContext& context) {
-                                  return l10n::settings::messages(context.message_locale.as_str())
-                                      .pref_network_image_cache_operation_failed();
-                              },
-                          .duration            = Some(mat::SnackbarDuration::Long),
-                          .with_dismiss_action = true });
-            }
+            using Messages = l10n::settings::Messages;
+            if (!publish_cache_update(network_cache, thumbnails.drain_network_cache(), window_notices,
+                                      &Messages::pref_network_image_cache_cleared,
+                                      &Messages::pref_network_image_cache_operation_failed) ||
+                !publish_cache_update(local_cache, thumbnails.drain_local_cache(), window_notices,
+                                      &Messages::pref_local_thumbnail_cache_cleared,
+                                      &Messages::pref_local_thumbnail_cache_operation_failed))
+                return Err(vui::UiError::InvalidValue);
             auto size = events.surface.logical_size;
             if (size.width <= 0 || size.height <= 0) return Ok(empty {});
             if (viewport.set(caption.update(size, mat::window_title_bar_height)).is_err())

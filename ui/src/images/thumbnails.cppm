@@ -1,8 +1,9 @@
 export module waywallen.vui_ui:images.thumbnails;
 export import :images.thumbnail_request;
+export import :images.thumbnail_local;
 import :images.thumbnail_disk;
 import :images.thumbnail_decode;
-import :settings.network_cache_preferences;
+import :settings.disk_cache_preferences;
 import licrypto;
 import ncrequest;
 import rstd;
@@ -69,7 +70,7 @@ auto thumbnail_source_key(ref<str> source, slice<ThumbnailHttpHeader> headers, v
 
 auto thumbnail_spec(vui::Index extent) -> vui::ImageDecodeSpec {
     return { { .max_encoded_bytes = 32 * 1024 * 1024,
-               .max_decoded_bytes = 512 * 512 * 4,
+               .max_decoded_bytes = thumbnail_byte_limit.to_primitive(),
                .max_working_bytes = 64 * 1024 * 1024 },
              extent, extent };
 }
@@ -90,20 +91,9 @@ export struct ThumbnailPresentation {
     }
 };
 
-export struct NetworkThumbnailCacheView {
-    u64  bytes_used{};
-    u32  maximum_mib{network_cache_default_mib};
-    bool available{}, busy{};
-
-    auto operator==(const NetworkThumbnailCacheView&) const -> bool = default;
-};
-
-export enum class NetworkThumbnailCacheNotice { None, Cleared, Failed };
-
-export struct NetworkThumbnailCacheUpdate {
-    NetworkThumbnailCacheView   view;
-    NetworkThumbnailCacheNotice notice{NetworkThumbnailCacheNotice::None};
-};
+export using NetworkThumbnailCacheView = ThumbnailCacheView<network_cache_default_mib.to_primitive()>;
+export using NetworkThumbnailCacheNotice = ThumbnailCacheNotice;
+export using NetworkThumbnailCacheUpdate = ThumbnailCacheUpdate<NetworkThumbnailCacheView>;
 } // namespace waywallen::vui_ui
 
 template<>
@@ -293,6 +283,7 @@ export class ThumbnailStore {
 
     RuntimeHandle runtime_;
     Arc<Inbox> inbox_;
+    LocalThumbnailCache local_cache_;
     SharedAllocator working_memory_ = SharedAllocator::try_make_in(thumbnail_control_memory(),
         rstd::alloc::BudgetAllocator<SharedAllocator>::try_make_in(thumbnail_control_memory(), decoder_working_memory_limit,
             vui::image_allocator(vui::ImageMemoryKind::Decode)).unwrap()).unwrap();
@@ -469,10 +460,12 @@ export class ThumbnailStore {
         Option<vui::AsyncImageSource> source;
         if (prepared) {
             Option<Box<Validate>> validate;
+            Option<Box<vui::AsyncImageSource::Lookup>> lookup;
             if (prepared->check && prepared->version) {
                 validate = Some(Box<Validate>::make([file = (*prepared->check).clone(), version = *prepared->version] {
                     return LocalThumbnailSource::validate(file, version);
                 }));
+                lookup = local_cache_.lookup(key.source());
             }
             source = Some(vui::AsyncImageSource {
                 .open = Box<OpenImage>::make([input = prepared->input.clone()](vui::AsyncImageCancellation cancel)
@@ -484,6 +477,7 @@ export class ThumbnailStore {
                 .retain_cpu = prepared->retain_cpu,
                 .retain_gpu = prepared->retain_gpu,
                 .validate = rstd::move(validate),
+                .lookup = rstd::move(lookup),
             });
         }
         const auto request = entry.image_request(entry.pixels_only());
@@ -848,6 +842,7 @@ export class ThumbnailStore {
 public:
     ThumbnailStore(RuntimeHandle runtime, vui::FrameWaker wake)
         : runtime_(rstd::move(runtime)), inbox_(Arc<Inbox>::make_in(thumbnail_control_memory(), rstd::move(wake))),
+          local_cache_(runtime_.clone(), inbox_->wake),
           loader_(runtime_.clone(), Arc<Callback>::make_in(thumbnail_control_memory(),
                    [wake = inbox_->wake] { (void)wake.request(); }),
                    { .max_sources = network_proof_limit, .concurrency = worker_limit,
@@ -862,6 +857,7 @@ public:
 
     void request_stop() {
         if (rstd::exchange(closing_, true)) return;
+        local_cache_.request_stop();
         if (animation_timer_) animation_timer_->abort();
         for (auto& entry : local_.get()->entries) entry.cancel();
         loader_.reset();
@@ -872,6 +868,7 @@ public:
 
     auto close() -> coro<void> {
         request_stop();
+        co_await local_cache_.close();
         if (cache_job_) (void)co_await cache_job_.take().unwrap();
         finish_cache_work();
         if (http_) (void)co_await (*http_)->close();
@@ -890,9 +887,13 @@ public:
 
     void refresh_network_cache() { start_cache_work(CacheWork::Refresh); }
     void clear_network_cache() { start_cache_work(CacheWork::Clear); }
+    void refresh_local_cache() { local_cache_.refresh(); }
+    void clear_local_cache() { local_cache_.clear(); }
+    void set_local_cache_maximum(u32 maximum) { local_cache_.set_maximum(maximum); }
+    auto drain_local_cache() -> Option<LocalThumbnailCacheUpdate> { return local_cache_.drain(); }
 
     void set_network_cache_maximum(u32 maximum) {
-        if (!valid_network_cache_maximum(maximum)) return;
+        if (!valid_disk_cache_maximum(maximum)) return;
         if (network_cache_busy_) queued_network_cache_maximum_ = Some(maximum);
         else start_cache_work(CacheWork::SetMaximum, maximum);
     }
@@ -979,6 +980,7 @@ public:
 
     void drain() {
         if (closing_) return;
+        local_cache_.advance();
         finish_cache_work();
         if (disk_ && !network_cache_busy_ && (!cache_usage_observed_ ||
             Instant::now() - *cache_usage_observed_ >= Duration::from_millis(u64(500))) &&

@@ -122,6 +122,7 @@
   "pref_s": "s",
   "pref_cache": "Zwischenspeicher",
   "pref_network_image_cache": "Zwischenspeicher für Netzwerkbilder",
+  "pref_local_thumbnail_cache": "Zwischenspeicher für lokale Vorschaubilder",
   "pref_cache_usage": "{used} von {limit} belegt",
   "@pref_cache_usage": {
     "placeholders": {
@@ -136,6 +137,8 @@
   "pref_clear": "Leeren",
   "pref_network_image_cache_cleared": "Zwischenspeicher für Netzwerkbilder geleert",
   "pref_network_image_cache_operation_failed": "Zwischenspeicher für Netzwerkbilder konnte nicht aktualisiert werden",
+  "pref_local_thumbnail_cache_cleared": "Zwischenspeicher für lokale Vorschaubilder geleert",
+  "pref_local_thumbnail_cache_operation_failed": "Zwischenspeicher für lokale Vorschaubilder konnte nicht aktualisiert werden",
   "pref_maximum_cache_size": "Maximale Größe des Zwischenspeichers",
   "pref_cancel": "Abbrechen"
 }
