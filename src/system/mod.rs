@@ -14,6 +14,37 @@ pub(crate) mod tray;
 
 pub use gpu::{format_drm_dev, parse_drm_dev, GpuInfo, GPU_DRM_DEV_KEY, RENDER_NODE_KEY};
 
+/// Directory holding the shared libraries installed next to this program.
+///
+/// Renderers link `libwaywallen-bridge.so` while the daemon itself does not,
+/// so the daemon has to hand its own library directory to every child. The
+/// AppImage launcher exports it through the environment; a source install
+/// otherwise depends on the user setting `LD_LIBRARY_PATH` by hand.
+pub fn host_library_dir() -> Option<std::path::PathBuf> {
+    library_dir_for(&std::env::current_exe().ok()?)
+}
+
+/// `<prefix>/lib` for an executable at `<prefix>/bin/<name>`.
+fn library_dir_for(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let directory = exe.parent()?.parent()?.join("lib");
+    directory.is_dir().then_some(directory)
+}
+
+/// The loader search path a child process needs, with the existing value kept
+/// behind it.
+pub fn library_search_path() -> Option<std::ffi::OsString> {
+    let directory = host_library_dir()?;
+    let mut search = std::ffi::OsString::from(directory);
+    match std::env::var_os("LD_LIBRARY_PATH") {
+        Some(existing) if !existing.is_empty() => {
+            search.push(":");
+            search.push(existing);
+        }
+        _ => {}
+    }
+    Some(search)
+}
+
 fn is_flatpak() -> bool {
     std::env::var_os("FLATPAK_ID").is_some_and(|id| !id.is_empty())
 }
@@ -114,6 +145,20 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::path::PathBuf;
+
+    #[test]
+    fn library_directory_sits_beside_the_prefix() {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("waywallen");
+        std::fs::write(&exe, b"").unwrap();
+        // No lib/ yet, so the directory is not usable.
+        assert_eq!(library_dir_for(&exe), None);
+        let lib = root.path().join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        assert_eq!(library_dir_for(&exe), Some(lib));
+    }
 
     #[test]
     fn parses_os_release_name() {

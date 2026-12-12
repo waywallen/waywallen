@@ -143,6 +143,9 @@ impl WebHelper {
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .process_group(0);
+        if let Some(search) = crate::system::library_search_path() {
+            command.env("LD_LIBRARY_PATH", search);
+        }
         if check {
             command.arg("--check");
         }

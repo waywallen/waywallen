@@ -268,6 +268,19 @@ pub fn prepare_install_zip(zip_path: &str) -> Result<PreparedPluginInstall> {
             crate::probe::program::Program::open(&info.id, &extract_root, probe, &files)
                 .map_err(|e| install_fail(format!("invalid plugin.probe: {e:#}")))?;
         }
+        let report = crate::plugin::deps::check(&extract_root, &definition);
+        if report.is_fatal(info.has_source) {
+            return Err(install_fail(crate::plugin::deps::describe(
+                &report.failures,
+            )));
+        }
+        if !report.failures.is_empty() {
+            log::warn!(
+                "plugin '{}' installed with unusable components: {}",
+                info.id,
+                crate::plugin::deps::describe(&report.failures)
+            );
+        }
         let id = info.id;
         validate_plugin_dir_name(&id)?;
         Ok(id)
@@ -389,6 +402,21 @@ mod tests {
         zip.finish().unwrap();
     }
 
+    /// Archive writer for entries that are not text, such as renderer
+    /// binaries.
+    fn write_zip_raw(path: &Path, files: &[(&str, &[u8])]) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .unix_permissions(0o644);
+        for (name, body) in files {
+            zip.start_file(*name, options).unwrap();
+            zip.write_all(body).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
     fn manifest(id: &str) -> String {
         format!(
             r#"[plugin]
@@ -397,6 +425,49 @@ name = "Test"
 version = "1.0.0"
 "#
         )
+    }
+
+    #[test]
+    fn install_zip_rejects_a_renderer_that_cannot_start() {
+        // A dynamic executable whose dependency name was rewritten to
+        // something nothing provides.
+        let Some(binary) = crate::plugin::deps::broken_dependency_binary("libc.so.6", "libc.so.9")
+        else {
+            return;
+        };
+        let root = tempfile::tempdir().unwrap();
+        let archive = root.path().join("plugin.zip");
+        let declared = format!(
+            r#"{}
+[renderers.scene]
+bin = "bin/renderer"
+types = ["scene"]
+"#,
+            manifest("org.example.deps")
+        );
+        write_zip_raw(
+            &archive,
+            &[
+                ("plugin.toml", declared.as_bytes()),
+                (
+                    "files.txt",
+                    b"plugin.toml\nfiles.txt\nmain.lua\nbin/renderer\n",
+                ),
+                ("main.lua", b"return {}\n"),
+                ("bin/renderer", &binary),
+            ],
+        );
+
+        with_xdg_data_home(root.path(), || {
+            let error = install_zip(archive.to_str().unwrap()).unwrap_err();
+            let text = format!("{error}");
+            assert!(text.contains("cannot start"), "{text}");
+            assert!(text.contains("renderer 'scene'"), "{text}");
+            assert!(!root
+                .path()
+                .join("waywallen/plugins/org.example.deps")
+                .exists());
+        });
     }
 
     #[test]

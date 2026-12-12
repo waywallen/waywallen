@@ -1096,6 +1096,11 @@ impl RendererManager {
         cmd.args(&renderer_def.args);
         cmd.arg("--ipc").arg(&sock_path);
         cmd.env("WW_LOG", log_level_name(renderer_log.level));
+        // Renderers link the bridge library; the daemon does not, so it has to
+        // be on the child's search path even when the launcher did not set it.
+        if let Some(search) = crate::system::library_search_path() {
+            cmd.env("LD_LIBRARY_PATH", search);
+        }
         // Play through the output chosen in the settings. PulseAudio and
         // PipeWire-Pulse clients read PULSE_SINK when they open a stream.
         if let Some(sink) = self.settings.get().and_then(|settings| {
