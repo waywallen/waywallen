@@ -249,7 +249,7 @@ auto remote_card(DiscoverSnapshot::Row row, ThumbnailStore* images, GalleryLayou
                             min(Scalar(4), layout.spacing / 2)});
                     return cx::Stack{rstd::move(outline)}.style(NodeStyleBuilder{}
                         .width(lane).height(size.height).hit_self(false).build());
-                }}, true, Some(ThumbnailViewport(viewport)));
+                }}, Some(ThumbnailViewport(viewport)));
         });
 }
 

@@ -2,7 +2,6 @@ export module waywallen.vui_ui:library.page;
 import :icons.slots;
 import :images.thumbnails;
 import :l10n.library;
-import :library.artwork;
 import :library.badge_settings;
 import :library.card_badges;
 import :library.model;
@@ -52,7 +51,6 @@ constexpr Scalar search_width   = 120;
 constexpr Scalar scan_gap       = 4;
 constexpr Scalar scan_indicator = 4;
 constexpr Index  prefetch_lines = 2;
-constexpr Scalar gallery_image_edge = 512;
 constexpr Scalar masonry_cache_extent = 300;
 
 struct WallpaperTitleScrim {
@@ -184,7 +182,7 @@ auto label(ref<str> text, const mat::Theme& theme, mat::TypographyRole role, boo
 [[vui::compose]]
 auto wallpaper_card(LibrarySnapshot::Row row, Rc<const OpenWallpaper> open,
                     ThumbnailStore* images, Scalar aspect, Scalar spacing,
-                    Option<Scalar> fixed_width, bool masonry, bool playing, cx::State<String> current,
+                    Option<Scalar> fixed_width, bool masonry, ThumbnailViewport viewport, cx::State<String> current,
                     BadgeState badge_state, Picks picks, LibrarySelectionSnapshot::Ptr selection) -> cx::Element {
     const auto theme       = mat::current_theme();
     auto       title       = row->name.is_empty() ? strings::untitled() : row->name.clone();
@@ -197,11 +195,11 @@ auto wallpaper_card(LibrarySnapshot::Row row, Rc<const OpenWallpaper> open,
         cx::Key { "wallpaper-card-content"_str },
         [row = rstd::move(row), theme, images, title = rstd::move(title), open, picks, retained,
          selecting = selection->active(),
-         aspect, spacing, fixed_width, radius, is_current, masonry, playing, current, labels = rstd::move(labels)](
+         aspect, spacing, fixed_width, radius, is_current, masonry, viewport, current, labels = rstd::move(labels)](
             cx::CompositionContext&, vui::LayoutConstraints limits) -> cx::Element {
             const auto cell   = limits.max_width.unwrap_or(limits.min_width);
             const auto item_width = fixed_width ? *fixed_width : cell;
-            return with_thumbnail(images, wallpaper_thumbnail(*row, gallery_image_edge), ThumbnailContent{
+            return with_thumbnail(images, row->preview_request, ThumbnailContent{
                 [row = row.clone(), title = title.clone(), theme, open, picks, retained, selecting, aspect, spacing, radius, is_current,
                  masonry, current, cell, item_width, labels = labels.clone()]
                 (auto frame) -> cx::Element {
@@ -282,7 +280,7 @@ auto wallpaper_card(LibrarySnapshot::Row row, Rc<const OpenWallpaper> open,
                                                        radius, rstd::cmp::min(Scalar(4), spacing / 2) });
                     return cx::Stack { rstd::move(framed) }
                         .style(NodeStyleBuilder {}.width(cell).height(outer.height).hit_self(false).build());
-                }}, playing);
+                }}, Some(ThumbnailViewport(viewport)));
         });
 }
 
@@ -331,9 +329,8 @@ auto wallpaper_gallery(Size viewport, LibrarySnapshot::Ptr data, cx::LazyState s
         [data = data.clone(), open, images, aspect, spacing, scroll,
          fixed_width, masonry, current, badges, picks, selection = selection.clone()] [[vui::compose]] (Index index) -> cx::Element {
             auto row = data->rows[usize(index)].clone();
-            const auto layout = cx::snapshot(scroll.layout_info_value().unwrap());
             return wallpaper_card(rstd::move(row), open, images, aspect, spacing, fixed_width, masonry,
-                                  thumbnail_item_visible(layout.value(), index), current, badges, picks, selection.clone());
+                                  ThumbnailViewport{scroll, index}, current, badges, picks, selection.clone());
         },
         [data = data.clone()](Index index) -> cx::LazyItemInfo {
             const auto& row = *data->rows[usize(index)];

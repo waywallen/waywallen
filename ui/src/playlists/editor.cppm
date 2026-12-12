@@ -404,7 +404,7 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
 
 [[vui::compose]]
 auto member(LibrarySnapshot::Row row, usize number, ThumbnailStore* images, Scalar scale,
-            bool enabled, bool smart, bool playing, RendererPluginsSnapshot::Ptr types,
+            bool enabled, bool smart, ThumbnailViewport viewport, RendererPluginsSnapshot::Ptr types,
             PluginTranslations::Ptr translations, cx::State<Order> order) -> cx::Element {
     const auto theme  = mat::current_theme();
     const auto locale = cx::current_locale().message_locale;
@@ -412,14 +412,8 @@ auto member(LibrarySnapshot::Row row, usize number, ThumbnailStore* images, Scal
                           ? types->type_label(row->wp_type.as_str(), *translations, locale.as_str())
                           : detail_type_label(row->wp_type.as_str());
     auto       caption  = smart ? rstd::move(type) : rstd::format("{} · {}", number, type);
-    const auto fallback = row->wp_type.as_str() == "image"_str ? row->resource.as_str() : ""_str;
-    auto       image    = thumbnail(images,
-                                    row->preview.as_str(),
-                                    fallback,
-                                    72 * scale,
-                                    {},
-                                    vui::ImageFit::Cover,
-                                    Some(Size { 72, 48 }), {}, playing);
+    auto image = thumbnail(images, row->preview_request.resized(72 * scale), {}, vui::ImageFit::Cover,
+                           Some(Size { 72, 48 }), Some(ThumbnailViewport(viewport)));
     auto       leader =
         cx::Stack { rstd::move(image) }.style(NodeStyleBuilder {}.width(72).height(48).build());
     auto colors             = mat::list_item_colors(theme);
@@ -716,14 +710,13 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
          translations = translations.clone(),
          order] [[vui::compose]] (Index index) {
             const auto& row = (*rows)[usize(index)];
-            const auto layout = cx::snapshot(scroll.layout_info_value().unwrap());
             return member(row.row.clone(),
                           row.number,
                           images,
                           scale,
                           enabled,
                           data->smart,
-                          thumbnail_item_visible(layout.value(), index + Index(1)),
+                          ThumbnailViewport{scroll, index + Index(1)},
                           types.clone(),
                           translations.clone(),
                           order);

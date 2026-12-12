@@ -375,15 +375,10 @@ auto sheet_content(PlaylistSnapshot::Ptr state, Scalar width, const PlaylistActi
 
 [[vui::compose]]
 auto hidden_row(LibrarySnapshot::Row row, PlaylistSnapshot::Ptr state, ThumbnailStore* images,
-                Scalar scale, bool playing, const PlaylistActions& actions) -> cx::Element {
+                Scalar scale, ThumbnailViewport viewport, const PlaylistActions& actions) -> cx::Element {
     const auto theme = mat::current_theme();
-    auto preview = thumbnail(images,
-                             row->preview.as_str(),
-                             row->wp_type.as_str() == "image"_str ? row->resource.as_str() : ""_str,
-                             72 * scale,
-                             {},
-                             vui::ImageFit::Cover,
-                             Some(Size { 72, 48 }), {}, playing);
+    auto preview = thumbnail(images, row->preview_request.resized(72 * scale), {}, vui::ImageFit::Cover,
+                           Some(Size { 72, 48 }), Some(ThumbnailViewport(viewport)));
     auto leading =
         cx::Stack { rstd::move(preview) }.style(NodeStyleBuilder {}.width(72).height(48).build());
     return playlist_item(
@@ -446,10 +441,9 @@ auto hidden_list(PlaylistSnapshot::Ptr state, ThumbnailStore* images, Scalar sca
     cx::require(rows.items(
         count,
         [state = state.clone(), images, scale, actions, scroll] [[vui::compose]] (Index index) {
-            const auto layout = cx::snapshot(scroll.layout_info_value().unwrap());
             return hidden_row(
                 (*state->hidden)[usize(index)].clone(), state.clone(), images, scale,
-                thumbnail_item_visible(layout.value(), index), actions);
+                ThumbnailViewport{scroll, index}, actions);
         },
         [state = state.clone()](Index index) -> cx::LazyItemInfo {
             return { .key = Some(cx::Key { (*state->hidden)[usize(index)]->id.as_str() }) };

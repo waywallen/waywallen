@@ -49,13 +49,19 @@ auto extent_bucket(vui::Scalar pixels) -> vui::Index {
     return max_extent;
 }
 
-export struct ThumbnailRequest {
-    String     preview;
-    String     fallback;
-    vui::Index extent;
-    Vec<ThumbnailHttpHeader> headers;
-    bool remote_preview {}, remote_fallback {};
+export class ThumbnailRequest {
+    struct Sources {
+        String                   preview, fallback;
+        Vec<ThumbnailHttpHeader> headers;
+        bool                     remote_preview, remote_fallback;
+    };
+    using Shared = rstd::sync::Arc<Sources>;
+    Shared     sources_;
+    vui::Index extent_;
 
+    ThumbnailRequest(Shared sources, vui::Index extent) : sources_(rstd::move(sources)), extent_(extent) {}
+
+public:
     static auto from_sources(ref<str> preview, ref<str> fallback, vui::Scalar pixels,
                              slice<ThumbnailHttpHeader> headers = {}) -> ThumbnailRequest {
         if (fallback == preview) fallback = {};
@@ -77,22 +83,34 @@ export struct ThumbnailRequest {
                 break;
             }
         }
-        return { String::make(preview), String::make(fallback), extent_bucket(pixels),
-                 copy_headers(headers), remote_preview && !preview.is_empty(), remote_fallback };
+        auto sources = Shared::make(Sources{String::make(preview), String::make(fallback), copy_headers(headers),
+                                            remote_preview && !preview.is_empty(), remote_fallback});
+        return { rstd::move(sources), extent_bucket(pixels) };
     }
 
     auto valid() const -> bool {
-        return extent && extent <= max_extent && (! preview.is_empty() || ! fallback.is_empty());
+        return extent_ && (!sources_->preview.is_empty() || has_fallback());
     }
-
-    auto clone() const -> ThumbnailRequest {
-        Vec<ThumbnailHttpHeader> copy;
-        for (const auto& header : headers) copy.push(header.clone());
-        return { preview.clone(), fallback.clone(), extent, rstd::move(copy), remote_preview, remote_fallback };
+    auto extent() const -> vui::Index { return extent_; }
+    auto has_fallback() const -> bool { return !sources_->fallback.is_empty(); }
+    auto input(bool fallback) const -> ref<str> {
+        return fallback ? sources_->fallback.as_str() : sources_->preview.as_str();
     }
+    auto remote(bool fallback) const -> bool {
+        return fallback ? sources_->remote_fallback : sources_->remote_preview;
+    }
+    auto headers(bool fallback) const -> slice<ThumbnailHttpHeader> {
+        return fallback ? slice<ThumbnailHttpHeader>{} : sources_->headers.as_slice();
+    }
+    auto resized(vui::Scalar pixels) const -> ThumbnailRequest {
+        return { sources_.clone(), extent_bucket(pixels) };
+    }
+    auto clone() const -> ThumbnailRequest { return { sources_.clone(), extent_ }; }
     auto operator==(const ThumbnailRequest& other) const -> bool {
-        return preview.as_str() == other.preview.as_str() && fallback.as_str() == other.fallback.as_str() &&
-               extent == other.extent && same_headers(headers.as_slice(), other.headers.as_slice());
+        if (extent_ != other.extent_) return false;
+        if (Shared::ptr_eq(sources_, other.sources_)) return true;
+        return sources_->preview == other.sources_->preview && sources_->fallback == other.sources_->fallback &&
+               same_headers(sources_->headers.as_slice(), other.sources_->headers.as_slice());
     }
 };
 } // namespace waywallen::vui_ui
