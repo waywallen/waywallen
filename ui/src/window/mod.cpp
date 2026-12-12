@@ -185,17 +185,15 @@ auto resolve_theme(const AppearancePreferences& preferences, const SystemAppeara
                       (preferences.theme == ThemePreference::System && desktop.dark &&
                        *desktop.dark);
     auto theme = dark ? mat::dark_theme() : mat::light_theme();
-    const auto seed = preferences.accent == AccentPreference::Custom
-                          ? Some(u32(preferences.accent_rgb))
-                          : desktop.accent_rgb;
-    if (seed) {
-        const auto rgb = seed->to_primitive();
-        auto color = vui::Color::from_srgba8((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
-        if (color.is_ok()) {
-            auto scheme = mat::color_scheme_from_seed(*color, { .dark = dark });
-            if (scheme.is_ok()) theme.colors = rstd::move(scheme).unwrap();
-        }
-    }
+    auto rgb = default_accent_rgb;
+    if (preferences.accent == AccentPreference::Custom)
+        rgb = preferences.accent_rgb;
+    else if (desktop.accent_rgb)
+        rgb = *desktop.accent_rgb;
+    const auto seed = mat::color_from_argb(rgb | u32(0xff000000));
+    auto scheme = mat::color_scheme_from_seed(
+        seed, { .variant = mat::ColorSchemeVariant::Neutral, .dark = dark });
+    if (scheme.is_ok()) theme.colors = rstd::move(scheme).unwrap();
     return theme;
 }
 

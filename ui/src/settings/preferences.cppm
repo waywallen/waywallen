@@ -10,6 +10,7 @@ export namespace waywallen::vui_ui
 {
 enum class ThemePreference { System, Light, Dark };
 enum class AccentPreference { System, Custom };
+inline constexpr auto default_accent_rgb = u32(0x6750A4);
 inline constexpr bool default_quit_with_daemon = true;
 inline constexpr bool default_single_ui_instance = false;
 inline constexpr bool default_diagnostics_panel = false;
@@ -17,7 +18,7 @@ inline constexpr bool default_diagnostics_panel = false;
 struct AppearancePreferences {
     ThemePreference  theme { ThemePreference::System };
     AccentPreference accent { AccentPreference::System };
-    u32              accent_rgb { 0x6750A4 };
+    u32              accent_rgb { default_accent_rgb };
     String           language;
     bool             sidebar_auto_expand { true };
 
