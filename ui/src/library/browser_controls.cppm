@@ -20,7 +20,7 @@ namespace mat = vui::material3;
 
 namespace waywallen::vui_ui
 {
-export enum class WallpaperToolbarIcon { Playlists, Tweak, Filter, Manage, Refresh };
+export enum class WallpaperToolbarIcon { Playlists, Tweak, Filter, Manage, Refresh, ManageAccounts };
 
 export struct TweakControlsInputs {
     vui::state::Value<LibraryViewOptions> view;
@@ -48,6 +48,7 @@ auto toolbar_icon(WallpaperToolbarIcon action) -> mat::VectorIcon {
     case WallpaperToolbarIcon::Filter: return icons::filter_alt();
     case WallpaperToolbarIcon::Manage: return icons::hard_drive();
     case WallpaperToolbarIcon::Refresh: return icons::refresh();
+    case WallpaperToolbarIcon::ManageAccounts: return icons::manage_accounts();
     }
     return icons::tune();
 }
@@ -309,7 +310,7 @@ auto library_sort_menu(bool open, cx::NodeRef anchor, const LibraryControlsInput
     });
 }
 
-export [[vui::compose]]
+[[vui::compose]]
 auto library_toolbar_button(WallpaperToolbarIcon action, String caption, mat::ClickAction clicked,
                             bool checked = false, bool enabled = true) -> cx::Element {
     auto icon = icons::slot(toolbar_icon(action), checked);

@@ -65,6 +65,7 @@ constexpr Scalar toolbar_inset  = 16;
 constexpr Scalar toolbar_top    = 4;
 constexpr Scalar toolbar_height = 48;
 constexpr Scalar toolbar_gap    = 8;
+constexpr Scalar search_width   = 120;
 constexpr Scalar search_indicator_height = 4;
 
 enum class Dialog
@@ -178,9 +179,66 @@ auto selectors(cx::NodeRef anchor, Dialog kind, DiscoverSnapshot::Ptr snapshot,
     });
 }
 
+struct ToolbarFields {
+    bool search;
+
+    auto measure(vui::LayoutMeasureContext& context, vui::LayoutConstraints limits) -> Result<Size, vui::UiError> {
+        const auto count = context.child_count();
+        const auto selectors = count - usize(search);
+        const auto gaps = toolbar_gap * count.to_primitive();
+        const auto budget = max(Scalar(0), limits.max_width.unwrap_or(0) - gaps);
+        const auto search_share = search ? min(search_width, budget / (1 + selectors.to_primitive() * .75)) : 0;
+        const auto share = selectors > usize() ? (budget - search_share) / selectors.to_primitive() : 0;
+
+        // Reserve each selector's share before offering unused space to longer labels.
+        Vec<Scalar> widths;
+        Scalar spare = budget - search_share;
+        for (usize i; i < selectors; ++i) {
+            auto natural = context.measure_intrinsic_child(i);
+            if (!natural) return Err(natural.unwrap_err());
+            const auto width = min(share, natural->width);
+            widths.push(Scalar(width));
+            spare -= width;
+        }
+        Scalar used = gaps;
+        for (usize i; i < count; ++i) {
+            const auto width = i < selectors ? widths[i] : search_share;
+            const auto limit = width + max(Scalar(0), spare);
+            const auto field = min(search_width, limit);
+            auto child = context.measure_child(i, i < selectors
+                ? vui::LayoutConstraints{Some(Scalar(limit)), limits.max_height}
+                : vui::LayoutConstraints{Some(Scalar(field)), limits.max_height, field});
+            if (!child) return Err(child.unwrap_err());
+            spare += width - child->width;
+            used += child->width;
+        }
+        return Ok(Size{used, toolbar_height});
+    }
+
+    auto arrange(vui::LayoutArrangeContext& context, Size size) -> Result<empty, vui::UiError> {
+        Scalar x{};
+        for (usize i; i < context.child_count(); ++i) {
+            auto child = context.desired_child(i);
+            if (!child) return Err(child.unwrap_err());
+            auto placed = context.arrange_child(i, {x, (size.height - child->height) / 2, child->width, child->height});
+            if (!placed) return placed;
+            x += child->width + toolbar_gap;
+        }
+        return Ok(empty{});
+    }
+
+    auto prepare(cx::PrepareContext& context, Option<vui::UiId> previous, vui::NodeStyle style)
+        -> cx::ComposeResult<vui::UiNodeRef> {
+        const auto node = previous ? context.edit().existing(*previous) : context.edit().create(vui::LayoutKind::Custom, style);
+        context.style(node, style);
+        context.edit().layout(node, *this);
+        return Ok(node);
+    }
+};
+
 [[vui::compose]]
 auto selector_chip(String label, cx::NodeRef anchor, DialogState dialog, Dialog open,
-                   Scalar max_width, bool enabled = true) -> cx::Element {
+                   bool enabled = true) -> cx::Element {
     return mat::assist_chip(
                {
                    .label                    = rstd::move(label),
@@ -195,8 +253,7 @@ auto selector_chip(String label, cx::NodeRef anchor, DialogState dialog, Dialog 
                        return dropdown_mark(scope.icon_size, scope.color);
                    } }),
                })
-        .reference(rstd::move(anchor))
-        .style(NodeStyleBuilder {}.max_width(max_width).vertical(Alignment::Center).build());
+        .reference(rstd::move(anchor));
 }
 
 [[vui::compose]]
@@ -211,41 +268,28 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
     const auto* choice = selection ? selection->choice : nullptr;
     const bool search_shown = ! data.artist_scoped || (source && (*source)->supports_search);
     const bool search_enabled = browse && (*source)->supports_search;
-    const auto selectors = Scalar(bool(source_anchor)) + Scalar(bool(sort_anchor)) + Scalar(bool(choice_anchor));
-    const auto item_count = selectors + Scalar(search_shown);
-    const auto budget = max(Scalar(0), size.width - 2 * toolbar_inset - 4 * toolbar_height - item_count * toolbar_gap);
-    const auto search_width = search_shown ? min(Scalar(120), budget / (1 + selectors * .75)) : 0;
-    const auto selector_limit = selectors > 0 ? max(Scalar(0), (budget - search_width) / selectors) : 0;
-    const auto spacer = [](Scalar width, Scalar height) {
-        return cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder{}
-            .width(width).height(height).hit_test_visible(false).build());
-    };
-    Vec<cx::Element> items;
-    items.push(spacer(toolbar_inset, 0));
+    Vec<cx::Element> fields;
     if (source_anchor) {
-        items.push(selector_chip(source ? (*source)->label.clone() : tr::source(),
-                                 *source_anchor, dialog, Dialog::Sources, selector_limit)
+        fields.push(selector_chip(source ? (*source)->label.clone() : tr::source(),
+                                 *source_anchor, dialog, Dialog::Sources)
                        .key(cx::Key{"discover-source"_str}));
-        items.push(spacer(toolbar_gap, 0));
     }
     if (sort_anchor) {
         auto label = selection ? translations->translate(selection->group->label, locale.as_str()) : tr::sort();
-        items.push(selector_chip(rstd::move(label), *sort_anchor, dialog, Dialog::Sort, selector_limit, browse)
+        fields.push(selector_chip(rstd::move(label), *sort_anchor, dialog, Dialog::Sort, browse)
                        .key(cx::Key{"discover-sort"_str}));
-        items.push(spacer(toolbar_gap, 0));
     }
     if (choice_anchor && choice) {
-        items.push(selector_chip(translations->translate(choice->label, locale.as_str()), *choice_anchor, dialog,
-                                 Dialog::SortChoices, selector_limit, browse)
+        fields.push(selector_chip(translations->translate(choice->label, locale.as_str()), *choice_anchor, dialog,
+                                 Dialog::SortChoices, browse)
                        .key(cx::Key{"discover-sort-choice"_str}));
-        items.push(spacer(toolbar_gap, 0));
     }
     if (search_shown) {
         const auto edit   = cx::remember_ref<vui::TextEdit>([initial = data.query.clone()] {
             return vui::TextEdit::create(initial.as_str()).unwrap();
         });
         const auto input  = cx::require(edit.get());
-        items.push(
+        fields.push(
             mat::search_chip({
                                  .query          = input->clone(),
                                  .placeholder    = l10n::library::search_placeholder(),
@@ -254,42 +298,29 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
                                  .edit_idle_ns   = vui::Serial(1'000'000'000),
                                  .enabled        = search_enabled,
                              })
-                .style(NodeStyleBuilder {}.width(search_width).vertical(Alignment::Center).build())
+                .style(NodeStyleBuilder {}.hit_self(false).build())
                 .key(cx::Key { "discover-search"_str }));
     }
-    items.push(spacer(0, 0).weight(1));
-    const bool filtered = ! data.filters.required.is_empty() || ! data.filters.excluded.is_empty();
-    items.push(cx::Row {
-        mat::icon_button({
-                             .label    = l10n::manage::manage(),
-                             .on_click = mat::ClickAction { [source      = source.clone(),
-                                                             open_manage = inputs.open_manage] {
-                                 if (source) open_manage((*source).clone());
-                             } },
-                             .enabled  = bool(source),
-                             .content  = icons::slot(icons::manage_accounts()),
-                         })
-            .style(NodeStyleBuilder {}.width(48).height(48).build()),
-        library_toolbar_button(WallpaperToolbarIcon::Tweak,
-                               l10n::library::browse_tweak(),
-                               inputs.tweak,
-                               inputs.tweak_open),
-        library_toolbar_button(WallpaperToolbarIcon::Filter,
-                               tr::filters(),
-                               inputs.open_filters,
-                               filtered,
-                               browse && ! (*source)->filters.is_empty()),
-        library_toolbar_button(WallpaperToolbarIcon::Refresh,
-                               tr::refresh(),
-                               inputs.refresh,
-                               false,
-                               browse && ! data.loading),
-    }
-                   .style(NodeStyleBuilder {}.height(toolbar_height).hit_self(false).build()));
-    items.push(spacer(toolbar_inset, 0));
-    auto line = cx::row(rstd::move(items)).style(
-        NodeStyleBuilder{}.width(size.width).height(toolbar_height).hit_self(false).build());
-    return cx::Column{spacer(0, toolbar_top), rstd::move(line)};
+
+    const bool filtered = !data.filters.required.is_empty() || !data.filters.excluded.is_empty();
+    Vec<mat::ButtonGroupItem> actions;
+    actions.push(library_toolbar_item(WallpaperToolbarIcon::ManageAccounts, l10n::manage::manage(),
+        mat::ClickAction{[source = source.clone(), open_manage = inputs.open_manage] {
+            if (source) open_manage((*source).clone());
+        }}, false, bool(source)));
+    actions.push(library_toolbar_item(WallpaperToolbarIcon::Tweak, l10n::library::browse_tweak(),
+        inputs.tweak, inputs.tweak_open));
+    actions.push(library_toolbar_item(WallpaperToolbarIcon::Filter, tr::filters(),
+        inputs.open_filters, filtered, browse && !(*source)->filters.is_empty()));
+    actions.push(library_toolbar_item(WallpaperToolbarIcon::Refresh, tr::refresh(),
+        inputs.refresh, false, browse && !data.loading));
+
+    const auto field_limit = max(Scalar(0), size.width - 2 * toolbar_inset - toolbar_height);
+    return cx::Row{
+        cx::element(ToolbarFields{search_shown}, rstd::move(fields)).max_width(field_limit).hit_self(false),
+        cx::Stack{library_toolbar_actions(rstd::move(actions))}.hit_self(false).weight(1),
+    }.style(NodeStyleBuilder{}.width(size.width).height(toolbar_top + toolbar_height).hit_self(false).build())
+        .modifier(cx::Modifier{}.padding(vui::Insets{toolbar_inset, toolbar_top, toolbar_inset, 0}));
 }
 
 [[vui::compose]]
