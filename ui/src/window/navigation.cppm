@@ -236,8 +236,25 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
     });
     return cx::scroll_view(rstd::move(content), {.axes = {false, true}, .motion = {.enabled = true},
                 .viewport_layout = {.fit_width = true}})
-        .style(NodeStyleBuilder{}.width(wide ? expanded_width : collapsed_width)
+        .style(NodeStyleBuilder{}.max_width(expanded_width)
                     .vertical(Alignment::Stretch).build());
+}
+
+[[vui::compose]]
+auto page_viewport_size(cx::NodeRef viewport, Size initial) -> Size {
+    const auto size = cx::state(initial);
+    cx::effect({}, [viewport, size](cx::CommittedContext& context) -> cx::ComposeResult<cx::EffectLease> {
+        auto id = viewport.id();
+        if (!id) return Err(id.unwrap_err());
+        auto observed = context.session().document().on_geometry_changed(*id, *id,
+            [size](const Option<vui::RelativeGeometry>& geometry) {
+                if (geometry && geometry->visible)
+                    (void)size.set({geometry->bounds.width, geometry->bounds.height});
+            });
+        if (!observed) return Err(cx::ComposeError(cx::ComposeStage::Effect, Some(observed.unwrap_err())));
+        return Ok(cx::EffectLease([binding = observed.unwrap()] mutable { binding.disconnect(); }));
+    });
+    return size.get();
 }
 } // namespace
 
@@ -294,8 +311,10 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::ContentFor<Si
     const auto viewport = cx::node();
     const bool compact = mode == RailMode::Compact;
     const bool floating = ! compact && state.drawer_presented;
-    const auto rail_width = compact ? Scalar(0) : floating || !state.expanded ? collapsed_width : expanded_width;
-    const Size page_size{window.width - rail_width, window.height - (compact ? mat::navigation_bar_height() : 0)};
+    const auto page_viewport = cx::node();
+    const auto initial_width = compact ? Scalar(0) : floating || !state.expanded ? collapsed_width : expanded_width;
+    const auto page_size = page_viewport_size(page_viewport,
+        {window.width - initial_width, window.height - (compact ? mat::navigation_bar_height() : 0)});
 
     Vec<cx::Element> row;
     if (! compact) {
@@ -306,7 +325,8 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::ContentFor<Si
             row.push(shared());
     }
     row.push(cx::Stack{content.compose(cx::Key{"root-page-content"_str}, page_size)}
-        .style(NodeStyleBuilder{}.width(page_size.width).height(page_size.height).hit_self(false).build())
+        .style(NodeStyleBuilder{}.vertical(Alignment::Stretch).hit_self(false).build())
+        .weight(1).reference(page_viewport)
         .key(cx::Key{"root-page-viewport"_str}));
     Vec<cx::Element> frame = cx::elements({cx::row(rstd::move(row))
         .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build()).weight(1)});
