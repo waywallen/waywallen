@@ -351,8 +351,9 @@ struct SettingText {
             }
         }
     }
-    return cx::Column{gap(0, 4), cx::column(rstd::move(group_rows)).gap(2), gap(0, 24)}
-        .layout({.horizontal = Alignment::Stretch});
+    return cx::column(rstd::move(group_rows))
+        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(2).build())
+        .modifier(cx::Modifier{}.padding(vui::Insets{16, 4, 16, 24}));
 }
 } // namespace
 
@@ -399,24 +400,23 @@ export [[vui::compose]] auto plugin_settings_overlay(Size viewport, const Plugin
                                   }),
                               })
                               .weight(1);
-            auto footer = cx::Column { gap(0, 12),
-                                       cx::Row { cx::Stack {}.weight(1),
-                                                 mat::button({
-                                                     .label    = tr::reset(),
-                                                     .on_click = inputs.reset,
-                                                     .enabled  = can_reset,
-                                                     .variant  = mat::ButtonVariant::Text,
-                                                 }),
-                                                 gap(8, 0),
-                                                 mat::button({
-                                                     .label    = tr::apply(),
-                                                     .on_click = inputs.apply,
-                                                     .enabled  = can_apply,
-                                                     .variant  = mat::ButtonVariant::Text,
-                                                 }),
-                                                 gap(8, 0) }
-                                           .layout({ .horizontal = Alignment::Stretch }),
-                                       gap(0, 16) };
+            auto footer = cx::Row {
+                cx::Stack {}.weight(1),
+                mat::button({
+                    .label    = tr::reset(),
+                    .on_click = inputs.reset,
+                    .enabled  = can_reset,
+                    .variant  = mat::ButtonVariant::Text,
+                }),
+                gap(8, 0),
+                mat::button({
+                    .label    = tr::apply(),
+                    .on_click = inputs.apply,
+                    .enabled  = can_apply,
+                    .variant  = mat::ButtonVariant::Text,
+                }),
+            }.layout({.horizontal = Alignment::Stretch})
+                .modifier(cx::Modifier{}.padding(vui::Insets{24, 12, 24, 16}));
             return cx::Column{rstd::move(listing), rstd::move(footer)}
                 .layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch});
         } },
@@ -442,7 +442,6 @@ export [[vui::compose]] auto plugin_settings_overlay(Size viewport, const Plugin
         .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
                                                : mat::PageDialogPresentation::Centered,
                      .modal          = ! compact,
-                     .content_insets = { 16, 0, 16, 0 },
                      .width = compact ? None<Scalar>() : Some(min(Scalar(400), viewport.width)),
                      .max_height = compact ? None<Scalar>() : Some(Scalar(viewport.height * .8)),
                      .scrim      = compact ? Some(Color { 0, 0, 0, 0 }) : None<Color>(),
