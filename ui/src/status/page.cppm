@@ -35,7 +35,7 @@ export struct StatusPageInputs {
     cx::Action<void(ref<str>)> kill;
     mat::ClickAction copied;
     cx::Action<void(ref<str>)> open_component_settings;
-    bool can_open_component_settings{}, can_open_plugins{};
+    bool can_open_component_settings{}, show_window_actions{};
 };
 
 namespace {
@@ -471,9 +471,13 @@ export [[vui::compose]] auto status_page(Size size, bool compact, const StatusPa
             .title   = tr::status(),
             .actions = Some(mat::ButtonSlot { [inputs] [[vui::compose]] (
                                                   const mat::ButtonContentScope&) {
-                return cx::Row{status_icon(tr::plugins(), icons::extension(), inputs.open_plugins, inputs.can_open_plugins),
-                    status_icon(tr::settings(), icons::settings(), inputs.open_settings),
-                    status_icon(tr::about(), icons::info(), inputs.open_about)};
+                Vec<cx::Element> actions;
+                if (inputs.show_window_actions) {
+                    actions.push(status_icon(tr::plugins(), icons::extension(), inputs.open_plugins));
+                    actions.push(status_icon(tr::settings(), icons::settings(), inputs.open_settings));
+                }
+                actions.push(status_icon(tr::about(), icons::info(), inputs.open_about));
+                return cx::row(rstd::move(actions));
             } }),
         });
     return cx::Column{rstd::move(bar), rstd::move(scroll)}.style(NodeStyleBuilder{}.width(size.width).height(size.height).build());

@@ -34,6 +34,7 @@ import :library.view_options;
 import :l10n.discover;
 import :l10n.library;
 import :l10n.playlists;
+import :l10n.plugins;
 import :l10n.remote;
 import :l10n.settings;
 import :l10n.window;
@@ -786,29 +787,29 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
         (void)library_manager_open.set(false);
     }};
     auto popup = cx::state(ShellDialog::None);
-    auto show_plugins = mat::ClickAction{[popup, refresh = plugins.refresh] {
-        refresh();
-        (void)popup.set(ShellDialog::Plugins);
-    }};
-    auto show_settings = mat::ClickAction { [popup, refresh = settings.refresh] {
-        refresh();
-        (void)popup.set(ShellDialog::Settings);
-    } };
-    auto show_about = mat::ClickAction { [popup] {
-        (void)popup.set(ShellDialog::About);
-    } };
-    auto close_popup = mat::ClickAction { [popup, close_plugins = plugins.close] {
+    auto set_dialog = cx::Action<void(ShellDialog)>{[popup, close_plugins = plugins.close](ShellDialog next) {
         if (auto current = vui::state::read(popup.value());
-            current && current->value() == ShellDialog::Plugins) close_plugins();
-        (void)popup.set(ShellDialog::None);
+            current && current->value() == ShellDialog::Plugins && next != ShellDialog::Plugins) close_plugins();
+        (void)popup.set(next);
+    }};
+    auto show_plugins = mat::ClickAction{[set_dialog, refresh = plugins.refresh] {
+        refresh();
+        set_dialog(ShellDialog::Plugins);
+    }};
+    auto show_settings = mat::ClickAction { [set_dialog, refresh = settings.refresh] {
+        refresh();
+        set_dialog(ShellDialog::Settings);
     } };
+    auto show_about = mat::ClickAction{[set_dialog] { set_dialog(ShellDialog::About); }};
+    auto close_popup = mat::ClickAction{[set_dialog] { set_dialog(ShellDialog::None); }};
+    const auto caption_state = caption->value();
     diagnostics.open_plugins = show_plugins;
-    diagnostics.can_open_plugins = true;
+    diagnostics.show_window_actions = !cx::read(caption_state).visible;
     diagnostics.open_settings = show_settings;
     diagnostics.open_about = show_about;
     const auto dialog = popup.get();
     auto navigation = cx::Content {
-            [size, selected, selection, select, connection, library, discover = rstd::move(discover),
+            [size, caption_state, selected, selection, select, connection, library, discover = rstd::move(discover),
              displays, diagnostics, playlists, plugins, settings, notices, logs_open, kill_target, close_logs, close_kill,
              dialog, show_plugins, show_settings, show_about, close_popup, show_tweak, toggle_tweak, detail_panel, remote_panel, artist_panel,
              close_tweak, info_wallpaper, close_info, sheet_visible, info_above_sheet,
@@ -817,7 +818,7 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
              close_discover_filters, remote_info_owner, close_remote_info, discover_owner,
              show_library_manager, open_library_manager, close_library_manager] [[vui::compose]] () -> cx::Element {
                 auto surface = root_navigation(size,
-                    {selection.value(), select, settings.preferences, show_plugins, show_settings, show_about,
+                    {selection.value(), select, settings.preferences, caption_state, show_plugins, show_settings, show_about,
                      discover.artist_active, discover.close_artist},
                     cx::ContentFor<vui::Size>{[size, selected, connection, library, discover, displays, diagnostics, playlists,
                                               show_tweak, toggle_tweak, close_tweak, open_library_manager,
@@ -1012,15 +1013,20 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
             return detail_presets(snapshot.clone(), active, connected, rstd::move(send),
                                   detail.refresh, detail.preset_notice, navigation);
         }};
-    auto frame = cx::Content{[caption, width = size.width, body = rstd::move(themed_body)] [[vui::compose]] {
+    auto frame = cx::Content{[caption, width = size.width, show_plugins, show_settings,
+                              body = rstd::move(themed_body)] [[vui::compose]] {
         return mat::scaffold({
-            .top_bar = [caption, width] [[vui::compose]] () -> cx::Element {
+            .top_bar = [caption, width, show_plugins, show_settings] [[vui::compose]] () -> cx::Element {
                 const auto state = cx::read(caption->value());
                 if (!state.visible) return {};
+                Vec<mat::WindowTitleBarAction> actions;
+                actions.push({l10n::plugins::title(), icons::extension(), show_plugins});
+                actions.push({l10n::window::settings(), icons::settings(), show_settings});
                 return mat::window_title_bar({
                     .title    = "Waywallen"_Str,
                     .width    = width,
                     .controls = caption->controls(state),
+                    .actions  = rstd::move(actions),
                 });
             },
             .content = [body](const mat::ScaffoldScope& scope) {

@@ -8,6 +8,7 @@ import :settings.preferences;
 import :window.brand;
 import rstd;
 import vui;
+import vui.host.chrome;
 import vui.material3;
 import vui.material3.adaptive;
 
@@ -39,6 +40,7 @@ export struct RootNavigationInputs {
     vui::state::Value<RootPage> selection;
     cx::Action<void(RootPage)> select;
     vui::state::Value<AppearancePreferences> preferences;
+    vui::state::Value<vui::host::WindowCaptionState> caption;
     mat::ClickAction open_plugins, open_settings, open_about;
     vui::state::Value<bool> can_back;
     mat::ClickAction back;
@@ -205,7 +207,7 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
             .options  = { .icon_position = mat::NavigationItemIconPosition::Start },
             .icon     = icons::slot(icons::info()),
         }));
-    } else {
+    } else if (!cx::read(inputs.caption).visible) {
         footer.push(mat::icon_button({
             .label    = l10n::plugins::title(),
             .on_click = open_plugins,
@@ -217,10 +219,12 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
             .content  = icons::slot(icons::settings()),
         }));
     }
-    auto footer_column = cx::column(rstd::move(footer))
-        .style(NodeStyleBuilder{}.width(wide ? expanded_width : collapsed_width)
-            .horizontal(Alignment::Stretch).gap(wide ? 0 : 12).build())
-        .linear_layout({.cross_axis_alignment = wide ? None<Alignment>() : Some(Alignment::Center)});
+    Option<cx::Element> footer_column;
+    if (!footer.is_empty())
+        footer_column = Some(cx::column(rstd::move(footer))
+            .style(NodeStyleBuilder{}.width(wide ? expanded_width : collapsed_width)
+                .horizontal(Alignment::Stretch).gap(wide ? 0 : 12).build())
+            .linear_layout({.cross_axis_alignment = wide ? None<Alignment>() : Some(Alignment::Center)}));
     auto content = mat::wide_navigation_rail({
         .items    = rstd::move(items),
         .expanded = wide,
@@ -230,7 +234,7 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
                       .expanded_width        = Some(Scalar(expanded_width)),
                       .top_padding           = 12,
                       .modal                 = state.drawer_presented,
-                      .footer                = Some(rstd::move(footer_column)),
+                      .footer                = rstd::move(footer_column),
                       .collapsed_arrangement = Some(mat::WideNavigationRailArrangement::Center),
                       .header_spacing        = Some(Scalar(16)) },
     });
