@@ -106,7 +106,7 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
     const auto& theme = mat::current_theme();
     auto style = rstd::format("body{{margin:0;color:{};font-size:{}px;line-height:{}px;font-weight:{}}} "
                               "a[href]{{color:{}}}", css_color(foreground), f64(typography.size),
-                              f64(typography.line_height), u32(format.bold ? 700 : 400), css_color(theme.colors.primary));
+                              f64(typography.line_height), u32(format.resolved_weight()), css_color(theme.colors.primary));
     auto document = cx::remember_ref<Option<vui::RichTextDocument>>({cx::Key{value}, cx::Key{style.as_str()},
         cx::Key{vui::Serial(source)}}, [&] {
         auto body = source == RichTextSource::Html ? String::make(value) : linkify(value);

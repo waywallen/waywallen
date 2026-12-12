@@ -166,7 +166,7 @@ constexpr Flip flips[]{Flip::None, Flip::Horizontal, Flip::Vertical, Flip::Both}
         auto caption = flip_label(option);
         auto shape = document.shape_text({.text = caption.as_str(), .family = view.family, .language = view.language,
             .size = view.size, .wrap = vui::TextWrap::None, .bold = view.bold, .italic = view.italic,
-            .character_spacing = view.character_spacing, .spacing = view.spacing});
+            .character_spacing = view.character_spacing, .spacing = view.spacing, .weight = view.weight});
         if (!shape) return 284;
         const Scalar marked = option == selected ? metrics.icon_size + metrics.icon_spacing : 0;
         width += max(metrics.height, Scalar(shape->logical_bounds().width) + marked + horizontal_pad);

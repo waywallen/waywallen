@@ -42,11 +42,10 @@ namespace {
 namespace tr = l10n::status;
 using Role = mat::TypographyRole;
 
-auto status_text(String label, const mat::Theme& theme, Role role, Color color, bool wrap = true, bool monospace = false)
+auto status_text(String label, const mat::Theme& theme, Role role, Color color, bool wrap = true)
     -> cx::Element {
     auto format = theme.typography.get(role).format();
     format.wrap = wrap ? vui::TextWrap::WordOrCharacter : vui::TextWrap::None;
-    if (monospace) format.family = "monospace"_str;
     if (!wrap) { format.overflow = vui::TextOverflow::Ellipsis; format.max_lines = 1; }
     return cx::text(label.as_str()).format(format).color(color);
 }
@@ -72,6 +71,16 @@ auto status_pane(String title, Vec<cx::Element> rows, const mat::Theme& theme,
         .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(has_actions ? 0 : 8).build())
         .modifier(cx::Modifier{}.background(theme.colors.surface, 16)
             .padding(vui::Insets{16, has_actions ? Scalar(8) : Scalar(16), 16, 16}));
+}
+
+auto status_item_name(const mat::Theme& theme, bool monospace = false) -> mat::ListItemSlot {
+    return mat::ListItemSlot{[style = theme.typography.get(Role::BodyMedium), monospace](const mat::ListItemScope& scope) {
+        auto format = style.format();
+        if (monospace) format.family = "monospace"_str;
+        format.max_lines = 1;
+        format.overflow = vui::TextOverflow::Ellipsis;
+        return cx::text(scope.headline()).format(format).color(scope.color);
+    }};
 }
 
 auto status_item(mat::ListItemArgs args, const mat::Theme& theme) -> cx::Element {
@@ -251,7 +260,8 @@ auto workspace_label(ref<str> name) -> String {
     const auto icon = !row->running() ? icons::stop() : paused ? icons::pause() : icons::play_arrow();
     const auto color = row->running() && !paused ? theme.colors.primary : theme.colors.on_surface_variant;
     return status_item(
-        { .leading = Some(mat::ListItemSlot { [icon, color](const mat::ListItemScope&) {
+        { .headline = row->label.clone(),
+          .leading = Some(mat::ListItemSlot { [icon, color](const mat::ListItemScope&) {
               return icons::render(icon, 24, color);
           } }),
           .trailing =
@@ -286,11 +296,7 @@ auto workspace_label(ref<str> name) -> String {
                   if (tags.is_empty()) return cx::Element {};
                   return cx::flow_row(rstd::move(tags), { .column_spacing = 6, .row_spacing = 6 });
               } }),
-          .content =
-              Some(mat::ListItemSlot { [row = row.clone(), theme](const mat::ListItemScope& scope) {
-                  return status_text(
-                      row->label.clone(), theme, Role::BodyLarge, scope.color, false, true);
-              } }) },
+          .content = status_item_name(theme, true) },
         theme);
 }
 
@@ -363,7 +369,8 @@ auto translated_type_list(slice<String> types, const RendererPluginsSnapshot& re
                                                } },
                                                can_open) }
                       .gap(4);
-              } }) },
+              } }),
+          .content = status_item_name(theme) },
         theme);
 }
 
