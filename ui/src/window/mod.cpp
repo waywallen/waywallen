@@ -492,7 +492,7 @@ auto run_window(WindowOptions options) -> int {
         }
     };
     host::WindowCaption caption(app, state, decoration);
-    auto              viewport = state.cell(caption.update(preferred_size, mat::window_title_bar_height)).unwrap();
+    auto              viewport = state.cell(caption.update(preferred_size, 0)).unwrap();
     auto              daemon   = state.cell(DaemonView {}).unwrap();
     auto              scan_pending = state.cell(false).unwrap();
     auto              scale    = state.cell(vui::Scalar(1)).unwrap();
@@ -1621,7 +1621,7 @@ auto run_window(WindowOptions options) -> int {
                 return Err(vui::UiError::InvalidValue);
             auto size = events.surface.logical_size;
             if (size.width <= 0 || size.height <= 0) return Ok(empty {});
-            if (viewport.set(caption.update(size, mat::window_title_bar_height)).is_err())
+            if (viewport.set(caption.update(size, 0)).is_err())
                 return Err(vui::UiError::InvalidValue);
             if (scale.set(events.surface.scale).is_err()) return Err(vui::UiError::InvalidValue);
             return document.set_layout(

@@ -1266,17 +1266,9 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs& inp
             }}, close).key(cx::Key{"displays-canvas-delete"_str}));
         }
     }
-    return mat::combo_box_host({
-        .content = cx::Content { [main] {
-            return main;
-        } },
-        .host =
-            mat::ComboBoxHostContent {
-                [dialogs = make_rc<Vec<cx::Element>>(rstd::move(overlays))] [[vui::compose]] (
-                    cx::Element body, Vec<cx::Element> layers) -> cx::Element {
-                    for (const auto& dialog : *dialogs) layers.push(cx::Element(dialog));
-                    return cx::window_popup_host(rstd::move(body), rstd::move(layers));
-                } },
+    return cx::fragment({
+        mat::combo_box_host({.content = [main] { return main; }}),
+        cx::overlay_portal(cx::fragment(rstd::move(overlays))),
     });
 }
 }

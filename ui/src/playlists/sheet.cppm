@@ -6,6 +6,7 @@ import :l10n.playlists;
 import :library.model;
 import :playlists.feed;
 import :presentation.targets;
+import :ui.window_insets;
 import rstd;
 import vui;
 import vui.material3;
@@ -521,7 +522,7 @@ auto hidden_wallpapers(Size window, PlaylistSnapshot::Ptr state, ThumbnailStore*
                 return hidden_list(state.clone(), images, scale, width, actions);
             } },
     });
-    return mat::page_dialog({
+    return window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> {
                 [back = actions.back_to_list](vui::PopupCloseReason) {

@@ -5,10 +5,10 @@ import :l10n.plugins;
 import :l10n.settings;
 import :l10n.window;
 import :settings.preferences;
+import :ui.window_insets;
 import :window.brand;
 import rstd;
 import vui;
-import vui.host.chrome;
 import vui.material3;
 import vui.material3.adaptive;
 
@@ -40,7 +40,6 @@ export struct RootNavigationInputs {
     vui::state::Value<RootPage> selection;
     cx::Action<void(RootPage)> select;
     vui::state::Value<AppearancePreferences> preferences;
-    vui::state::Value<vui::host::WindowCaptionState> caption;
     mat::ClickAction open_plugins, open_settings, open_about;
     vui::state::Value<bool> can_back;
     mat::ClickAction back;
@@ -156,6 +155,7 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
     -> cx::Element {
     const auto state = rail.get();
     const auto selection = cx::read(inputs.selection);
+    const auto caption_height = cx::read(window_insets_local()).top;
     const auto theme = mat::current_theme();
     const bool wide = state.drawer_presented ? state.drawer_open : state.expanded;
     Vec<cx::Element> items;
@@ -207,7 +207,7 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
             .options  = { .icon_position = mat::NavigationItemIconPosition::Start },
             .icon     = icons::slot(icons::info()),
         }));
-    } else if (!cx::read(inputs.caption).visible) {
+    } else if (caption_height == 0) {
         footer.push(mat::icon_button({
             .label    = l10n::plugins::title(),
             .on_click = open_plugins,
@@ -232,7 +232,7 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
                       .header                = Some(rstd::move(header)),
                       .container_color       = Some(vui::Color(theme.colors.surface_container)),
                       .expanded_width        = Some(Scalar(expanded_width)),
-                      .top_padding           = 12,
+                      .top_padding           = 12 + (state.drawer_presented ? caption_height : 0),
                       .modal                 = state.drawer_presented,
                       .footer                = rstd::move(footer_column),
                       .collapsed_arrangement = Some(mat::WideNavigationRailArrangement::Center),
@@ -258,8 +258,8 @@ auto page_viewport(cx::ContentFor<Size> content, cx::ContentFor<Scalar> overlays
 } // namespace
 
 export [[vui::compose]]
-auto root_navigation(Size window, RootNavigationInputs inputs, cx::ContentFor<Size> content,
-                     cx::ContentFor<Scalar> overlays) -> cx::Element {
+auto root_navigation(Size window, RootNavigationInputs inputs, cx::OptionalContent title_bar,
+                     cx::ContentFor<Size> content, cx::ContentFor<Scalar> overlays) -> cx::Element {
     const auto mode = rail_mode(window.width);
     const auto automatic = cx::read(inputs.preferences).sidebar_auto_expand;
     const auto rail = cx::state(RailState{mode, automatic, mode == RailMode::Embedded && automatic});
@@ -328,6 +328,7 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::ContentFor<Si
         };
     auto body = mat::scaffold({
         .options = { .container_color = Some(vui::Color(theme.colors.surface_container)) },
+        .top_bar = rstd::move(title_bar),
         .bottom_bar = rstd::move(bottom),
         .content = [pages](const mat::ScaffoldScope& scope) { return scope.pad(pages); },
     }).layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch}).reference(viewport);

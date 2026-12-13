@@ -3,6 +3,7 @@ import :icons.slots;
 import :l10n.library;
 import :library.detail_feed;
 import :library.detail_labels;
+import :ui.window_insets;
 import rstd;
 import rstd.json;
 import vui;
@@ -108,7 +109,7 @@ auto wallpaper_info_dialog(Size window, String title, String back, Vec<cx::Eleme
         }},
         .content     = rstd::move(scroll),
     });
-    return mat::page_dialog({
+    return window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();

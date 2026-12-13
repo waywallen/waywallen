@@ -4,6 +4,7 @@ import :icons.slots;
 import :l10n.settings;
 import :settings.release_notes;
 import :window.brand;
+import :ui.window_insets;
 import rstd;
 import vui;
 import vui.material3;
@@ -224,7 +225,7 @@ export [[vui::compose]] auto about_overlay(vui::Size viewport, ref<str> daemon_v
         } }),
     });
     auto body = cx::Stack{about_body(daemon_version, show, theme)}.align_x(Alignment::Stretch).align_y(Alignment::Stretch);
-    auto             page = mat::page_dialog({
+    auto             page = window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();

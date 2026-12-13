@@ -11,6 +11,7 @@ import :library.filter_options;
 import :library.filter_rules;
 import :library.model;
 import :playlists.edit_feed;
+import :ui.window_insets;
 import rstd;
 import vui;
 import vui.material3;
@@ -479,7 +480,7 @@ auto layout(Size window, cx::Element body, String title, mat::ButtonSlot tools,
         } }),
         .actions    = Some(rstd::move(tools)),
     });
-    return mat::page_dialog({
+    return window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();

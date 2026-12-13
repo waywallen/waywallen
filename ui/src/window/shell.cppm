@@ -50,6 +50,7 @@ import :settings.overlay;
 import :status.page;
 import :status.feed;
 import :ui.sheet;
+import :ui.window_insets;
 import :window.navigation;
 import rstd;
 import vui;
@@ -141,6 +142,7 @@ namespace words = l10n::window;
 
 [[vui::compose]]
 auto top_notices(Scalar width, mat::SnackbarHostState state) -> cx::Element {
+    const auto caption_height = cx::read(window_insets_local()).top;
     auto notices = mat::snackbar_host({ .state = rstd::move(state), .options = {
         .content = Some(cx::ContentFor<const mat::SnackbarData&>{[width]
             [[vui::compose]] (const mat::SnackbarData& data) {
@@ -160,7 +162,7 @@ auto top_notices(Scalar width, mat::SnackbarHostState state) -> cx::Element {
     },
 }).style(NodeStyleBuilder{}.max_width(width - 48).build());
     return cx::Column{cx::native(vui::LayoutKind::Leaf)
-        .style(NodeStyleBuilder{}.height(32).hit_test_visible(false).build()), rstd::move(notices)}
+        .style(NodeStyleBuilder{}.height(caption_height + 32).hit_test_visible(false).build()), rstd::move(notices)}
         .style(NodeStyleBuilder{}.horizontal(Alignment::Center).vertical(Alignment::Start)
             .hit_self(false).build());
 }
@@ -540,10 +542,12 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
         auto body = detail_frame(sites, rstd::move(content), detail_panel);
         body = library_selection_sheet(size, rstd::move(body),
             cx::read(library.selection.state), playlist_view.clone(), library.selection_sheet);
-        Vec<cx::Element> overlays;
-        if (filter_visible) overlays.push(filter_overlay(size, library.filters, close_filters));
-        overlays.push(library_sort_menu(show_sort, sort_anchor, library.controls, close_sort));
-        return cx::window_popup_host(rstd::move(body), rstd::move(overlays));
+        auto sort = library_sort_menu(show_sort, sort_anchor, library.controls, close_sort);
+        return cx::fragment({
+            cx::window_popup_host(rstd::move(body), {rstd::move(sort)}),
+            filter_visible ? cx::overlay_portal(filter_overlay(size, library.filters, close_filters))
+                           : cx::Element{},
+        });
     }
     if (page == Page::Discover && status.phase == DaemonPhase::Ready)
         return discover_stack(size, compact_window, discover, remote_panel, artist_panel);
@@ -802,14 +806,29 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
     } };
     auto show_about = mat::ClickAction{[set_dialog] { set_dialog(ShellDialog::About); }};
     auto close_popup = mat::ClickAction{[set_dialog] { set_dialog(ShellDialog::None); }};
-    const auto caption_state = caption->value();
+    const auto chrome = cx::read(caption->value());
+    const auto caption_height = chrome.visible ? mat::window_title_bar_height : 0;
+    cx::OptionalContent title_bar;
+    if (chrome.visible)
+        title_bar = [caption, chrome, width = size.width, show_plugins, show_settings] [[vui::compose]] {
+            Vec<mat::WindowTitleBarAction> actions;
+            actions.push({l10n::plugins::title(), icons::extension(), show_plugins});
+            actions.push({l10n::window::settings(), icons::settings(), show_settings});
+            return mat::window_title_bar({
+                .title    = "Waywallen"_Str,
+                .width    = width,
+                .controls = caption->controls(chrome),
+                .actions  = rstd::move(actions),
+            });
+        };
     diagnostics.open_plugins = show_plugins;
-    diagnostics.show_window_actions = !cx::read(caption_state).visible;
+    diagnostics.show_window_actions = !chrome.visible;
     diagnostics.open_settings = show_settings;
     diagnostics.open_about = show_about;
     const auto dialog = popup.get();
     auto navigation = cx::Content {
-            [size, caption_state, selected, selection, select, connection, library, discover = rstd::move(discover),
+            [size, title_bar, selected, selection, select, connection,
+             library, discover = rstd::move(discover),
              displays, diagnostics, playlists, plugins, settings, notices, logs_open, kill_target, close_logs, close_kill,
              dialog, show_plugins, show_settings, show_about, close_popup, show_tweak, toggle_tweak, detail_panel, remote_panel, artist_panel,
              close_tweak, info_wallpaper, close_info, sheet_visible, info_above_sheet,
@@ -818,8 +837,9 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
              close_discover_filters, remote_info_owner, close_remote_info, discover_owner,
              show_library_manager, open_library_manager, close_library_manager] [[vui::compose]] () -> cx::Element {
                 auto surface = root_navigation(size,
-                    {selection.value(), select, settings.preferences, caption_state, show_plugins, show_settings, show_about,
+                    {selection.value(), select, settings.preferences, show_plugins, show_settings, show_about,
                      discover.artist_active, discover.close_artist},
+                    title_bar,
                     cx::ContentFor<vui::Size>{[size, selected, connection, library, discover, displays, diagnostics, playlists,
                                               show_tweak, toggle_tweak, close_tweak, open_library_manager,
                                               detail_panel, remote_panel, artist_panel]
@@ -1013,30 +1033,9 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
             return detail_presets(snapshot.clone(), active, connected, rstd::move(send),
                                   detail.refresh, detail.preset_notice, navigation);
         }};
-    auto frame = cx::Content{[caption, width = size.width, show_plugins, show_settings,
-                              body = rstd::move(themed_body)] [[vui::compose]] {
-        return mat::scaffold({
-            .top_bar = [caption, width, show_plugins, show_settings] [[vui::compose]] () -> cx::Element {
-                const auto state = cx::read(caption->value());
-                if (!state.visible) return {};
-                Vec<mat::WindowTitleBarAction> actions;
-                actions.push({l10n::plugins::title(), icons::extension(), show_plugins});
-                actions.push({l10n::window::settings(), icons::settings(), show_settings});
-                return mat::window_title_bar({
-                    .title    = "Waywallen"_Str,
-                    .width    = width,
-                    .controls = caption->controls(state),
-                    .actions  = rstd::move(actions),
-                });
-            },
-            .content = [body](const mat::ScaffoldScope& scope) {
-                return scope.pad(body.compose(cx::Key{"window-body"_str}));
-            },
-        }).layout({.horizontal = Alignment::Stretch, .vertical = Alignment::Stretch});
-    }};
     auto content = mat::with_theme({
         .theme   = cx::read(appearance),
-        .content = cx::Content { [body = rstd::move(frame)] [[vui::compose]] {
+        .content = cx::Content { [body = rstd::move(themed_body)] [[vui::compose]] {
             return mat::color_picker_host({
                 .content = cx::Content { [body] [[vui::compose]] {
                     return mat::dropdown_menu_host({
@@ -1048,6 +1047,8 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
             });
         } },
     });
-    return cx::with_locale(cx::snapshot(language).value().clone(), rstd::move(content));
+    auto window = cx::provide({window_insets_local().provides(vui::Insets{.top = caption_height})},
+                              rstd::move(content));
+    return cx::with_locale(cx::snapshot(language).value().clone(), rstd::move(window));
 }
 } // namespace waywallen::vui_ui

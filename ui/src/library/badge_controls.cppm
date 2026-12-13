@@ -2,6 +2,7 @@ export module waywallen.vui_ui:library.badge_controls;
 import :library.badge_settings;
 import :icons.slots;
 import :l10n.library;
+import :ui.window_insets;
 import rstd;
 import vui;
 import vui.material3;
@@ -263,7 +264,7 @@ auto badge_rules_popup(vui::Size window, const BadgeControls& controls, mat::Cli
                   .viewport_layout = { .fit_width = true, .fit_height = ! compact } });
         } },
     });
-    return mat::page_dialog({
+    return window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();

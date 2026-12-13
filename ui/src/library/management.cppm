@@ -5,6 +5,7 @@ import :l10n.library;
 import :library.filter_settings;
 import :icons.slots;
 import :library.management_state;
+import :ui.window_insets;
 import rstd;
 import vui;
 import vui.material3;
@@ -637,7 +638,7 @@ auto library_management_dialog(vui::Size window, const LibraryManagementInputs& 
             });
         } },
     });
-    return mat::page_dialog({
+    return window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();

@@ -6,6 +6,7 @@ import :plugins.setting_schema;
 import :plugins.settings_feed;
 import :status.feed;
 import :ui.rich_text;
+import :ui.window_insets;
 import rstd;
 import vui;
 import vui.material3;
@@ -434,7 +435,7 @@ export [[vui::compose]] auto plugin_settings_overlay(Size viewport, const Plugin
             });
         } }),
     });
-    return mat::page_dialog({
+    return window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();

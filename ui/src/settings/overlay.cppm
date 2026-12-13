@@ -11,6 +11,7 @@ import :settings.language;
 import :settings.page_feed;
 import :settings.preferences;
 import :ui.byte_size;
+import :ui.window_insets;
 import rstd;
 import vui;
 import vui.material3;
@@ -715,7 +716,7 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
     bar.options = {.overlap_fraction = scrolled.get() ? Scalar(1) : Scalar(0),
         .container_color = Some(Color(theme.colors.surface))};
     auto header = mat::top_app_bar(rstd::move(bar));
-    auto             page   = mat::page_dialog({
+    auto             page   = window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> {
                 [request_back, inputs, close](vui::PopupCloseReason reason) {

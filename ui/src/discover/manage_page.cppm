@@ -10,6 +10,7 @@ import :images.thumbnails;
 import :l10n.library;
 import :l10n.manage;
 import :ui.rich_text;
+import :ui.window_insets;
 import rstd;
 import vui;
 import vui.material3;
@@ -749,7 +750,7 @@ auto remote_manage(Size window, DiscoverSnapshot::Ptr browser, RemoteManageSnaps
                     });
                 } }),
         });
-        page            = mat::page_dialog({
+        page            = window_page_dialog({
             .on_dismiss_request =
                 cx::Action<void(vui::PopupCloseReason)> {
                     [close = actions.close](vui::PopupCloseReason) {
