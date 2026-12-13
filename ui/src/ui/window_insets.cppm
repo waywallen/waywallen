@@ -7,8 +7,8 @@ namespace cx = vui::compose;
 namespace mat = vui::material3;
 
 namespace waywallen::vui_ui {
-export auto window_insets_local() -> const cx::CompositionLocal<vui::Insets>& {
-    static const auto local = cx::CompositionLocal<vui::Insets>{vui::Insets{}};
+export auto window_insets_local() -> const cx::CompositionLocal<vui::Insets> & {
+    static const auto local = cx::CompositionLocal<vui::Insets> { vui::Insets {} };
     return local;
 }
 

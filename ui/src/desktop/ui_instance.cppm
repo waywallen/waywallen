@@ -1,7 +1,7 @@
 export module waywallen.vui_ui:desktop.ui_instance;
 import rstd;
 import vui;
-#if defined(__linux__) && ! defined(__ANDROID__)
+#if defined(__linux__) && !defined(__ANDROID__)
 import dbusto;
 #endif
 
@@ -18,15 +18,16 @@ namespace {
 struct RaiseInbox {
     struct Pending {
         Option<vui::FrameWaker> wake;
-        Option<String>          token;
-        bool                    enabled {};
+        Option<String> token;
+        bool enabled {};
     };
     Mutex<Pending> pending { Pending {} };
 
     void enable(bool enabled) const {
         auto state = pending.lock().unwrap();
         state->enabled = enabled;
-        if (!enabled) state->token = None();
+        if (!enabled)
+            state->token = None();
     }
 
     void set_waker(vui::FrameWaker wake) const {
@@ -36,27 +37,32 @@ struct RaiseInbox {
             state->wake.insert(vui::FrameWaker(wake));
             has_token = bool(state->token);
         }
-        if (has_token) (void)wake.request();
+        if (has_token)
+            (void)wake.request();
     }
 
     auto push(String token) const -> bool {
         Option<vui::FrameWaker> wake;
         {
             auto state = pending.lock().unwrap();
-            if (!state->enabled) return false;
-            if (!state->token && state->wake) wake.insert(vui::FrameWaker(*state->wake));
-            if (!state->token || !token.is_empty()) state->token.insert(rstd::move(token));
+            if (!state->enabled)
+                return false;
+            if (!state->token && state->wake)
+                wake.insert(vui::FrameWaker(*state->wake));
+            if (!state->token || !token.is_empty())
+                state->token.insert(rstd::move(token));
         }
-        if (wake) (void)wake->request();
+        if (wake)
+            (void)wake->request();
         return true;
     }
 
     auto take() const -> Option<String> { return pending.lock().unwrap()->token.take(); }
 };
 
-#if defined(__linux__) && ! defined(__ANDROID__)
+#if defined(__linux__) && !defined(__ANDROID__)
 constexpr auto service_name = "org.waywallen.waywallen.UI"_str;
-constexpr auto object_path  = "/org/waywallen/waywallen/UI"_str;
+constexpr auto object_path = "/org/waywallen/waywallen/UI"_str;
 constexpr auto interface_id = "org.waywallen.waywallen.UI1"_str;
 constexpr auto raise_method = "Raise"_str;
 
@@ -68,9 +74,10 @@ struct RaiseInterface {
         return { interface_id, slice<dbusto::MethodSpec>::from_array(methods), {}, {} };
     }
 
-    auto dbus_dispatch(const dbusto::Message& call) -> coro<dbusto::Result<dbusto::Body>> {
+    auto dbus_dispatch(const dbusto::Message &call) -> coro<dbusto::Result<dbusto::Body>> {
         auto args = dbusto::unpack<String>(call.body);
-        if (!args) co_return Err(rstd::move(args).unwrap_err());
+        if (!args)
+            co_return Err(rstd::move(args).unwrap_err());
         if (!inbox->push(rstd::move(args->get<0>())))
             co_return Err(dbusto::remote_error("org.freedesktop.DBus.Error.Failed"_str,
                                                "Single-instance mode is being disabled"_str));
@@ -82,7 +89,7 @@ struct RaiseInterface {
                                            "The UI interface has no properties"_str));
     }
 
-    auto dbus_set(ref<str>, const dbusto::Value&) -> coro<dbusto::Result<empty>> {
+    auto dbus_set(ref<str>, const dbusto::Value &) -> coro<dbusto::Result<empty>> {
         co_return Err(dbusto::remote_error("org.freedesktop.DBus.Error.UnknownProperty"_str,
                                            "The UI interface has no properties"_str));
     }
@@ -109,12 +116,13 @@ struct Registration {
 
 struct Claim {
     Option<Registration> registration;
-    bool                  secondary {};
+    bool secondary {};
 };
 
 auto claim_bus(Arc<RaiseInbox> inbox, Option<String> startup_token) -> coro<Claim> {
     const auto address = rstd::env::var("DBUS_SESSION_BUS_ADDRESS"_str);
-    if (!address || address->is_empty()) co_return Claim {};
+    if (!address || address->is_empty())
+        co_return Claim {};
     const auto timeout = rstd::time::Duration::from_secs(u64(2));
     auto opened = co_await dbusto::connect(address->as_str(), { .setup_timeout = timeout, .call_timeout = timeout });
     if (!opened) {
@@ -135,9 +143,9 @@ auto claim_bus(Arc<RaiseInbox> inbox, Option<String> startup_token) -> coro<Clai
         co_return Claim { Some(Registration { rstd::move(connection), rstd::move(driver), rstd::move(dispatch) }), false };
     } else if (startup_token) {
         secondary = true;
-        auto reply = co_await connection.call(dbusto::method_call(service_name, object_path, interface_id,
-            raise_method, dbusto::pack(rstd::move(*startup_token))));
-        if (!reply) rstd::io::eprintln("UI single-instance: Raise failed: {}", reply.unwrap_err());
+        auto reply = co_await connection.call(dbusto::method_call(service_name, object_path, interface_id, raise_method, dbusto::pack(rstd::move(*startup_token))));
+        if (!reply)
+            rstd::io::eprintln("UI single-instance: Raise failed: {}", reply.unwrap_err());
     } else {
         rstd::io::eprintln("UI single-instance: another window owns the D-Bus name");
     }
@@ -159,30 +167,33 @@ auto watch_setting(rstd::async::watch::Receiver<bool> changes, Arc<RaiseInbox> i
             registration = None();
         }
     }
-    if (registration) co_await registration->close();
+    if (registration)
+        co_await registration->close();
 }
 #endif
 } // namespace
 
 export class UiInstance {
-    RuntimeHandle   runtime_;
+    RuntimeHandle runtime_;
     Arc<RaiseInbox> inbox_ = Arc<RaiseInbox>::make();
-#if defined(__linux__) && ! defined(__ANDROID__)
-    Option<rstd::async::watch::Sender<bool>>       setting_;
-    Option<AbortOnDropHandle<void>>                worker_;
+#if defined(__linux__) && !defined(__ANDROID__)
+    Option<rstd::async::watch::Sender<bool>> setting_;
+    Option<AbortOnDropHandle<void>> worker_;
 #endif
 
-public:
-    explicit UiInstance(RuntimeHandle runtime): runtime_(rstd::move(runtime)) {}
+  public:
+    explicit UiInstance(RuntimeHandle runtime) : runtime_(rstd::move(runtime)) {}
 
     auto claim(bool enabled, String startup_token) -> coro<bool> {
-#if defined(__linux__) && ! defined(__ANDROID__)
-        if (setting_) co_return true;
+#if defined(__linux__) && !defined(__ANDROID__)
+        if (setting_)
+            co_return true;
         inbox_->enable(enabled);
         Option<Registration> registration;
         if (enabled) {
             auto claim = co_await claim_bus(inbox_.clone(), Some(rstd::move(startup_token)));
-            if (claim.secondary) co_return false;
+            if (claim.secondary)
+                co_return false;
             registration = rstd::move(claim.registration);
         }
         setting_.insert(rstd::async::watch::Sender<bool>(enabled));
@@ -199,8 +210,9 @@ public:
     auto take_raise() -> Option<String> { return inbox_->take(); }
 
     void set_enabled(bool enabled) {
-#if defined(__linux__) && ! defined(__ANDROID__)
-        if (!setting_) return;
+#if defined(__linux__) && !defined(__ANDROID__)
+        if (!setting_)
+            return;
         inbox_->enable(enabled);
         (void)setting_->send_replace(enabled);
 #else
@@ -210,9 +222,10 @@ public:
 
     auto close() -> coro<void> {
         inbox_->enable(false);
-#if defined(__linux__) && ! defined(__ANDROID__)
+#if defined(__linux__) && !defined(__ANDROID__)
         setting_ = None();
-        if (auto worker = worker_.take()) (void)co_await rstd::move(*worker);
+        if (auto worker = worker_.take())
+            (void)co_await rstd::move(*worker);
 #endif
         co_return;
     }

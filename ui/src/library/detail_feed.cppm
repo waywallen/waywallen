@@ -18,47 +18,56 @@ using rstd::async::RuntimeHandle;
 using rstd::sync::Arc;
 using rstd::sync::Mutex;
 
-namespace waywallen::vui_ui
-{
+namespace waywallen::vui_ui {
 export struct WallpaperLayoutEdit {
-    enum class Field { Clear, Fill, Horizontal, Vertical, Rotation, Flip };
+    enum class Field { Clear,
+                       Fill,
+                       Horizontal,
+                       Vertical,
+                       Rotation,
+                       Flip };
     Field field;
-    FillMode fill_mode{};
-    Rotation rotation{};
-    Flip flip{};
-    u32 percent{};
+    FillMode fill_mode {};
+    Rotation rotation {};
+    Flip flip {};
+    u32 percent {};
 };
 
 export auto wallpaper_layout_defaults() -> LayoutPreferences {
-    return {FillMode::Crop, Rotation::Normal, Flip::None, {u32(50), u32(50)}, true};
+    return { FillMode::Crop, Rotation::Normal, Flip::None, { u32(50), u32(50) }, true };
 }
 
-export enum class WallpaperPresetOperation { List, Save, Update, Rename, Delete, Apply };
+export enum class WallpaperPresetOperation { List,
+                                             Save,
+                                             Update,
+                                             Rename,
+                                             Delete,
+                                             Apply };
 
 export struct WallpaperPresetCommand {
-    WallpaperPresetOperation operation{};
-    i64 preset_id{};
+    WallpaperPresetOperation operation {};
+    i64 preset_id {};
     String name;
-    bool overwrite{};
+    bool overwrite {};
 };
 
 export struct WallpaperPresetItem {
-    i64 id{};
+    i64 id {};
     String name;
 };
 
 export struct WallpaperPresetReceipt {
-    u64 serial{};
-    WallpaperPresetOperation operation{};
-    i64 preset_id{};
-    bool succeeded{}, confirmation_required{}, renderer_update_failed{};
+    u64 serial {};
+    WallpaperPresetOperation operation {};
+    i64 preset_id {};
+    bool succeeded {}, confirmation_required {}, renderer_update_failed {};
     String error;
 };
 
 export struct WallpaperPresetView {
     using Ptr = Arc<WallpaperPresetView>;
     Vec<WallpaperPresetItem> items;
-    bool loaded{}, list_failed{}, busy{};
+    bool loaded {}, list_failed {}, busy {};
     Option<WallpaperPresetReceipt> receipt;
 };
 
@@ -66,29 +75,32 @@ export struct DetailSnapshot {
     using Ptr = Arc<DetailSnapshot>;
 
     Option<LibrarySnapshot::Row> row;
-    bool                         loading {};
-    bool                         loaded {};
-    bool                         removing {};
-    bool                         unsubscribed {};
-    String                       error;
-    String                       description;
+    bool loading {};
+    bool loaded {};
+    bool removing {};
+    bool unsubscribed {};
+    String error;
+    String description;
     Option<Arc<DescriptionMarkup>> description_markup;
-    String                       web_url;
-    String                       external_id;
-    String                       metadata;
-    String                       overrides;
+    String web_url;
+    String external_id;
+    String metadata;
+    String overrides;
     Option<Arc<rstd::json::Value>> parsed_overrides;
-    String                       property_schema;
-    Vec<WallpaperPropertyEdit>   property_pending;
-    u64                          property_revision{}, selection{};
-    bool                         properties_busy{};
-    WallpaperPresetView::Ptr     presets = WallpaperPresetView::Ptr::make();
-    i64                          size {};
-    Option<LayoutPreferences>    wallpaper_layout;
+    String property_schema;
+    Vec<WallpaperPropertyEdit> property_pending;
+    u64 property_revision {}, selection {};
+    bool properties_busy {};
+    WallpaperPresetView::Ptr presets = WallpaperPresetView::Ptr::make();
+    i64 size {};
+    Option<LayoutPreferences> wallpaper_layout;
 };
 
-export enum class WallpaperDetailOperation { Remove, Unsubscribe };
-export enum class WallpaperDetailStatus { Succeeded, Failed, Unconfirmed };
+export enum class WallpaperDetailOperation { Remove,
+                                             Unsubscribe };
+export enum class WallpaperDetailStatus { Succeeded,
+                                          Failed,
+                                          Unconfirmed };
 
 export struct WallpaperDetailResult {
     WallpaperDetailStatus status;
@@ -96,17 +108,17 @@ export struct WallpaperDetailResult {
 };
 
 export class DetailFeed {
-    using Reply   = Result<control::M_Response, ControlError>;
-    using Inbox   = Arc<Mutex<Option<Reply>>>;
+    using Reply = Result<control::M_Response, ControlError>;
+    using Inbox = Arc<Mutex<Option<Reply>>>;
     using Retired = Arc<Mutex<bool>>;
 
     struct Active {
-        Inbox                   inbox;
+        Inbox inbox;
         AbortOnDropHandle<void> task;
     };
 
     struct Retiring {
-        Retired                 done;
+        Retired done;
         AbortOnDropHandle<void> task;
     };
 
@@ -123,7 +135,10 @@ export class DetailFeed {
         Option<LayoutPreferences> layout;
     };
 
-    struct LayoutWrite { Active request; LayoutJob job; };
+    struct LayoutWrite {
+        Active request;
+        LayoutJob job;
+    };
 
     struct DetailEditJob {
         String wallpaper_id;
@@ -132,38 +147,41 @@ export class DetailFeed {
         Option<WallpaperPresetCommand> preset;
     };
 
-    struct DetailEditWrite { Active request; DetailEditJob job; };
+    struct DetailEditWrite {
+        Active request;
+        DetailEditJob job;
+    };
 
-    RuntimeHandle         runtime_;
-    vui::FrameWaker       wake_;
-    const ControlSession* session_ {};
-    u64                   generation_ {};
-    u64                   selection_ {};
-    u64                   layout_revision_ {}, read_layout_revision_ {};
-    Option<Active>        active_;
-    Option<Retiring>      retiring_;
-    Option<Mutation>      removing_;
-    Option<Mutation>      unsubscribing_;
-    Option<LayoutWrite>   layout_write_;
-    Vec<LayoutJob>        layout_queue_;
+    RuntimeHandle runtime_;
+    vui::FrameWaker wake_;
+    const ControlSession *session_ {};
+    u64 generation_ {};
+    u64 selection_ {};
+    u64 layout_revision_ {}, read_layout_revision_ {};
+    Option<Active> active_;
+    Option<Retiring> retiring_;
+    Option<Mutation> removing_;
+    Option<Mutation> unsubscribing_;
+    Option<LayoutWrite> layout_write_;
+    Vec<LayoutJob> layout_queue_;
     Option<DetailEditWrite> edit_write_;
     Vec<DetailEditJob> edit_queue_;
     WallpaperPresetView presets_;
-    u64 edit_revision_{}, read_edit_revision_{}, preset_serial_{};
-    bool edit_readback_{};
+    u64 edit_revision_ {}, read_edit_revision_ {}, preset_serial_ {};
+    bool edit_readback_ {};
     Option<String> property_failure_;
-    DetailSnapshot        view_;
-    bool                  unsubscribe_accepted_ {};
-    bool                  layout_failed_ {};
-    bool                  dirty_ { true };
-    bool                  closed_ {};
+    DetailSnapshot view_;
+    bool unsubscribe_accepted_ {};
+    bool layout_failed_ {};
+    bool dirty_ { true };
+    bool closed_ {};
 
-    auto pending(WallpaperDetailOperation operation) -> Option<Mutation>& {
+    auto pending(WallpaperDetailOperation operation) -> Option<Mutation> & {
         return operation == WallpaperDetailOperation::Remove ? removing_ : unsubscribing_;
     }
 
     static auto fetch(coro<Reply> request, Inbox inbox, vui::FrameWaker wake) -> coro<void> {
-        auto reply              = co_await rstd::move(request);
+        auto reply = co_await rstd::move(request);
         *inbox->lock().unwrap() = Some(rstd::move(reply));
         (void)wake.request();
     }
@@ -196,25 +214,27 @@ export class DetailFeed {
         layout_failed_ = false;
         ++layout_revision_;
         if (row) {
-            view_.row     = rstd::move(row);
+            view_.row = rstd::move(row);
             view_.loading = session_ != nullptr;
-            if (! session_) view_.error = "Not connected to Waywallen"_Str;
+            if (!session_)
+                view_.error = "Not connected to Waywallen"_Str;
         }
         dirty_ = true;
         (void)wake_.request();
     }
 
     auto start(control::M_Request wire) -> Active {
-        auto inbox   = Inbox::make(None());
+        auto inbox = Inbox::make(None());
         auto request = session_->request(rstd::move(wire));
-        auto task    = runtime_.spawn(fetch(rstd::move(request), inbox.clone(), wake_));
-        return {rstd::move(inbox), AbortOnDropHandle(rstd::move(task))};
+        auto task = runtime_.spawn(fetch(rstd::move(request), inbox.clone(), wake_));
+        return { rstd::move(inbox), AbortOnDropHandle(rstd::move(task)) };
     }
 
     void start_queued() {
-        if (! session_ || retiring_ || active_ || ! view_.loading || ! view_.row) return;
-        using Payload       = control::M_Request::C_o_payload;
-        auto get            = Box<control::M_WallpaperGetRequest>::make();
+        if (!session_ || retiring_ || active_ || !view_.loading || !view_.row)
+            return;
+        using Payload = control::M_Request::C_o_payload;
+        auto get = Box<control::M_WallpaperGetRequest>::make();
         get->f_wallpaper_id = (*view_.row)->id.clone();
         control::M_Request wire {};
         wire.o_payload = Some(Payload::make_wallpaper_get(rstd::move(get)));
@@ -224,29 +244,32 @@ export class DetailFeed {
         read_edit_revision_ = edit_revision_;
     }
 
-    auto same_edit_wallpaper(const DetailEditJob& job) const -> bool {
+    auto same_edit_wallpaper(const DetailEditJob &job) const -> bool {
         return job.generation == generation_ && view_.row &&
-            (*view_.row)->id.as_str() == job.wallpaper_id.as_str();
+               (*view_.row)->id.as_str() == job.wallpaper_id.as_str();
     }
 
-    auto current_edit(const DetailEditJob& job) const -> bool {
+    auto current_edit(const DetailEditJob &job) const -> bool {
         return job.selection == selection_ && same_edit_wallpaper(job);
     }
 
     auto pending_edit(bool preset) const -> bool {
-        const auto matches = [&](const DetailEditJob& job) {
+        const auto matches = [&](const DetailEditJob &job) {
             return same_edit_wallpaper(job) && (preset ? current_edit(job) && job.preset : bool(job.property));
         };
-        if (edit_write_ && matches(edit_write_->job)) return true;
-        for (const auto& job : edit_queue_) if (matches(job)) return true;
+        if (edit_write_ && matches(edit_write_->job))
+            return true;
+        for (const auto &job : edit_queue_)
+            if (matches(job))
+                return true;
         return false;
     }
 
-    static auto copy_property(const WallpaperPropertyEdit& edit) -> WallpaperPropertyEdit {
-        return {edit.key.clone(), edit.value.clone()};
+    static auto copy_property(const WallpaperPropertyEdit &edit) -> WallpaperPropertyEdit {
+        return { edit.key.clone(), edit.value.clone() };
     }
 
-    static auto edit_request(DetailEditJob& job) -> control::M_Request {
+    static auto edit_request(DetailEditJob &job) -> control::M_Request {
         using Payload = control::M_Request::C_o_payload;
         control::M_Request wire;
         if (job.property) {
@@ -255,20 +278,26 @@ export class DetailFeed {
             request->f_wallpaper_id = job.wallpaper_id.clone();
             request->f_key = job.property->key.clone();
             request->o_operation = job.property->value
-                ? Some(Operation::make_value(job.property->value->clone()))
-                : Some(Operation::make_reset(true));
+                                       ? Some(Operation::make_value(job.property->value->clone()))
+                                       : Some(Operation::make_reset(true));
             wire.o_payload = Some(Payload::make_wallpaper_property_set(rstd::move(request)));
             return wire;
         }
         using Kind = WallpaperPresetOperation;
         using Operation = control::M_WallpaperPresetRequest::C_o_operation;
         auto request = Box<control::M_WallpaperPresetRequest>::make();
-        const auto& command = *job.preset;
+        const auto &command = *job.preset;
         request->f_wallpaper_id = job.wallpaper_id.clone();
         switch (command.operation) {
-        case Kind::List: request->o_operation = Some(Operation::make_list(Box<control::M_Empty>::make())); break;
-        case Kind::Save: request->o_operation = Some(Operation::make_save_name(command.name.clone())); break;
-        case Kind::Update: request->o_operation = Some(Operation::make_update_id(i64(command.preset_id))); break;
+        case Kind::List:
+            request->o_operation = Some(Operation::make_list(Box<control::M_Empty>::make()));
+            break;
+        case Kind::Save:
+            request->o_operation = Some(Operation::make_save_name(command.name.clone()));
+            break;
+        case Kind::Update:
+            request->o_operation = Some(Operation::make_update_id(i64(command.preset_id)));
+            break;
         case Kind::Rename: {
             auto rename = Box<control::M_WallpaperPresetRename>::make();
             rename->f_preset_id = command.preset_id;
@@ -276,7 +305,9 @@ export class DetailFeed {
             request->o_operation = Some(Operation::make_rename(rstd::move(rename)));
             break;
         }
-        case Kind::Delete: request->o_operation = Some(Operation::make_delete_id(i64(command.preset_id))); break;
+        case Kind::Delete:
+            request->o_operation = Some(Operation::make_delete_id(i64(command.preset_id)));
+            break;
         case Kind::Apply:
             request->o_operation = Some(Operation::make_apply_id(i64(command.preset_id)));
             request->f_protect_unsaved_values = !command.overwrite;
@@ -286,23 +317,24 @@ export class DetailFeed {
         return wire;
     }
 
-    void preset_receipt(const WallpaperPresetCommand& command, bool success, String error = {},
+    void preset_receipt(const WallpaperPresetCommand &command, bool success, String error = {},
                         bool confirmation = false, bool renderer_failed = false) {
-        presets_.receipt = Some(WallpaperPresetReceipt{++preset_serial_, command.operation, command.preset_id,
-            success, confirmation, renderer_failed, rstd::move(error)});
+        presets_.receipt = Some(WallpaperPresetReceipt { ++preset_serial_, command.operation, command.preset_id, success, confirmation, renderer_failed, rstd::move(error) });
     }
 
-    void complete_edit(const DetailEditJob& job, Reply reply) {
+    void complete_edit(const DetailEditJob &job, Reply reply) {
         const bool current = current_edit(job);
         if (job.property) {
-            if (!same_edit_wallpaper(job)) return;
+            if (!same_edit_wallpaper(job))
+                return;
             ++edit_revision_;
             edit_readback_ = true;
-            if (reply || !current) return;
+            if (reply || !current)
+                return;
             auto reason = rstd::move(reply).unwrap_err().message;
-            bool canceled_preset{};
-            for (usize i{}; i < edit_queue_.len();) {
-                const auto& pending = edit_queue_[i];
+            bool canceled_preset {};
+            for (usize i {}; i < edit_queue_.len();) {
+                const auto &pending = edit_queue_[i];
                 if (!current_edit(pending) || (pending.preset && pending.preset->operation == WallpaperPresetOperation::List)) {
                     ++i;
                     continue;
@@ -315,28 +347,31 @@ export class DetailFeed {
             }
             view_.property_pending.clear();
             ++view_.property_revision;
-            if (!canceled_preset) property_failure_ = Some(rstd::move(reason));
+            if (!canceled_preset)
+                property_failure_ = Some(rstd::move(reason));
             return;
         }
 
         using Kind = WallpaperPresetOperation;
-        const auto& command = *job.preset;
-        const auto* response = reply ? rstd::addressof(*reply->o_payload->as_wallpaper_preset()) : nullptr;
+        const auto &command = *job.preset;
+        const auto *response = reply ? rstd::addressof(*reply->o_payload->as_wallpaper_preset()) : nullptr;
         if (same_edit_wallpaper(job) && command.operation == Kind::Apply &&
             (!response || !response->f_confirmation_required)) {
             ++edit_revision_;
             edit_readback_ = true;
             view_.property_pending.clear();
         }
-        if (!current) return;
+        if (!current)
+            return;
         if (!response) {
-            if (command.operation == Kind::List) presets_.list_failed = true;
+            if (command.operation == Kind::List)
+                presets_.list_failed = true;
             preset_receipt(command, false, rstd::move(reply).unwrap_err().message);
             return;
         }
         presets_.items.clear();
-        for (const auto& preset : response->f_presets)
-            presets_.items.push({preset->f_id, preset->f_name.clone()});
+        for (const auto &preset : response->f_presets)
+            presets_.items.push({ preset->f_id, preset->f_name.clone() });
         presets_.loaded = true;
         presets_.list_failed = false;
         preset_receipt(command, true, {}, response->f_confirmation_required, response->f_renderer_update_failed);
@@ -345,45 +380,51 @@ export class DetailFeed {
     void drain_edits() {
         if (edit_write_) {
             auto reply = edit_write_->request.inbox->lock().unwrap()->take();
-            if (!reply) return;
+            if (!reply)
+                return;
             auto job = edit_write_.take().unwrap();
             complete_edit(job.job, rstd::move(reply).unwrap());
             dirty_ = true;
         }
-        if (session_) while (!edit_queue_.is_empty()) {
-            auto next = edit_queue_.remove(usize());
-            if (next.preset && !current_edit(next)) continue;
-            edit_write_ = Some(DetailEditWrite{start(edit_request(next)), rstd::move(next)});
-            break;
-        }
+        if (session_)
+            while (!edit_queue_.is_empty()) {
+                auto next = edit_queue_.remove(usize());
+                if (next.preset && !current_edit(next))
+                    continue;
+                edit_write_ = Some(DetailEditWrite { start(edit_request(next)), rstd::move(next) });
+                break;
+            }
         if (edit_readback_ && !active_ && !view_.loading && !pending_edit(false) && !pending_edit(true)) {
             edit_readback_ = false;
             refresh();
         }
     }
 
-    static auto entry_layout(const control::M_WallpaperEntry& entry) -> Option<LayoutPreferences> {
-        if (!entry.f_wallpaper_layout_override_set) return None();
+    static auto entry_layout(const control::M_WallpaperEntry &entry) -> Option<LayoutPreferences> {
+        if (!entry.f_wallpaper_layout_override_set)
+            return None();
         return project_layout_preferences(entry.f_wallpaper_layout_override);
     }
 
-    auto current_layout_job(const LayoutJob& job) const -> bool {
+    auto current_layout_job(const LayoutJob &job) const -> bool {
         return job.generation == generation_ && view_.row && (*view_.row)->id.as_str() == job.wallpaper_id.as_str();
     }
 
     auto optimistic_layout() const -> Option<LayoutPreferences> {
-        for (const auto& job : layout_queue_)
-            if (current_layout_job(job)) return job.layout;
-        if (layout_write_ && current_layout_job(layout_write_->job)) return layout_write_->job.layout;
+        for (const auto &job : layout_queue_)
+            if (current_layout_job(job))
+                return job.layout;
+        if (layout_write_ && current_layout_job(layout_write_->job))
+            return layout_write_->job.layout;
         return view_.wallpaper_layout;
     }
 
-    static auto layout_request(const LayoutJob& job) -> control::M_Request {
+    static auto layout_request(const LayoutJob &job) -> control::M_Request {
         auto request = Box<control::M_WallpaperLayoutSetRequest>::make();
         request->f_wallpaper_id = job.wallpaper_id.clone();
         request->f_clear = !job.layout;
         if (job.layout) {
-            const auto& value = *job.layout;
+            const auto &value = *job.layout;
             auto layout = Box<control::M_LayoutPrefs>::make();
             layout->f_fillmode = encode_fill_mode(value.fill_mode == FillMode::Unknown ? FillMode::Crop : value.fill_mode);
             layout->f_rotation = encode_rotation(value.rotation == Rotation::Unknown ? Rotation::Normal : value.rotation);
@@ -401,11 +442,13 @@ export class DetailFeed {
     void drain_layout() {
         if (layout_write_) {
             auto reply = layout_write_->request.inbox->lock().unwrap()->take();
-            if (!reply) return;
+            if (!reply)
+                return;
             auto sent = layout_write_.take().unwrap();
             if (current_layout_job(sent.job)) {
-                const auto* response = *reply && (*reply)->o_payload && (*reply)->o_payload->is_wallpaper_layout_set()
-                    ? rstd::addressof(*(*reply)->o_payload->as_wallpaper_layout_set()) : nullptr;
+                const auto *response = *reply && (*reply)->o_payload && (*reply)->o_payload->is_wallpaper_layout_set()
+                                           ? rstd::addressof(*(*reply)->o_payload->as_wallpaper_layout_set())
+                                           : nullptr;
                 if (response && response->f_entry && (*response->f_entry)->f_id.as_str() == sent.job.wallpaper_id.as_str()) {
                     view_.wallpaper_layout = entry_layout(**response->f_entry);
                     ++layout_revision_;
@@ -419,41 +462,43 @@ export class DetailFeed {
         }
         if (session_ && !layout_queue_.is_empty()) {
             auto next = layout_queue_.remove(usize(0));
-            layout_write_ = Some(LayoutWrite{start(layout_request(next)), rstd::move(next)});
+            layout_write_ = Some(LayoutWrite { start(layout_request(next)), rstd::move(next) });
         }
     }
 
     void complete(Reply reply) {
         view_.loading = false;
-        dirty_        = true;
+        dirty_ = true;
         if (reply.is_err()) {
-            auto error  = rstd::move(reply).unwrap_err();
+            auto error = rstd::move(reply).unwrap_err();
             view_.error = error.kind == ControlErrorKind::TimedOut
                               ? "Loading wallpaper details timed out"_Str
                               : rstd::move(error.message);
-            if (view_.error.is_empty()) view_.error = "Could not load wallpaper details"_Str;
+            if (view_.error.is_empty())
+                view_.error = "Could not load wallpaper details"_Str;
             return;
         }
-        auto& entry = reply->o_payload->as_wallpaper_get()->f_entry;
-        if (! entry || (*entry)->f_id.as_str() != (*view_.row)->id.as_str()) {
+        auto &entry = reply->o_payload->as_wallpaper_get()->f_entry;
+        if (!entry || (*entry)->f_id.as_str() != (*view_.row)->id.as_str()) {
             view_.error = "Unexpected wallpaper details from the daemon"_Str;
             return;
         }
 
-        auto& result         = **entry;
-        if (read_layout_revision_ == layout_revision_) view_.wallpaper_layout = entry_layout(result);
-        view_.row            = Some(LibrarySnapshot::Row::make(take_wallpaper_record(result)));
+        auto &result = **entry;
+        if (read_layout_revision_ == layout_revision_)
+            view_.wallpaper_layout = entry_layout(result);
+        view_.row = Some(LibrarySnapshot::Row::make(take_wallpaper_record(result)));
         if (view_.description != result.f_description) {
             view_.description = rstd::move(result.f_description);
             view_.description_markup = view_.description.is_empty()
-                ? None<Arc<DescriptionMarkup>>()
-                : Some(Arc<DescriptionMarkup>::make(parse_description_markup(view_.description.as_str())));
+                                           ? None<Arc<DescriptionMarkup>>()
+                                           : Some(Arc<DescriptionMarkup>::make(parse_description_markup(view_.description.as_str())));
         }
-        view_.web_url        = rstd::move(result.f_web_url);
-        view_.external_id    = rstd::move(result.f_external_id);
+        view_.web_url = rstd::move(result.f_web_url);
+        view_.external_id = rstd::move(result.f_external_id);
         view_.metadata.clear();
         view_.property_schema = rstd::move(result.f_user_properties_schema);
-        constexpr rstd::json::FormatOptions json_format{.pretty = true, .indent = usize(2)};
+        constexpr rstd::json::FormatOptions json_format { .pretty = true, .indent = usize(2) };
         if (!result.f_metadata.is_empty()) {
             rstd::json::Map values;
             for (auto [key, value] : result.f_metadata.iter())
@@ -467,35 +512,39 @@ export class DetailFeed {
                 view_.overrides = rstd::move(result.f_user_property_overrides);
                 auto parsed = rstd::json::from_str(view_.overrides.as_str());
                 view_.parsed_overrides = parsed
-                    ? Some(Arc<rstd::json::Value>::make(rstd::move(parsed).unwrap())) : None<Arc<rstd::json::Value>>();
+                                             ? Some(Arc<rstd::json::Value>::make(rstd::move(parsed).unwrap()))
+                                             : None<Arc<rstd::json::Value>>();
             }
             view_.property_pending.clear();
             edit_readback_ = false;
         }
-        view_.size           = result.f_size;
-        view_.loaded         = true;
+        view_.size = result.f_size;
+        view_.loaded = true;
     }
 
-public:
+  public:
     DetailFeed(RuntimeHandle runtime, vui::FrameWaker wake)
         : runtime_(rstd::move(runtime)), wake_(rstd::move(wake)) {}
 
     // The window thread updates the borrowed session before draining the feed.
-    void activate(const ControlSession* session, u64 generation) {
-        if (closed_ || (session_ == session && generation_ == generation)) return;
-        if (generation_ != generation) unsubscribe_accepted_ = false;
+    void activate(const ControlSession *session, u64 generation) {
+        if (closed_ || (session_ == session && generation_ == generation))
+            return;
+        if (generation_ != generation)
+            unsubscribe_accepted_ = false;
         layout_write_ = None();
         layout_queue_.clear();
         edit_write_ = None();
         edit_queue_.clear();
         ++selection_;
-        session_    = session;
+        session_ = session;
         generation_ = generation;
-        if (view_.row) select(view_.row.take());
+        if (view_.row)
+            select(view_.row.take());
     }
 
     void open(LibrarySnapshot::Row row) {
-        if (closed_ || ! row || row->id.is_empty() ||
+        if (closed_ || !row || row->id.is_empty() ||
             (view_.row && (*view_.row)->id.as_str() == row->id.as_str()))
             return;
         ++selection_;
@@ -504,19 +553,22 @@ public:
     }
 
     void dismiss() {
-        if (closed_ || !view_.row) return;
+        if (closed_ || !view_.row)
+            return;
         ++selection_;
         unsubscribe_accepted_ = false;
         select(None());
     }
 
     void refresh() {
-        if (closed_ || !session_ || !view_.row) return;
+        if (closed_ || !session_ || !view_.row)
+            return;
         if (pending_edit(false) || pending_edit(true)) {
             edit_readback_ = true;
             return;
         }
-        if (view_.loading) return;
+        if (view_.loading)
+            return;
         view_.loading = true;
         view_.error.clear();
         dirty_ = true;
@@ -524,30 +576,36 @@ public:
     }
 
     void refresh(ref<str> id) {
-        if (view_.row && (*view_.row)->id.as_str() == id) refresh();
+        if (view_.row && (*view_.row)->id.as_str() == id)
+            refresh();
     }
 
     void edit_property(ref<str> id, WallpaperPropertyEdit edit) {
         if (closed_ || !session_ || !view_.loaded || (view_.loading && view_.property_pending.is_empty()) || !view_.error.is_empty() ||
-            !view_.row || (*view_.row)->id.as_str() != id || edit.key.is_empty() || pending_edit(true)) return;
-        bool replaced{};
-        for (auto& displayed : view_.property_pending) {
-            if (displayed.key != edit.key) continue;
-            if (displayed.value == edit.value) return;
+            !view_.row || (*view_.row)->id.as_str() != id || edit.key.is_empty() || pending_edit(true))
+            return;
+        bool replaced {};
+        for (auto &displayed : view_.property_pending) {
+            if (displayed.key != edit.key)
+                continue;
+            if (displayed.value == edit.value)
+                return;
             displayed.value = edit.value.clone();
             replaced = true;
             break;
         }
-        if (!replaced) view_.property_pending.push(copy_property(edit));
-        bool coalesced{};
-        for (auto& job : edit_queue_) {
-            if (!current_edit(job) || !job.property || job.property->key != edit.key) continue;
+        if (!replaced)
+            view_.property_pending.push(copy_property(edit));
+        bool coalesced {};
+        for (auto &job : edit_queue_) {
+            if (!current_edit(job) || !job.property || job.property->key != edit.key)
+                continue;
             job.property = Some(rstd::move(edit));
             coalesced = true;
             break;
         }
         if (!coalesced) {
-            edit_queue_.push({String::make(id), generation_, selection_, Some(rstd::move(edit)), {}});
+            edit_queue_.push({ String::make(id), generation_, selection_, Some(rstd::move(edit)), {} });
         }
         ++edit_revision_;
         dirty_ = true;
@@ -555,7 +613,8 @@ public:
     }
 
     void edit_preset(ref<str> wallpaper_id, WallpaperPresetCommand command) {
-        if (closed_ || !session_ || !view_.row || (*view_.row)->id.as_str() != wallpaper_id || pending_edit(true)) return;
+        if (closed_ || !session_ || !view_.row || (*view_.row)->id.as_str() != wallpaper_id || pending_edit(true))
+            return;
         using Kind = WallpaperPresetOperation;
         const bool needs_current = command.operation == Kind::Save || command.operation == Kind::Update || command.operation == Kind::Apply;
         if ((needs_current && (!view_.loaded || view_.loading || !view_.error.is_empty())) ||
@@ -576,8 +635,9 @@ public:
             command.name = rstd::move(name);
         }
         presets_.receipt = None();
-        if (command.operation == Kind::List) presets_.list_failed = false;
-        edit_queue_.push({String::make(wallpaper_id), generation_, selection_, {}, Some(rstd::move(command))});
+        if (command.operation == Kind::List)
+            presets_.list_failed = false;
+        edit_queue_.push({ String::make(wallpaper_id), generation_, selection_, {}, Some(rstd::move(command)) });
         dirty_ = true;
         (void)wake_.request();
     }
@@ -585,71 +645,95 @@ public:
     auto take_property_failure() -> Option<String> { return property_failure_.take(); }
 
     void edit_layout(ref<str> wallpaper_id, WallpaperLayoutEdit edit) {
-        if (!session_ || !view_.loaded || !view_.row || (*view_.row)->id.as_str() != wallpaper_id) return;
+        if (!session_ || !view_.loaded || !view_.row || (*view_.row)->id.as_str() != wallpaper_id)
+            return;
         using Field = WallpaperLayoutEdit::Field;
         auto existing = optimistic_layout();
         Option<LayoutPreferences> replacement;
         if (edit.field != Field::Clear) {
             auto layout = existing ? LayoutPreferences(*existing) : wallpaper_layout_defaults();
-            if (layout.fill_mode == FillMode::Unknown) layout.fill_mode = FillMode::Crop;
-            if (layout.rotation == Rotation::Unknown) layout.rotation = Rotation::Normal;
-            if (layout.flip == Flip::Unknown) layout.flip = Flip::None;
-            if (!layout.location_set) layout.location = {u32(50), u32(50)};
+            if (layout.fill_mode == FillMode::Unknown)
+                layout.fill_mode = FillMode::Crop;
+            if (layout.rotation == Rotation::Unknown)
+                layout.rotation = Rotation::Normal;
+            if (layout.flip == Flip::Unknown)
+                layout.flip = Flip::None;
+            if (!layout.location_set)
+                layout.location = { u32(50), u32(50) };
             layout.location_set = true;
             switch (edit.field) {
-            case Field::Fill: layout.fill_mode = edit.fill_mode; break;
-            case Field::Horizontal: layout.location.x = rstd::cmp::min(edit.percent, u32(100)); break;
-            case Field::Vertical: layout.location.y = rstd::cmp::min(edit.percent, u32(100)); break;
-            case Field::Rotation: layout.rotation = edit.rotation; break;
-            case Field::Flip: layout.flip = edit.flip; break;
-            case Field::Clear: break;
+            case Field::Fill:
+                layout.fill_mode = edit.fill_mode;
+                break;
+            case Field::Horizontal:
+                layout.location.x = rstd::cmp::min(edit.percent, u32(100));
+                break;
+            case Field::Vertical:
+                layout.location.y = rstd::cmp::min(edit.percent, u32(100));
+                break;
+            case Field::Rotation:
+                layout.rotation = edit.rotation;
+                break;
+            case Field::Flip:
+                layout.flip = edit.flip;
+                break;
+            case Field::Clear:
+                break;
             }
             replacement = Some(layout);
         }
-        if (replacement == existing) return;
+        if (replacement == existing)
+            return;
         bool coalesced = false;
-        for (auto& job : layout_queue_) {
-            if (!current_layout_job(job)) continue;
+        for (auto &job : layout_queue_) {
+            if (!current_layout_job(job))
+                continue;
             job.layout = replacement;
             job.selection = selection_;
             coalesced = true;
             break;
         }
-        if (!coalesced) layout_queue_.push(LayoutJob{String::make(wallpaper_id), generation_, selection_, replacement});
+        if (!coalesced)
+            layout_queue_.push(LayoutJob { String::make(wallpaper_id), generation_, selection_, replacement });
         dirty_ = true;
         (void)wake_.request();
     }
 
     auto take_layout_failed() -> bool { return rstd::exchange(layout_failed_, false); }
 
-    void mutate(const ControlSession* session, u64 generation, WallpaperDetailOperation operation, ref<str> id) {
-        auto& slot = pending(operation);
+    void mutate(const ControlSession *session, u64 generation, WallpaperDetailOperation operation, ref<str> id) {
+        auto &slot = pending(operation);
         if (closed_ || !session || session != session_ || generation != generation_ || slot ||
-            !view_.row || (*view_.row)->id.as_str() != id) return;
-        const auto& row = **view_.row;
+            !view_.row || (*view_.row)->id.as_str() != id)
+            return;
+        const auto &row = **view_.row;
         using Payload = control::M_Request::C_o_payload;
         control::M_Request wire {};
         if (operation == WallpaperDetailOperation::Remove) {
-            if (row.removal == WallpaperRemoval::None) return;
+            if (row.removal == WallpaperRemoval::None)
+                return;
             auto request = Box<control::M_WallpaperRemoveRequest>::make();
             request->f_wallpaper_id = String::make(id);
             wire.o_payload = Some(Payload::make_wallpaper_remove(rstd::move(request)));
         } else {
-            if (!row.supports_item_unsubscribe || unsubscribe_accepted_) return;
+            if (!row.supports_item_unsubscribe || unsubscribe_accepted_)
+                return;
             auto request = Box<control::M_WallpaperUnsubscribeRequest>::make();
             request->f_wallpaper_id = String::make(id);
             wire.o_payload = Some(Payload::make_wallpaper_unsubscribe(rstd::move(request)));
         }
-        slot.insert(Mutation {start(rstd::move(wire)), String::make(id), generation, selection_});
+        slot.insert(Mutation { start(rstd::move(wire)), String::make(id), generation, selection_ });
         dirty_ = true;
         (void)wake_.request();
     }
 
     auto drain_mutation(WallpaperDetailOperation operation) -> Option<WallpaperDetailResult> {
-        auto& slot = pending(operation);
-        if (!slot) return None();
+        auto &slot = pending(operation);
+        if (!slot)
+            return None();
         auto result = slot->request.inbox->lock().unwrap()->take();
-        if (! result) return None();
+        if (!result)
+            return None();
         auto write = slot.take().unwrap();
         auto reply = rstd::move(result).unwrap();
         dirty_ = true;
@@ -657,33 +741,37 @@ public:
         const bool remove = operation == WallpaperDetailOperation::Remove;
         const bool current = selection_ == write.selection && view_.row &&
                              (*view_.row)->id.as_str() == write.wallpaper_id.as_str();
-        if (!remove && !current) return None();
+        if (!remove && !current)
+            return None();
         if (write.generation != generation_)
-            return Some(WallpaperDetailResult {Status::Unconfirmed, {}});
+            return Some(WallpaperDetailResult { Status::Unconfirmed, {} });
         if (reply.is_err()) {
             auto error = rstd::move(reply).unwrap_err();
             if (error.kind == ControlErrorKind::Rejected || error.kind == ControlErrorKind::InvalidRequest ||
                 error.kind == ControlErrorKind::QueueFull)
-                return Some(WallpaperDetailResult {Status::Failed, rstd::move(error.message)});
-            return Some(WallpaperDetailResult {Status::Unconfirmed, {}});
+                return Some(WallpaperDetailResult { Status::Failed, rstd::move(error.message) });
+            return Some(WallpaperDetailResult { Status::Unconfirmed, {} });
         }
-        const auto& payload = reply->o_payload;
+        const auto &payload = reply->o_payload;
         if (remove) {
             if (!payload || !payload->is_wallpaper_remove() ||
                 payload->as_wallpaper_remove()->f_removed_count != u32(1))
-                return Some(WallpaperDetailResult {Status::Unconfirmed, {}});
-            if (current) dismiss();
+                return Some(WallpaperDetailResult { Status::Unconfirmed, {} });
+            if (current)
+                dismiss();
         } else {
             if (!payload || !payload->is_wallpaper_unsubscribe())
-                return Some(WallpaperDetailResult {Status::Unconfirmed, {}});
+                return Some(WallpaperDetailResult { Status::Unconfirmed, {} });
             unsubscribe_accepted_ = true;
         }
-        return Some(WallpaperDetailResult {Status::Succeeded, {}});
+        return Some(WallpaperDetailResult { Status::Succeeded, {} });
     }
 
     auto drain() -> Option<DetailSnapshot::Ptr> {
-        if (closed_) return None();
-        if (retiring_ && *retiring_->done->lock().unwrap()) retiring_ = None();
+        if (closed_)
+            return None();
+        if (retiring_ && *retiring_->done->lock().unwrap())
+            retiring_ = None();
         if (active_) {
             auto reply = active_->inbox->lock().unwrap()->take();
             if (reply) {
@@ -694,28 +782,29 @@ public:
         drain_edits();
         start_queued();
         drain_layout();
-        if (! rstd::exchange(dirty_, false)) return None();
-        WallpaperPresetView preset_view{.loaded = presets_.loaded, .list_failed = presets_.list_failed,
-            .busy = pending_edit(true)};
-        for (const auto& item : presets_.items) preset_view.items.push({item.id, item.name.clone()});
-        if (const auto& receipt = presets_.receipt)
-            preset_view.receipt = Some(WallpaperPresetReceipt{receipt->serial, receipt->operation, receipt->preset_id,
-                receipt->succeeded, receipt->confirmation_required, receipt->renderer_update_failed, receipt->error.clone()});
+        if (!rstd::exchange(dirty_, false))
+            return None();
+        WallpaperPresetView preset_view { .loaded = presets_.loaded, .list_failed = presets_.list_failed, .busy = pending_edit(true) };
+        for (const auto &item : presets_.items)
+            preset_view.items.push({ item.id, item.name.clone() });
+        if (const auto &receipt = presets_.receipt)
+            preset_view.receipt = Some(WallpaperPresetReceipt { receipt->serial, receipt->operation, receipt->preset_id, receipt->succeeded, receipt->confirmation_required, receipt->renderer_update_failed, receipt->error.clone() });
         Vec<WallpaperPropertyEdit> property_pending;
-        for (const auto& edit : view_.property_pending) property_pending.push(copy_property(edit));
+        for (const auto &edit : view_.property_pending)
+            property_pending.push(copy_property(edit));
         return Some(DetailSnapshot::Ptr::make(DetailSnapshot {
-            .row            = view_.row.clone(),
-            .loading        = view_.loading,
-            .loaded         = view_.loaded,
-            .removing       = removing_.is_some(),
-            .unsubscribed   = unsubscribe_accepted_,
-            .error          = view_.error.clone(),
-            .description    = view_.description.clone(),
+            .row = view_.row.clone(),
+            .loading = view_.loading,
+            .loaded = view_.loaded,
+            .removing = removing_.is_some(),
+            .unsubscribed = unsubscribe_accepted_,
+            .error = view_.error.clone(),
+            .description = view_.description.clone(),
             .description_markup = view_.description_markup.clone(),
-            .web_url        = view_.web_url.clone(),
-            .external_id    = view_.external_id.clone(),
-            .metadata       = view_.metadata.clone(),
-            .overrides      = view_.overrides.clone(),
+            .web_url = view_.web_url.clone(),
+            .external_id = view_.external_id.clone(),
+            .metadata = view_.metadata.clone(),
+            .overrides = view_.overrides.clone(),
             .parsed_overrides = view_.parsed_overrides.clone(),
             .property_schema = view_.property_schema.clone(),
             .property_pending = rstd::move(property_pending),
@@ -723,20 +812,21 @@ public:
             .selection = selection_,
             .properties_busy = pending_edit(false),
             .presets = WallpaperPresetView::Ptr::make(rstd::move(preset_view)),
-            .size           = view_.size,
+            .size = view_.size,
             .wallpaper_layout = optimistic_layout(),
         }));
     }
 
     auto close() -> coro<void> {
-        closed_  = true;
+        closed_ = true;
         session_ = nullptr;
-        view_    = {};
+        view_ = {};
         if (auto active = active_.take()) {
             active->task.abort();
             (void)co_await rstd::move(active->task);
         }
-        if (auto retiring = retiring_.take()) (void)co_await rstd::move(retiring->task);
+        if (auto retiring = retiring_.take())
+            (void)co_await rstd::move(retiring->task);
         if (auto removing = removing_.take()) {
             removing->request.task.abort();
             (void)co_await rstd::move(removing->request.task);

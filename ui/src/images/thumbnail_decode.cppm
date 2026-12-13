@@ -17,13 +17,12 @@ using rstd::sync::atomic::Ordering;
 using rstd::time::Duration;
 using rstd::time::SystemTime;
 
-namespace waywallen::vui_ui
-{
+namespace waywallen::vui_ui {
 export class ThumbnailCancellation {
     Arc<Atomic<bool>> state_;
     explicit ThumbnailCancellation(Arc<Atomic<bool>> state) : state_(rstd::move(state)) {}
 
-public:
+  public:
     static auto make() -> Option<ThumbnailCancellation> {
         return Arc<Atomic<bool>>::try_make_in(vui::image_allocator(vui::ImageMemoryKind::Control), false).ok().map([](Arc<Atomic<bool>> state) {
             return ThumbnailCancellation(rstd::move(state));
@@ -35,56 +34,59 @@ public:
 };
 
 export struct LocalThumbnailVersion {
-    u64        device, inode, size;
+    u64 device, inode, size;
     SystemTime modified;
 
-    auto operator==(const LocalThumbnailVersion&) const -> bool = default;
+    auto operator==(const LocalThumbnailVersion &) const -> bool = default;
 };
 
 export struct DecodedThumbnail {
     vui::ImageData image;
-    u32            intrinsic_width;
-    u32            intrinsic_height;
-    bool           animated {};
-    Duration       duration;
+    u32 intrinsic_width;
+    u32 intrinsic_height;
+    bool animated {};
+    Duration duration;
 };
 
-using Stage       = vui::ImageReadStage;
+using Stage = vui::ImageReadStage;
 
 auto error(vui::ImageReadStage stage) -> vui::ImageReadError { return { stage, {}, {} }; }
 
-auto version_of(const Metadata& metadata) -> Option<LocalThumbnailVersion> {
+auto version_of(const Metadata &metadata) -> Option<LocalThumbnailVersion> {
     auto modified = metadata.modified();
-    if (! modified || metadata.ino() == u64()) return None();
+    if (!modified || metadata.ino() == u64())
+        return None();
     return Some(
         LocalThumbnailVersion { metadata.dev(), metadata.ino(), metadata.len(), *modified });
 }
 
 auto gif_thumbnail(vui::DecodedAnimationFrame value) -> DecodedThumbnail {
-    return { rstd::move(value.frame.image), u32(value.frame.intrinsic_width),
-             u32(value.frame.intrinsic_height), true, value.duration };
+    return { rstd::move(value.frame.image), u32(value.frame.intrinsic_width), u32(value.frame.intrinsic_height), true, value.duration };
 }
 
 export class ThumbnailPlayback {
     vui::ImageAnimation animation_;
 
-public:
+  public:
     ThumbnailCancellation cancel;
 
-    ThumbnailPlayback(vui::ImageAnimation animation, const ThumbnailCancellation& cancellation)
+    ThumbnailPlayback(vui::ImageAnimation animation, const ThumbnailCancellation &cancellation)
         : animation_(rstd::move(animation)), cancel(cancellation.clone()) {}
 
     auto advance() -> Result<Option<DecodedThumbnail>, vui::ImageReadError> {
-        if (cancel.cancelled()) return Err(error(Stage::Cancelled));
+        if (cancel.cancelled())
+            return Err(error(Stage::Cancelled));
         auto frame = animation_.next();
-        if (cancel.cancelled()) return Err(error(Stage::Cancelled));
-        if (! frame) return Err(rstd::move(frame).unwrap_err());
+        if (cancel.cancelled())
+            return Err(error(Stage::Cancelled));
+        if (!frame)
+            return Err(rstd::move(frame).unwrap_err());
         return Ok(rstd::move(frame).unwrap().map(gif_thumbnail));
     }
 };
 
 export struct OpenedThumbnail {
-    DecodedThumbnail         first;
+    DecodedThumbnail first;
     Option<ThumbnailPlayback> playback;
 };
 
@@ -93,56 +95,72 @@ export struct LocalThumbnailSource {
     Option<Arc<File>> check;
     Option<LocalThumbnailVersion> version;
 
-    static auto validate(const Arc<File>& file, const LocalThumbnailVersion& version)
+    static auto validate(const Arc<File> &file, const LocalThumbnailVersion &version)
         -> Result<empty, vui::ImageReadError> {
         auto metadata = file->metadata();
-        if (!metadata || version_of(*metadata) != Some(version)) return Err(error(Stage::Cancelled));
+        if (!metadata || version_of(*metadata) != Some(version))
+            return Err(error(Stage::Cancelled));
         return Ok(empty {});
     }
 };
 
 // Open nonblocking in case the path resolves to a FIFO; only regular files are inputs.
-export auto open_local_thumbnail(ref<str> name, const ThumbnailCancellation& cancellation)
-        -> Result<LocalThumbnailSource, vui::ImageReadError> {
-    if (cancellation.cancelled()) return Err(error(Stage::Cancelled));
+export auto open_local_thumbnail(ref<str> name, const ThumbnailCancellation &cancellation)
+    -> Result<LocalThumbnailSource, vui::ImageReadError> {
+    if (cancellation.cancelled())
+        return Err(error(Stage::Cancelled));
     auto path = PathBuf::from(name);
     if (!path.as_path().is_absolute()) {
         auto url = lihttpto::Url::parse(name);
-        if (url.is_err()) return Err(error(Stage::InvalidInput));
+        if (url.is_err())
+            return Err(error(Stage::InvalidInput));
         auto local = url->to_file_path();
-        if (local.is_err()) return Err(error(Stage::Unsupported));
+        if (local.is_err())
+            return Err(error(Stage::Unsupported));
         path = rstd::move(local).unwrap();
     }
     auto file = File::options().read(true).custom_flags(i32(O_NONBLOCK)).open(path.as_path());
-    if (!file) return Err(error(Stage::Io));
+    if (!file)
+        return Err(error(Stage::Io));
     auto metadata = file->metadata();
-    if (metadata.is_err()) return Err(error(Stage::Io));
-    if (!metadata->is_file()) return Err(error(Stage::InvalidInput));
-    if (cancellation.cancelled()) return Err(error(Stage::Cancelled));
+    if (metadata.is_err())
+        return Err(error(Stage::Io));
+    if (!metadata->is_file())
+        return Err(error(Stage::InvalidInput));
+    if (cancellation.cancelled())
+        return Err(error(Stage::Cancelled));
     auto version = version_of(*metadata);
     auto check = version ? file->try_clone().ok().map([](File descriptor) {
         return Arc<File>::make_in(vui::image_allocator(vui::ImageMemoryKind::Control), rstd::move(descriptor));
-    }) : None<Arc<File>>();
-    if (!check) version = None();
+    })
+                         : None<Arc<File>>();
+    if (!check)
+        version = None();
     auto owner = rstd::io::SharedReadAt::try_make_in(vui::image_allocator(vui::ImageMemoryKind::Control),
-                                                   rstd::move(file).unwrap());
-    if (!owner) return Err(error(Stage::Limit));
+                                                     rstd::move(file).unwrap());
+    if (!owner)
+        return Err(error(Stage::Limit));
     auto range = rstd::io::ReadRange::make(rstd::move(owner).unwrap(), u64(), metadata->len());
-    if (!range) return Err(error(Stage::InvalidInput));
+    if (!range)
+        return Err(error(Stage::InvalidInput));
     return Ok(LocalThumbnailSource { vui::AsyncImageInput(rstd::move(range).unwrap()), rstd::move(check), version });
 }
 
-export auto open_thumbnail_animation(const vui::AsyncImageInput& input, const vui::ImageDecodeSpec& spec,
-                                     rstd::alloc::SharedAllocator working, const ThumbnailCancellation& cancel)
+export auto open_thumbnail_animation(const vui::AsyncImageInput &input, const vui::ImageDecodeSpec &spec,
+                                     rstd::alloc::SharedAllocator working, const ThumbnailCancellation &cancel)
     -> Result<OpenedThumbnail, vui::ImageReadError> {
-    if (cancel.cancelled()) return Err(error(Stage::Cancelled));
+    if (cancel.cancelled())
+        return Err(error(Stage::Cancelled));
     auto gif = input.open_animation(spec, rstd::move(working), vui::ImageAnimationLoop::Repeat);
-    if (!gif) return Err(rstd::move(gif).unwrap_err());
+    if (!gif)
+        return Err(rstd::move(gif).unwrap_err());
     ThumbnailPlayback playback(rstd::move(gif).unwrap(), cancel);
     auto first = playback.advance();
-    if (!first) return Err(rstd::move(first).unwrap_err());
+    if (!first)
+        return Err(rstd::move(first).unwrap_err());
     auto frame = rstd::move(first).unwrap();
-    if (!frame) return Err(error(Stage::Decode));
+    if (!frame)
+        return Err(error(Stage::Decode));
     return Ok(OpenedThumbnail { frame.take().unwrap(), Some(rstd::move(playback)) });
 }
 } // namespace waywallen::vui_ui

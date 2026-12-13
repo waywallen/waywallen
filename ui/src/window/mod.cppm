@@ -3,14 +3,13 @@ import rstd;
 
 using namespace rstd::prelude;
 
-export namespace waywallen::vui_ui
-{
+export namespace waywallen::vui_ui {
 struct WindowOptions {
     Option<u16> ws_port;
-    bool        smoke {};
-    bool        require_connection {};
+    bool smoke {};
+    bool require_connection {};
     Option<u32> library_count;
-    bool        diagnostics {};
+    bool diagnostics {};
 };
 
 auto run_window(WindowOptions options) -> int;

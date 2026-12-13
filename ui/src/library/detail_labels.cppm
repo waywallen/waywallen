@@ -6,8 +6,7 @@ import vui;
 
 using namespace rstd::prelude;
 
-export namespace waywallen::vui_ui
-{
+export namespace waywallen::vui_ui {
 struct WallpaperLabelInputs {
     vui::state::Value<SourceValueLabels::Ptr> source;
     vui::state::Value<PluginTranslations::Ptr> translations;

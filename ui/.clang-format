@@ -1,0 +1,15 @@
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 0
+Cpp11BracedListStyle: Block
+SpaceBeforeCpp11BracedList: true
+BinPackArguments: false
+AllowAllArgumentsOnNextLine: false
+AllowShortLambdasOnASingleLine: Empty
+SortIncludes: Never
+SortUsingDeclarations: Never
+ReflowComments: Never
+FixNamespaceComments: false
+BreakStringLiterals: false
+WhitespaceSensitiveMacros:
+  - RSTD_ENUM

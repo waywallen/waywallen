@@ -11,28 +11,43 @@ namespace waywallen::vui_ui {
 namespace cx = vui::compose;
 namespace mat = vui::material3;
 
-export enum class RichTextSource { Html, AutoLink };
+export enum class RichTextSource { Html,
+                                   AutoLink };
 
 namespace {
-void append_html(String& output, ref<str> text, bool line_breaks = false) {
+void append_html(String &output, ref<str> text, bool line_breaks = false) {
     for (auto ch : text->chars()) {
         switch (const auto c = ch.to_primitive()) {
-        case '&': output.push_str("&amp;"_str); break;
-        case '<': output.push_str("&lt;"_str); break;
-        case '>': output.push_str("&gt;"_str); break;
-        case '"': output.push_str("&quot;"_str); break;
-        case '\'': output.push_str("&#39;"_str); break;
-        case '\n':
-            if (line_breaks) output.push_str("<br>"_str);
-            else output.push(c);
+        case '&':
+            output.push_str("&amp;"_str);
             break;
-        default: output.push(c); break;
+        case '<':
+            output.push_str("&lt;"_str);
+            break;
+        case '>':
+            output.push_str("&gt;"_str);
+            break;
+        case '"':
+            output.push_str("&quot;"_str);
+            break;
+        case '\'':
+            output.push_str("&#39;"_str);
+            break;
+        case '\n':
+            if (line_breaks)
+                output.push_str("<br>"_str);
+            else
+                output.push(c);
+            break;
+        default:
+            output.push(c);
+            break;
         }
     }
 }
 
 auto web_start(ref<str> text) -> Option<usize> {
-    usize skipped{};
+    usize skipped {};
     while (auto start = text->find("http"_str)) {
         auto suffix = text->get(*start, text->len()).unwrap();
         if (suffix.starts_with("https://"_str) || suffix.starts_with("http://"_str))
@@ -44,18 +59,23 @@ auto web_start(ref<str> text) -> Option<usize> {
 }
 
 auto web_length(ref<str> text) -> usize {
-    usize count{}, pairs{};
+    usize count {}, pairs {};
     for (auto ch : text->chars()) {
         const auto c = ch.to_primitive();
-        if (ch.is_whitespace() || c == '<' || c == '>' || c == '"' || c == '\'') break;
-        if (c == '(') ++pairs;
-        if (c == ')' && pairs == usize()) break;
-        if (c == ')') --pairs;
+        if (ch.is_whitespace() || c == '<' || c == '>' || c == '"' || c == '\'')
+            break;
+        if (c == '(')
+            ++pairs;
+        if (c == ')' && pairs == usize())
+            break;
+        if (c == ')')
+            --pairs;
         count += ch.len_utf8();
     }
     while (count != usize()) {
         const auto last = text[count - usize(1)].to_primitive();
-        if (last != '.' && last != ',' && last != ':' && last != ';' && last != '!' && last != '?') break;
+        if (last != '.' && last != ',' && last != ':' && last != ';' && last != '!' && last != '?')
+            break;
         --count;
     }
     return count;
@@ -85,8 +105,7 @@ auto linkify(ref<str> text) -> String {
 
 auto css_color(vui::Color color) -> String {
     const auto argb = mat::argb_from_color(color).unwrap_or(u32(0xff000000));
-    return rstd::format("#{:02x}{:02x}{:02x}{:02x}", mat::red_from_argb(argb), mat::green_from_argb(argb),
-                        mat::blue_from_argb(argb), mat::alpha_from_argb(argb));
+    return rstd::format("#{:02x}{:02x}{:02x}{:02x}", mat::red_from_argb(argb), mat::green_from_argb(argb), mat::blue_from_argb(argb), mat::alpha_from_argb(argb));
 }
 } // namespace
 
@@ -103,23 +122,28 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
     if (value.len() > usize(64 * 1024) || (source == RichTextSource::Html ? !markup : !web_start(value)))
         return plain();
 
-    const auto& theme = mat::current_theme();
+    const auto &theme = mat::current_theme();
     auto style = rstd::format("body{{margin:0;color:{};font-size:{}px;line-height:{}px;font-weight:{}}} "
-                              "a[href]{{color:{}}}", css_color(foreground), f64(typography.size),
-                              f64(typography.line_height), u32(format.resolved_weight()), css_color(theme.colors.primary));
-    auto document = cx::remember_ref<Option<vui::RichTextDocument>>({cx::Key{value}, cx::Key{style.as_str()},
-        cx::Key{vui::Serial(source)}}, [&] {
+                              "a[href]{{color:{}}}",
+                              css_color(foreground),
+                              f64(typography.size),
+                              f64(typography.line_height),
+                              u32(format.resolved_weight()),
+                              css_color(theme.colors.primary));
+    auto document = cx::remember_ref<Option<vui::RichTextDocument>>({ cx::Key { value }, cx::Key { style.as_str() }, cx::Key { vui::Serial(source) } }, [&] {
         auto body = source == RichTextSource::Html ? String::make(value) : linkify(value);
         auto html = rstd::format("<html><head><style>{}</style></head><body>{}</body></html>", style, body);
         return vui::RichTextDocument::from_html(html.as_str()).ok();
     });
-    const auto& parsed = *cx::require(document.get());
-    if (!parsed) return plain();
+    const auto &parsed = *cx::require(document.get());
+    if (!parsed)
+        return plain();
 
     vui::RichTextOptions options;
-    if (interactive) options.on_link = Some(vui::RichTextLinkAction{[](const vui::RichTextLink& link) {
-        open_external_web_url(link.target.as_str());
-    }});
+    if (interactive)
+        options.on_link = Some(vui::RichTextLinkAction { [](const vui::RichTextLink &link) {
+            open_external_web_url(link.target.as_str());
+        } });
     return cx::rich_text(*parsed, options).align_x(vui::Alignment::Stretch);
 }
 } // namespace waywallen::vui_ui

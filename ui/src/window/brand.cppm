@@ -17,15 +17,15 @@ struct LogoPainter {
     vui::svg::Picture picture;
 
     auto create() const -> cx::ComposeResult<Node> { return Ok(*this); }
-    auto update(Node& state, cx::BehaviorContext&) const -> cx::ComposeResult<empty> {
+    auto update(Node &state, cx::BehaviorContext &) const -> cx::ComposeResult<empty> {
         state = *this;
-        return Ok(empty{});
+        return Ok(empty {});
     }
 
-    auto draw(vui::ModifierDrawContext& context) -> Result<empty, vui::UiError> {
-        auto& paint = context.paint();
+    auto draw(vui::ModifierDrawContext &context) -> Result<empty, vui::UiError> {
+        auto &paint = context.paint();
         const auto size = paint.size();
-        return vui::svg::draw(paint.canvas(), picture, {0, 0, size.width, size.height});
+        return vui::svg::draw(paint.canvas(), picture, { 0, 0, size.width, size.height });
     }
 };
 } // namespace
@@ -36,13 +36,15 @@ export auto brand_logo(vui::Scalar extent) -> cx::Element {
     };
     static const auto picture = []() -> Option<vui::svg::Picture> {
         auto document = vecsvg::read_icon(
-            slice<u8>::from_raw_parts(reinterpret_cast<const byte*>(source), usize(sizeof source)));
-        if (!document || document->draws().is_empty()) return None();
+            slice<u8>::from_raw_parts(reinterpret_cast<const byte *>(source), usize(sizeof source)));
+        if (!document || document->draws().is_empty())
+            return None();
         return vui::svg::prepare(*document).ok();
     }();
-    if (!picture) return {};
+    if (!picture)
+        return {};
     return cx::native(vui::LayoutKind::Leaf)
-        .style(vui::NodeStyleBuilder{}.width(extent).height(extent).hit_test_visible(false).build())
-        .behavior(LogoPainter{*picture});
+        .style(vui::NodeStyleBuilder {}.width(extent).height(extent).hit_test_visible(false).build())
+        .behavior(LogoPainter { *picture });
 }
 } // namespace waywallen::vui_ui

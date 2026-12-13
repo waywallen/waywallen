@@ -1,3 +1,55 @@
+<release version="0.7.0" date="2026-12-13">
+  <description>
+    <p>New interface</p>
+    <ul>
+      <li>Replace the Qt Quick interface with a Vui interface.</li>
+    </ul>
+    <p>Added</p>
+    <ul>
+      <li>Let playlists advance when a video ends. Other wallpapers continue to use the rotation interval.</li>
+      <li>Filter the wallpaper library and smart playlists by orientation and aspect ratio.</li>
+      <li>Exclude selected audio streams from automatic wallpaper muting.</li>
+      <li>Confirm wallpaper removal and optionally move the original local images and videos to the system trash.</li>
+      <li>Set separate disk limits for local thumbnails and network images and clear either cache from Settings.</li>
+      <li>Play WMV and VC-1 videos with the bundled FFmpeg. #479 by @DeiTYmon</li>
+      <li>Inspect frame pacing for each renderer with waywallen-switch renderer list. #474 by @Matt-qwq</li>
+    </ul>
+    <p>Improved</p>
+    <ul>
+      <li>Move Settings and Plugins to the title bar and group toolbar actions in an overflow menu on narrow windows.</li>
+      <li>Reuse thumbnails while scrolling through Wallpapers and Discover and track visibility only for animated previews.</li>
+      <li>Generate previews for larger local images and save JPEG thumbnails on disk for reuse across sessions.</li>
+      <li>Smooth video frame timing when audio is playing. #469 by @Matt-qwq</li>
+      <li>Decode multiple video frames in parallel during software playback. #470 by @Matt-qwq</li>
+      <li>Let audio workers sleep while idle to reduce daemon wakeups. #467 by @guilhermemcr1</li>
+      <li>Show technical details for Discover errors on demand. #449 by @wehrwolfmann</li>
+      <li>Label search fields for screen readers. #476 by @wehrwolfmann</li>
+      <li>Expose Discover card titles to screen readers. #477 by @wehrwolfmann</li>
+    </ul>
+    <p>Translations</p>
+    <ul>
+      <li>Add Brazilian Portuguese translations for the tray menu and plugins. #466 by @guilhermemcr1</li>
+      <li>Add Polish translations for the tray menu and plugins. #468 by @wehrwolfmann</li>
+      <li>Allow plugins to provide translated names. #454 by @wehrwolfmann</li>
+      <li>Add French translations for the Image, Video and Wallhaven plugins. #437 by @wehrwolfmann</li>
+      <li>Add Spanish translations for the Image, Video and Wallhaven plugins. #438 by @wehrwolfmann</li>
+      <li>Translate the glTF, Pixiv and Sketchfab plugins. #461 by @wehrwolfmann</li>
+      <li>Translate custom resolution controls into German, Russian and Ukrainian. #462 by @wehrwolfmann</li>
+      <li>Translate wallpaper preset controls into Russian. #451 by @wehrwolfmann</li>
+    </ul>
+    <p>Fixed</p>
+    <ul>
+      <li>Restore wallpapers on connected monitors even if another display disconnects during wake-up. #446 by @Lunchtimeme</li>
+      <li>Prevent multiple daemon instances from starting in the same runtime directory. #427 by @wehrwolfmann</li>
+      <li>Detect the login session when XDG_SESSION_ID is missing. #465 by @guilhermemcr1</li>
+      <li>Let a new Flatpak instance take over when the document portal disconnects. #457 by @floating142</li>
+      <li>Use the AppImage launcher when starting Waywallen at login. #464 by @guilhermemcr1</li>
+      <li>Bundle liblz4 so plugin renderers can start on systems without it. #458 by @Matt-qwq</li>
+      <li>Set the window icon and desktop entry class on X11. #445 by @wehrwolfmann</li>
+      <li>Use the correct desktop environment names on the Status page. #475 by @wehrwolfmann</li>
+    </ul>
+  </description>
+</release>
 <release version="0.6.3" date="2026-11-26">
   <description>
     <p>Fixed:</p>

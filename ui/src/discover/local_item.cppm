@@ -13,12 +13,14 @@ using rstd::async::coro;
 using rstd::sync::Arc;
 using rstd::sync::Mutex;
 
-namespace waywallen::vui_ui
-{
-export enum class LocalItemError { None, Offline, NotFound, Ambiguous, QueryFailed };
+namespace waywallen::vui_ui {
+export enum class LocalItemError { None,
+                                   Offline,
+                                   NotFound,
+                                   Ambiguous,
+                                   QueryFailed };
 
-namespace
-{
+namespace {
 using LocalResult = Result<LibrarySnapshot::Row, LocalItemError>;
 
 auto lookup_request(ref<str> source_id, ref<str> external_id) -> control::M_Request {
@@ -33,10 +35,12 @@ auto lookup_request(ref<str> source_id, ref<str> external_id) -> control::M_Requ
 
 auto resolve_local(coro<Result<control::M_Response, ControlError>> request) -> coro<LocalResult> {
     auto response = co_await rstd::move(request);
-    if (response.is_err()) co_return Err(LocalItemError::QueryFailed);
-    auto& lookup = *response->o_payload->as_remote_wallpaper_lookup();
-    if (lookup.f_ambiguous) co_return Err(LocalItemError::Ambiguous);
-    if (! lookup.f_wallpaper || (*lookup.f_wallpaper)->f_id.is_empty())
+    if (response.is_err())
+        co_return Err(LocalItemError::QueryFailed);
+    auto &lookup = *response->o_payload->as_remote_wallpaper_lookup();
+    if (lookup.f_ambiguous)
+        co_return Err(LocalItemError::Ambiguous);
+    if (!lookup.f_wallpaper || (*lookup.f_wallpaper)->f_id.is_empty())
         co_return Err(LocalItemError::NotFound);
     co_return Ok(LibrarySnapshot::Row::make(take_wallpaper_record(**lookup.f_wallpaper)));
 }
@@ -44,7 +48,10 @@ auto resolve_local(coro<Result<control::M_Response, ControlError>> request) -> c
 
 export class LocalItemLookup {
     using Inbox = Arc<Mutex<Option<LocalResult>>>;
-    struct Pending { Inbox inbox; AbortOnDropHandle<void> task; };
+    struct Pending {
+        Inbox inbox;
+        AbortOnDropHandle<void> task;
+    };
     RuntimeHandle runtime_;
     vui::FrameWaker wake_;
     Option<Pending> pending_;
@@ -55,27 +62,30 @@ export class LocalItemLookup {
         (void)wake.request();
     }
 
-public:
+  public:
     LocalItemLookup(RuntimeHandle runtime, vui::FrameWaker wake)
         : runtime_(rstd::move(runtime)), wake_(rstd::move(wake)) {}
 
-    void open(const ControlSession& session, DiscoverSnapshot::Row row, DiscoverSnapshot::Source source) {
+    void open(const ControlSession &session, DiscoverSnapshot::Row row, DiscoverSnapshot::Source source) {
         if (pending_ || row->source_id.as_str() != source->id.as_str() ||
             row->id.is_empty() || source->id.is_empty())
             return;
         auto inbox = Inbox::make(None());
         auto task = runtime_.spawn(run(resolve_local(session.request(
                                            lookup_request(source->id.as_str(), row->id.as_str()))),
-                                       inbox.clone(), wake_));
+                                       inbox.clone(),
+                                       wake_));
         pending_ = Some(Pending { rstd::move(inbox), AbortOnDropHandle(rstd::move(task)) });
     }
 
     void cancel() { pending_ = None(); }
 
     auto drain() -> Option<LocalResult> {
-        if (! pending_) return None();
+        if (!pending_)
+            return None();
         auto result = pending_->inbox->lock().unwrap()->take();
-        if (result) pending_ = None();
+        if (result)
+            pending_ = None();
         return result;
     }
 };

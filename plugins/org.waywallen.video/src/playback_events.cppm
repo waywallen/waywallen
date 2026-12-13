@@ -28,10 +28,10 @@ public:
 
     // Keep the first frame of the next loop queued until the final frame expires.
     void begin(NextFrame status, Option<Instant> deadline, Instant now, double rate) {
-        playing_ = false;
-        pending_ = Some(status);
-        updated_ = now;
-        rate_    = rate;
+        playing_   = false;
+        pending_   = Some(status);
+        updated_   = now;
+        rate_      = rate;
         remaining_ = deadline && *deadline > now ? (*deadline - now).as_secs_f64() * rate : 0.0;
     }
 

@@ -24,9 +24,10 @@ export struct NowPlayingSnapshot {
     };
     Vec<Item> items;
 
-    auto find(ref<str> id) const -> const Item* {
-        for (const auto& item : items)
-            if (item.wallpaper->id.as_str() == id) return rstd::addressof(item);
+    auto find(ref<str> id) const -> const Item * {
+        for (const auto &item : items)
+            if (item.wallpaper->id.as_str() == id)
+                return rstd::addressof(item);
         return nullptr;
     }
 };
@@ -42,7 +43,7 @@ export class NowPlayingFeed {
 
     RuntimeHandle runtime_;
     vui::FrameWaker wake_;
-    const ControlSession* session_ {};
+    const ControlSession *session_ {};
     u64 generation_ {};
     TargetSnapshot::Ptr targets_ = TargetSnapshot::Ptr::make();
     LibrarySnapshot::Ptr library_ = LibrarySnapshot::Ptr::make();
@@ -63,21 +64,23 @@ export class NowPlayingFeed {
         request.o_payload = Some(control::M_Request::C_o_payload::make_wallpaper_lookup(rstd::move(query)));
         auto inbox = Inbox::make(None());
         auto task = runtime_.spawn(receive(session_->request(rstd::move(request)), inbox.clone(), wake_));
-        pending_ = Some(Pending{rstd::move(inbox), AbortOnDropHandle(rstd::move(task))});
+        pending_ = Some(Pending { rstd::move(inbox), AbortOnDropHandle(rstd::move(task)) });
     }
 
-    static auto find(const Vec<Row>& rows, ref<str> id) -> Option<Row> {
-        for (const auto& row : rows)
-            if (row->id.as_str() == id) return Some(row.clone());
+    static auto find(const Vec<Row> &rows, ref<str> id) -> Option<Row> {
+        for (const auto &row : rows)
+            if (row->id.as_str() == id)
+                return Some(row.clone());
         return None();
     }
 
-public:
+  public:
     NowPlayingFeed(RuntimeHandle runtime, vui::FrameWaker wake)
         : runtime_(rstd::move(runtime)), wake_(rstd::move(wake)) {}
 
-    void activate(const ControlSession* session, u64 generation) {
-        if (session_ == session && generation_ == generation) return;
+    void activate(const ControlSession *session, u64 generation) {
+        if (session_ == session && generation_ == generation)
+            return;
         if (generation_ != generation || !session) {
             targets_ = TargetSnapshot::Ptr::make();
             library_ = LibrarySnapshot::Ptr::make();
@@ -90,7 +93,7 @@ public:
     }
 
     void set_targets(TargetSnapshot::Ptr targets) {
-        const auto& rows = targets->presentations;
+        const auto &rows = targets->presentations;
         bool changed = rows.len() != targets_->presentations.len();
         for (usize i; !changed && i < rows.len(); ++i)
             changed = rows[i].wallpaper_id != targets_->presentations[i].wallpaper_id;
@@ -113,32 +116,38 @@ public:
             if (auto reply = pending_->inbox->lock().unwrap()->take()) {
                 pending_ = None();
                 if (reply->is_ok()) {
-                    for (auto& entry : (*reply)->o_payload->as_wallpaper_lookup()->f_wallpapers)
+                    for (auto &entry : (*reply)->o_payload->as_wallpaper_lookup()->f_wallpapers)
                         fetched.push(Row::make(take_wallpaper_record(*entry)));
                     dirty_ = true;
                 }
             }
         }
-        if (!rstd::exchange(dirty_, false)) return None();
+        if (!rstd::exchange(dirty_, false))
+            return None();
         NowPlayingSnapshot next;
         Vec<String> missing;
         if (session_) {
-            for (const auto& presentation : targets_->presentations) {
+            for (const auto &presentation : targets_->presentations) {
                 const auto id = presentation.wallpaper_id.as_str();
                 auto row = find(library_->rows, id);
-                if (!row) row = find(fetched, id);
-                const auto* previous = published_->find(id);
-                const bool resolved = row || (previous && previous->resolved);
-                if (!row && previous) row = Some(previous->wallpaper.clone());
                 if (!row)
-                    row = Some(Row::make(WallpaperRecord{.id = String::make(id),
-                        .preview_request = ThumbnailRequest::from_sources({}, {}, 0)}));
-                if (!resolved) missing.push(String::make(id));
-                next.items.push({rstd::move(row).unwrap(), targets_->target_summary(presentation), resolved});
+                    row = find(fetched, id);
+                const auto *previous = published_->find(id);
+                const bool resolved = row || (previous && previous->resolved);
+                if (!row && previous)
+                    row = Some(previous->wallpaper.clone());
+                if (!row)
+                    row = Some(Row::make(WallpaperRecord { .id = String::make(id),
+                                                           .preview_request = ThumbnailRequest::from_sources({}, {}, 0) }));
+                if (!resolved)
+                    missing.push(String::make(id));
+                next.items.push({ rstd::move(row).unwrap(), targets_->target_summary(presentation), resolved });
             }
         }
-        if (missing.is_empty()) pending_ = None();
-        else if (lookup_) lookup(rstd::move(missing));
+        if (missing.is_empty())
+            pending_ = None();
+        else if (lookup_)
+            lookup(rstd::move(missing));
         lookup_ = false;
         published_ = NowPlayingSnapshot::Ptr::make(rstd::move(next));
         return Some(published_.clone());

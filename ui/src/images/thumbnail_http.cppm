@@ -11,8 +11,7 @@ using rstd::async::RuntimeHandle;
 using rstd::sync::Arc;
 using rstd::time::Duration;
 
-export namespace waywallen::vui_ui
-{
+export namespace waywallen::vui_ui {
 using ThumbnailHttpHeader = vui::ImageHttpHeader;
 using ThumbnailResourceVersion = vui::ImageHttpVersion;
 using ThumbnailHttpResponse = vui::ImageHttpResponse;
@@ -34,7 +33,8 @@ auto make_thumbnail_http(RuntimeHandle runtime, Option<Arc<rstd::dyn<lifetchto::
             lifetchto::http::StoreBinding::Shared(rstd::move(store).unwrap())));
     }
     auto session = ncrequest::Session::make(rstd::move(runtime), {}, options);
-    if (session.is_err()) return None();
+    if (session.is_err())
+        return None();
     return Some(rstd::move(session).unwrap());
 }
 
@@ -42,10 +42,7 @@ auto fetch_thumbnail_http(Arc<ncrequest::Session> session, String url,
                           Vec<ThumbnailHttpHeader> headers, Arc<ncrequest::RequestControl> control,
                           bool cache_enabled, bool bypass_cache)
     -> coro<Option<ThumbnailHttpResponse>> {
-    return vui::fetch_image_http(rstd::move(session), rstd::move(url), rstd::move(headers),
-                                 rstd::move(control),
-                                 { .private_response_header = String::make("qextra-image-source"_str),
-                                   .cache_mode = bypass_cache ? vui::ImageHttpCacheMode::Bypass :
-                                       cache_enabled ? vui::ImageHttpCacheMode::Default : vui::ImageHttpCacheMode::Disabled });
+    return vui::fetch_image_http(rstd::move(session), rstd::move(url), rstd::move(headers), rstd::move(control), { .private_response_header = String::make("qextra-image-source"_str), .cache_mode = bypass_cache ? vui::ImageHttpCacheMode::Bypass : cache_enabled ? vui::ImageHttpCacheMode::Default
+                                                                                                                                                                                                                                                                    : vui::ImageHttpCacheMode::Disabled });
 }
 } // namespace waywallen::vui_ui

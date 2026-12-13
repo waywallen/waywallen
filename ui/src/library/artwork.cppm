@@ -8,10 +8,9 @@ using namespace rstd::prelude;
 
 namespace cx = vui::compose;
 
-export namespace waywallen::vui_ui
-{
+export namespace waywallen::vui_ui {
 [[vui::compose]]
-auto wallpaper_artwork(ThumbnailStore* images, LibrarySnapshot::Row wallpaper, vui::Size size,
+auto wallpaper_artwork(ThumbnailStore *images, LibrarySnapshot::Row wallpaper, vui::Size size,
                        vui::Scalar scale, vui::ImageFit fit) -> cx::Element {
     const auto request = wallpaper->preview_request.resized(rstd::cmp::max(size.width, size.height) * scale);
     return thumbnail(images, request, {}, fit, Some(size));

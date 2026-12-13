@@ -29,29 +29,33 @@ class LibraryScan {
         (void)wake.request();
     }
 
-public:
+  public:
     LibraryScan(RuntimeHandle runtime, vui::FrameWaker wake) : runtime_(rstd::move(runtime)), wake_(wake) {}
 
-    auto submit(const ControlSession* session, u64 generation) -> bool {
-        if (!session || task_) return false;
+    auto submit(const ControlSession *session, u64 generation) -> bool {
+        if (!session || task_)
+            return false;
         control::M_Request request;
         request.o_payload = Some(control::M_Request::C_o_payload::make_wallpaper_scan(
             Box<control::M_WallpaperScanRequest>::make()));
         generation_ = generation;
         task_ = Some(AbortOnDropHandle(runtime_.spawn(receive(session->request(rstd::move(request)),
-                                                            inbox_.clone(), wake_))));
+                                                              inbox_.clone(),
+                                                              wake_))));
         return true;
     }
 
-    auto drain(const ControlSession* session, u64 generation) -> bool {
-        if (!task_) return false;
+    auto drain(const ControlSession *session, u64 generation) -> bool {
+        if (!task_)
+            return false;
         if (!session || generation != generation_) {
             task_ = None();
             inbox_ = Inbox::make(None());
             return false;
         }
         auto reply = inbox_->lock().unwrap()->take();
-        if (!reply) return true;
+        if (!reply)
+            return true;
         task_ = None();
         if (reply->is_err())
             rstd::io::eprintln("Could not request wallpaper scan: {}", reply->unwrap_err().message);

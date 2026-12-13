@@ -7,7 +7,7 @@ import rstd.argparse;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
-extern "C++" int main(int argc, char** argv) {
+extern "C++" int main(int argc, char **argv) {
     using rstd::argparse::Arg;
     auto command = rstd::argparse::Command::make("waywallen-ui"_str);
     command.about("Manage desktop wallpapers"_str);
@@ -38,7 +38,7 @@ extern "C++" int main(int argc, char** argv) {
             .help("Exit after presenting a frame with the given number of indexed wallpapers"_str));
 
     rstd::env::args_init(argc, argv);
-    auto args   = rstd::iter::from_iter<Vec<rstd::ffi::OsString>>(rstd::env::args_os());
+    auto args = rstd::iter::from_iter<Vec<rstd::ffi::OsString>>(rstd::env::args_os());
     auto parser = rstd::move(command).build().unwrap();
     auto parsed = parser.parse_from(rstd::move(args));
     if (parsed.is_err()) {
@@ -49,7 +49,7 @@ extern "C++" int main(int argc, char** argv) {
         rstd::io::println("{}", parsed->as_Display().request.text());
         return parsed->as_Display().request.exit_code().to_primitive();
     }
-    auto       matches = rstd::move(*parsed).as_Parsed().value;
+    auto matches = rstd::move(*parsed).as_Parsed().value;
     const auto ws_port = matches.get_one(port).unwrap().map([](auto value) {
         return *value;
     });
@@ -75,11 +75,11 @@ extern "C++" int main(int argc, char** argv) {
         rstd::io::eprintln("--smoke-library requires a nonzero wallpaper count");
         return 2;
     }
-    return waywallen::vui_ui::run_window({ .ws_port            = ws_port,
-                                           .smoke              = run_smoke || run_connected,
+    return waywallen::vui_ui::run_window({ .ws_port = ws_port,
+                                           .smoke = run_smoke || run_connected,
                                            .require_connection = run_connected,
-                                           .library_count      = library_count,
-                                           .diagnostics        = matches.get_one(diagnostics).unwrap().is_some_and([](auto value) {
+                                           .library_count = library_count,
+                                           .diagnostics = matches.get_one(diagnostics).unwrap().is_some_and([](auto value) {
                                                return *value;
                                            }) });
 }

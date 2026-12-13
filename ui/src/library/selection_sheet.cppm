@@ -24,8 +24,7 @@ namespace mat = vui::material3;
 namespace words = waywallen::vui_ui::l10n::library_selection;
 namespace playlist_words = waywallen::vui_ui::l10n::playlists;
 
-namespace waywallen::vui_ui
-{
+namespace waywallen::vui_ui {
 export struct LibrarySelectionSheetActions {
     cx::Action<void(LibrarySelectionPanel)> show;
     mat::ClickAction hide;
@@ -39,15 +38,22 @@ export auto library_selection_notice(LibrarySelectionNotice notice, ref<str> loc
     const auto messages = words::messages(locale);
     using Kind = LibrarySelectionNoticeKind;
     switch (notice.kind) {
-    case Kind::Hidden: return messages.hidden(i64(notice.count.to_primitive()));
-    case Kind::Unhidden: return messages.unhidden(i64(notice.count.to_primitive()));
-    case Kind::Removed: return messages.removed(i64(notice.count.to_primitive()));
+    case Kind::Hidden:
+        return messages.hidden(i64(notice.count.to_primitive()));
+    case Kind::Unhidden:
+        return messages.unhidden(i64(notice.count.to_primitive()));
+    case Kind::Removed:
+        return messages.removed(i64(notice.count.to_primitive()));
     case Kind::PartlyRemoved:
         return messages.partly_removed(i64(notice.count.to_primitive()), i64(notice.failed.to_primitive()));
-    case Kind::Created: return messages.created();
-    case Kind::Added: return messages.added();
-    case Kind::PlaylistApplied: return messages.playlist_updated();
-    case Kind::HideFailed: return notice.error.is_empty() ? messages.hide_failed() : rstd::move(notice.error);
+    case Kind::Created:
+        return messages.created();
+    case Kind::Added:
+        return messages.added();
+    case Kind::PlaylistApplied:
+        return messages.playlist_updated();
+    case Kind::HideFailed:
+        return notice.error.is_empty() ? messages.hide_failed() : rstd::move(notice.error);
     case Kind::RemoveFailed:
         return notice.error.is_empty() ? messages.remove_failed() : rstd::move(notice.error);
     case Kind::CreateFailed:
@@ -62,62 +68,63 @@ export auto library_selection_notice(LibrarySelectionNotice notice, ref<str> loc
     return {};
 }
 
-namespace
-{
+namespace {
 using Owner = LibrarySelectionOwner;
 using Panel = LibrarySelectionPanel;
 using Role = mat::TypographyRole;
 using Value = mat::BottomSheetValue;
 
-auto heading(ref<str> text, const mat::Theme& theme) -> cx::Element {
-    return cx::text(text).format(theme.typography.get(Role::TitleMedium).format())
-                         .color(theme.colors.on_surface);
+auto heading(ref<str> text, const mat::Theme &theme) -> cx::Element {
+    return cx::text(text).format(theme.typography.get(Role::TitleMedium).format()).color(theme.colors.on_surface);
 }
 
 [[vui::compose]]
-auto tile(String label, mat::VectorIcon glyph, mat::ClickAction action, const mat::Theme& theme,
+auto tile(String label, mat::VectorIcon glyph, mat::ClickAction action, const mat::Theme &theme,
           bool enabled, bool selected = false) -> cx::Element {
     const auto variant = selected ? mat::ButtonVariant::FilledTonal : mat::ButtonVariant::Text;
     auto style = mat::button_style(theme, variant);
     style.container_height = 80;
     style.minimum_width = 88;
     style.radius = 28;
-    style.content_padding = {8, 0, 8, 0};
+    style.content_padding = { 8, 0, 8, 0 };
     if (selected) {
         style.container = theme.colors.primary_container;
         style.content = theme.colors.on_primary_container;
     }
     auto format = theme.typography.get(Role::LabelMedium).format();
     return mat::button({
-        .label    = label.clone(),
+        .label = label.clone(),
         .on_click = rstd::move(action),
-        .enabled  = enabled,
-        .variant  = variant,
-        .style    = Some(style),
-        .content  = mat::ButtonSlot { [label = rstd::move(label), glyph, format](
-                                          const mat::ButtonContentScope& scope) {
-            return cx::Column{
+        .enabled = enabled,
+        .variant = variant,
+        .style = Some(style),
+        .content = mat::ButtonSlot { [label = rstd::move(label), glyph, format](
+                                         const mat::ButtonContentScope &scope) {
+            return cx::Column {
                 icons::render(glyph, 24, scope.color),
                 cx::text(label.as_str()).format(format).color(scope.color),
-            }.layout({.gap = 8, .horizontal = Alignment::Center, .vertical = Alignment::Center});
+            }
+                .layout({ .gap = 8, .horizontal = Alignment::Center, .vertical = Alignment::Center });
         } },
     });
 }
 
 [[vui::compose]]
-auto new_playlist(LibrarySelectionSnapshot::Ptr state, const LibrarySelectionSheetActions& actions,
-                  const mat::Theme& theme) -> cx::Element {
+auto new_playlist(LibrarySelectionSnapshot::Ptr state, const LibrarySelectionSheetActions &actions,
+                  const mat::Theme &theme) -> cx::Element {
     const auto editor = cx::require(cx::remember_ref<vui::TextEdit>([] {
-        return vui::TextEdit::create(""_str).unwrap();
-    }).get());
+                                        return vui::TextEdit::create(""_str).unwrap();
+                                    }).get());
     const bool enabled = state->ready && state->count != u32() && !state->busy;
-    const auto submit  = mat::ClickAction {
+    const auto submit = mat::ClickAction {
         [view = editor->value(), create = actions.create, enabled, messages = words::messages()] {
-            if (! enabled) return;
+            if (!enabled)
+                return;
             const auto draft = vui::state::read(view);
-            if (! draft || draft->value().composing) return;
+            if (!draft || draft->value().composing)
+                return;
             const auto text = draft->value().text.text().trim();
-            if (! text.is_empty())
+            if (!text.is_empty())
                 create(text);
             else
                 create(messages.new_playlist().as_str());
@@ -126,23 +133,23 @@ auto new_playlist(LibrarySelectionSnapshot::Ptr state, const LibrarySelectionShe
     return cx::Column {
         heading(words::new_playlist().as_str(), theme),
         mat::text_field({
-            .model       = editor->clone(),
+            .model = editor->clone(),
             .placeholder = words::name(),
-            .on_submit   = Some(cx::TextFieldSubmitAction { [submit](const vui::TextEditState&) {
+            .on_submit = Some(cx::TextFieldSubmitAction { [submit](const vui::TextEditState &) {
                 submit();
             } }),
             .variant = mat::TextFieldVariant::Outlined,
             .enabled = enabled,
-            .input   = { .propagate_escape = true },
-            .size    = mat::TextFieldSize::ExtraSmall,
+            .input = { .propagate_escape = true },
+            .size = mat::TextFieldSize::ExtraSmall,
         }),
         mat::busy_button({
-            .label    = words::create(),
+            .label = words::create(),
             .on_click = submit,
-            .state    = { .busy = state->busy },
-            .enabled  = enabled,
-            .size     = Some(mat::ButtonSize::Small),
-            .leading  = Some(icons::slot(icons::playlist_add())),
+            .state = { .busy = state->busy },
+            .enabled = enabled,
+            .size = Some(mat::ButtonSize::Small),
+            .leading = Some(icons::slot(icons::playlist_add())),
         }),
     }
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(8).padding(16).build());
@@ -150,27 +157,29 @@ auto new_playlist(LibrarySelectionSnapshot::Ptr state, const LibrarySelectionShe
 
 [[vui::compose]]
 auto add_playlist(LibrarySelectionSnapshot::Ptr state, PlaylistSnapshot::Ptr playlists,
-                  const LibrarySelectionSheetActions& actions, const mat::Theme& theme) -> cx::Element {
+                  const LibrarySelectionSheetActions &actions, const mat::Theme &theme) -> cx::Element {
     Vec<cx::Element> content;
     content.push(heading(words::add_playlist().as_str(), theme));
-    if (playlists && playlists->list_loading) content.push(mat::linear_progress_indicator());
+    if (playlists && playlists->list_loading)
+        content.push(mat::linear_progress_indicator());
     Vec<cx::Element> rows;
     const bool enabled = state->ready && state->count != u32() && !state->busy;
     if (playlists) {
-        for (const auto& entry : *playlists->playlists) {
-            if (entry->smart) continue;
+        for (const auto &entry : *playlists->playlists) {
+            if (entry->smart)
+                continue;
             const auto key = rstd::format("{}", entry->id);
-            const auto group = cx::group(cx::Key{key.as_str()});
+            const auto group = cx::group(cx::Key { key.as_str() });
             auto shape = mat::ShapeSpec::rounded(12);
             rows.push(mat::list_item({
-                .headline   = entry->name.is_empty() ? words::untitled() : entry->name.clone(),
+                .headline = entry->name.is_empty() ? words::untitled() : entry->name.clone(),
                 .supporting = playlist_words::wallpaper_count(i64(entry->count.to_primitive())),
-                .on_click   = mat::ClickAction { [add = actions.add, id = entry->id] {
+                .on_click = mat::ClickAction { [add = actions.add, id = entry->id] {
                     add(id);
                 } },
-                .enabled    = enabled,
-                .shapes     = Some(mat::ListItemShapes { shape, shape, shape, shape }),
-                .trailing   = Some(mat::ListItemSlot { [](const mat::ListItemScope& scope) {
+                .enabled = enabled,
+                .shapes = Some(mat::ListItemShapes { shape, shape, shape, shape }),
+                .trailing = Some(mat::ListItemSlot { [](const mat::ListItemScope &scope) {
                     return icons::render(icons::add(), 24, scope.color);
                 } }),
             }));
@@ -179,18 +188,18 @@ auto add_playlist(LibrarySelectionSnapshot::Ptr state, PlaylistSnapshot::Ptr pla
     if (!rows.is_empty()) {
         const auto height = min(Scalar(260), max(Scalar(88), Scalar(rows.len().to_primitive()) * 78 - 6));
         content.push(cx::scroll_view(cx::column(rstd::move(rows)).gap(6),
-            {.motion = {.enabled = true, .synchronous_drag = true}})
-            .style(NodeStyleBuilder{}.height(height).horizontal(Alignment::Stretch).build()));
+                                     { .motion = { .enabled = true, .synchronous_drag = true } })
+                         .style(NodeStyleBuilder {}.height(height).horizontal(Alignment::Stretch).build()));
     } else if (!playlists || !playlists->list_loading) {
         auto format = theme.typography.get(Role::BodyMedium).format();
         format.alignment = vui::TextAlignment::Center;
-        content.push(cx::Stack{
-            cx::text(words::no_manual().as_str()).format(format).color(theme.colors.on_surface_variant)
-                .style(NodeStyleBuilder{}.horizontal(Alignment::Center).vertical(Alignment::Center).build()),
-        }.style(NodeStyleBuilder{}.height(56).horizontal(Alignment::Stretch).build()));
+        content.push(cx::Stack {
+            cx::text(words::no_manual().as_str()).format(format).color(theme.colors.on_surface_variant).style(NodeStyleBuilder {}.horizontal(Alignment::Center).vertical(Alignment::Center).build()),
+        }
+                         .style(NodeStyleBuilder {}.height(56).horizontal(Alignment::Stretch).build()));
     }
     return cx::column(rstd::move(content))
-        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(8).padding(16).build());
+        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(8).padding(16).build());
 }
 
 [[vui::compose]]
@@ -205,43 +214,57 @@ auto sheet_body(Scalar width, LibrarySelectionSnapshot::Ptr state, PlaylistSnaps
         const auto n = i64(state->count.to_primitive());
         const bool selected = ready && state->count != u32();
         buttons.push(tile(state->all_hidden ? words::unhide(n) : words::hide(n),
-            state->all_hidden ? icons::visibility() : icons::visibility_off(), actions.hide, theme, selected));
+                          state->all_hidden ? icons::visibility() : icons::visibility_off(),
+                          actions.hide,
+                          theme,
+                          selected));
         const auto total = state->removals.total();
         const auto count = i64(total.to_primitive());
-        auto remove_label = total != u32() && total == state->removals.trash ? words::trash_count(count) :
-                            total != u32() && total == state->removals.downloads ? words::download_count(count) :
-                            words::remove(count);
-        buttons.push(tile(rstd::move(remove_label), icons::icon_delete(),
-            mat::ClickAction{[request = actions.remove, serial = state->serial] { request(serial); }},
-            theme, ready && total != u32()));
-        buttons.push(tile(words::new_playlist(), icons::playlist_add(), mat::ClickAction{[show = actions.show, partial] {
-            (void)partial.set(false);
-            show(Panel::Create);
-        }}, theme, selected, state->panel == Panel::Create));
-        buttons.push(tile(words::add_playlist(), icons::playlist_add(), mat::ClickAction{[show = actions.show, partial] {
-            (void)partial.set(false);
-            show(Panel::Add);
-        }}, theme, selected && playlists && !playlists->playlists->is_empty(), state->panel == Panel::Add));
+        auto remove_label = total != u32() && total == state->removals.trash ? words::trash_count(count) : total != u32() && total == state->removals.downloads ? words::download_count(count)
+                                                                                                                                                                : words::remove(count);
+        buttons.push(tile(rstd::move(remove_label), icons::icon_delete(), mat::ClickAction { [request = actions.remove, serial = state->serial] {
+                              request(serial);
+                          } },
+                          theme,
+                          ready && total != u32()));
+        buttons.push(tile(words::new_playlist(), icons::playlist_add(), mat::ClickAction { [show = actions.show, partial] {
+                              (void)partial.set(false);
+                              show(Panel::Create);
+                          } },
+                          theme,
+                          selected,
+                          state->panel == Panel::Create));
+        buttons.push(tile(words::add_playlist(), icons::playlist_add(), mat::ClickAction { [show = actions.show, partial] {
+                              (void)partial.set(false);
+                              show(Panel::Add);
+                          } },
+                          theme,
+                          selected && playlists && !playlists->playlists->is_empty(),
+                          state->panel == Panel::Add));
     }
     auto side_padding = [] {
         return cx::native(vui::LayoutKind::Leaf)
-            .style(NodeStyleBuilder{}.width(16).hit_test_visible(false).build());
+            .style(NodeStyleBuilder {}.width(16).hit_test_visible(false).build());
     };
-    auto action_bar = cx::scroll_view(cx::Row{
-        side_padding(), cx::row(rstd::move(buttons)).gap(8), side_padding(),
-    }.style(NodeStyleBuilder{}.height(96).vertical(Alignment::Center).build()),
-        {.axes = {.horizontal = true, .vertical = false}, .motion = {.enabled = true, .synchronous_drag = true}})
-        .style(NodeStyleBuilder{}.width(width).height(96).build());
-    if (state->panel == Panel::Actions) return action_bar;
+    auto action_bar = cx::scroll_view(cx::Row {
+                                          side_padding(),
+                                          cx::row(rstd::move(buttons)).gap(8),
+                                          side_padding(),
+                                      }
+                                          .style(NodeStyleBuilder {}.height(96).vertical(Alignment::Center).build()),
+                                      { .axes = { .horizontal = true, .vertical = false }, .motion = { .enabled = true, .synchronous_drag = true } })
+                          .style(NodeStyleBuilder {}.width(width).height(96).build());
+    if (state->panel == Panel::Actions)
+        return action_bar;
     auto divider = cx::native(vui::LayoutKind::Leaf)
-        .style(NodeStyleBuilder{}.width(max(Scalar(1), width - 32)).height(1)
-            .horizontal(Alignment::Center).background(theme.colors.outline_variant).hit_test_visible(false).build());
-    return cx::Column{
+                       .style(NodeStyleBuilder {}.width(max(Scalar(1), width - 32)).height(1).horizontal(Alignment::Center).background(theme.colors.outline_variant).hit_test_visible(false).build());
+    return cx::Column {
         rstd::move(action_bar),
         rstd::move(divider),
         state->panel == Panel::Create ? new_playlist(state.clone(), actions, theme)
-                                     : add_playlist(state.clone(), playlists.clone(), actions, theme),
-    }.style(NodeStyleBuilder{}.width(width).horizontal(Alignment::Stretch).build());
+                                      : add_playlist(state.clone(), playlists.clone(), actions, theme),
+    }
+        .style(NodeStyleBuilder {}.width(width).horizontal(Alignment::Stretch).build());
 }
 }
 
@@ -252,28 +275,26 @@ auto library_selection_sheet(Size window, cx::Element body, LibrarySelectionSnap
     const bool active = state && state->active();
     const bool collapsed = partial.get();
     if (!active && collapsed)
-        cx::on_commit([partial](cx::CommittedContext&) { return partial.set(false); });
+        cx::on_commit([partial](cx::CommittedContext &) {
+            return partial.set(false);
+        });
     const auto width = max(Scalar(1), window.width >= 752 ? Scalar(640) : window.width);
     return mat::bottom_sheet_scaffold({
-        .value           = ! active    ? Value::Hidden
-                           : collapsed ? Value::PartiallyExpanded
-                                       : Value::Expanded,
+        .value = !active     ? Value::Hidden
+                 : collapsed ? Value::PartiallyExpanded
+                             : Value::Expanded,
         .on_value_change = cx::Action<void(Value)> { [partial](Value value) {
             (void)partial.set(value == Value::PartiallyExpanded);
         } },
-        .options         = { .max_width        = 640,
-                             .peek_height      = 48,
-                             .wide_side_margin = Some(Scalar(56)),
-                             .top_margin       = 72,
-                             .hide_motion      = mat::MotionRole::DefaultSpatial },
-        .sheet           = cx::Content { [width, active,
-                                          state     = rstd::move(state),
-                                          playlists = rstd::move(playlists),
-                                          actions,
-                                          partial] [[vui::compose]] {
+        .options = { .max_width = 640,
+                     .peek_height = 48,
+                     .wide_side_margin = Some(Scalar(56)),
+                     .top_margin = 72,
+                     .hide_motion = mat::MotionRole::DefaultSpatial },
+        .sheet = cx::Content { [width, active, state = rstd::move(state), playlists = rstd::move(playlists), actions, partial] [[vui::compose]] {
             return sheet_body(width, sheet_snapshot(state, active), playlists.clone(), actions, partial);
         } },
-        .body            = rstd::move(body),
+        .body = rstd::move(body),
     });
 }
 }

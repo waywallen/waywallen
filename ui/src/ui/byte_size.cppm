@@ -5,13 +5,11 @@ import rstd;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
-namespace waywallen::vui_ui
-{
-export auto format_byte_size(double bytes, const l10n::remote::Messages& words) -> String {
+namespace waywallen::vui_ui {
+export auto format_byte_size(double bytes, const l10n::remote::Messages &words) -> String {
     using Messages = l10n::remote::Messages;
     using Unit = String (Messages::*)() const;
-    constexpr Unit units[]{&Messages::info_unit_bytes, &Messages::info_unit_kib, &Messages::info_unit_mib,
-                           &Messages::info_unit_gib, &Messages::info_unit_tib};
+    constexpr Unit units[] { &Messages::info_unit_bytes, &Messages::info_unit_kib, &Messages::info_unit_mib, &Messages::info_unit_gib, &Messages::info_unit_tib };
     rstd::size_t unit = 0;
     while (bytes >= 1024 && unit < 4) {
         bytes /= 1024;

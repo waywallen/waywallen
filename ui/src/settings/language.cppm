@@ -9,8 +9,7 @@ using namespace rstd::literals;
 
 namespace cx = vui::compose;
 
-export namespace waywallen::vui_ui
-{
+export namespace waywallen::vui_ui {
 struct UiLanguageChoice {
     ref<str> id;
     ref<str> native_name;
@@ -36,7 +35,7 @@ auto ui_locale(ref<str> preference, slice<String> preferred) -> cx::LocaleContex
             return { String::make(locale), String::make(locale) };
     }
     const auto resolved = vui::l10n::resolve_locale(supported, preferred);
-    const auto locale   = supported[resolved.index];
+    const auto locale = supported[resolved.index];
     return { String::make(locale),
              String::make(locale),
              resolved.right_to_left ? cx::LayoutDirection::RightToLeft

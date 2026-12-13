@@ -6,18 +6,17 @@ using namespace rstd::literals;
 using rstd::path::Path;
 using rstd::path::PathBuf;
 
-namespace waywallen::vui_ui
-{
-export inline constexpr u32 disk_cache_minimum_mib{0};
-export inline constexpr u32 disk_cache_maximum_mib{6144};
-export inline constexpr u32 disk_cache_step_mib{256};
-export inline constexpr u64 disk_cache_mib{1024 * 1024};
-export inline constexpr u32 network_cache_default_mib{1024};
-export inline constexpr u32 local_cache_default_mib{512};
+namespace waywallen::vui_ui {
+export inline constexpr u32 disk_cache_minimum_mib { 0 };
+export inline constexpr u32 disk_cache_maximum_mib { 6144 };
+export inline constexpr u32 disk_cache_step_mib { 256 };
+export inline constexpr u64 disk_cache_mib { 1024 * 1024 };
+export inline constexpr u32 network_cache_default_mib { 1024 };
+export inline constexpr u32 local_cache_default_mib { 512 };
 
 export constexpr auto valid_disk_cache_maximum(u32 mib) -> bool {
     return mib >= disk_cache_minimum_mib && mib <= disk_cache_maximum_mib &&
-           mib % disk_cache_step_mib == u32{};
+           mib % disk_cache_step_mib == u32 {};
 }
 
 namespace {
@@ -35,17 +34,21 @@ auto config_dir() -> Option<PathBuf> {
 auto load(ref<Path> path, u32 fallback) -> Option<u32> {
     auto metadata = rstd::fs::symlink_metadata(path);
     if (!metadata) {
-        if (metadata.unwrap_err().kind() == rstd::io::ErrorKind{rstd::io::ErrorKind::NotFound})
+        if (metadata.unwrap_err().kind() == rstd::io::ErrorKind { rstd::io::ErrorKind::NotFound })
             return Some(fallback);
         return None();
     }
-    if (!metadata->file_type().is_file()) return None();
+    if (!metadata->file_type().is_file())
+        return None();
     auto file = rstd::fs::File::open(path);
-    if (!file) return None();
+    if (!file)
+        return None();
     Vec<u8> bytes;
-    if (!rstd::io::read_to_end_limited(*file, bytes, usize(128))) return None();
+    if (!rstd::io::read_to_end_limited(*file, bytes, usize(128)))
+        return None();
     auto text = rstd::str_::from_utf8(bytes.as_slice());
-    if (!text || !text->starts_with(version)) return None();
+    if (!text || !text->starts_with(version))
+        return None();
     auto value = rstd::from_str<u32>(text->get(version.len(), text->len()).unwrap().trim());
     return value && valid_disk_cache_maximum(*value) ? value.ok() : None<u32>();
 }
@@ -56,13 +59,17 @@ auto read_preference(ref<str> filename, u32 fallback) -> Option<u32> {
 }
 
 auto save_preference(ref<str> filename, u32 fallback, u32 mib) -> bool {
-    if (!valid_disk_cache_maximum(mib)) return false;
+    if (!valid_disk_cache_maximum(mib))
+        return false;
     auto dir = config_dir();
-    if (!dir) return false;
+    if (!dir)
+        return false;
     const auto path = dir->join(filename);
     const auto previous = load(path.as_path(), fallback);
-    if (!previous) return false;
-    if (*previous == mib) return true;
+    if (!previous)
+        return false;
+    if (*previous == mib)
+        return true;
     const auto text = rstd::format("{}{}\n", version, mib);
     return rstd::fs::create_dir_all(dir->as_path()).is_ok() &&
            rstd::fs::write_atomic(path.as_path(), text.as_str().as_bytes()).is_ok();

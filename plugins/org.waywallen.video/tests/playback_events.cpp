@@ -31,7 +31,7 @@ TEST(PlaybackEvents, RequiresExplicitOptInAndAnActualFrame) {
 
 TEST(PlaybackEvents, CountsEachPlaythroughOnceAcrossLoopChangesAndReopens) {
     PlaybackEvents playback("1");
-    const auto now = Instant::now();
+    const auto     now = Instant::now();
     playback.submitted();
     playback.begin(NextFrame::Eof, None(), now, 1.0);
     EXPECT_TRUE(playback.finish() == NextFrame::Eof);
@@ -51,8 +51,10 @@ TEST(PlaybackEvents, CountsEachPlaythroughOnceAcrossLoopChangesAndReopens) {
 
 TEST(PlaybackEvents, PausesAndRescalesFinalFrame) {
     PlaybackEvents playback("1");
-    const auto start = Instant::now();
-    const auto at = [start](unsigned ms) { return start + Duration::from_millis(u64(ms)); };
+    const auto     start = Instant::now();
+    const auto     at    = [start](unsigned ms) {
+        return start + Duration::from_millis(u64(ms));
+    };
     playback.submitted();
     playback.begin(NextFrame::Looped, Some(at(500)), start, 1.0);
     EXPECT_TRUE(playback.update(at(250), true, 1.0).is_none());

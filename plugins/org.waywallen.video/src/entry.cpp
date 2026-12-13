@@ -1541,13 +1541,13 @@ int run(int argc, char** argv) {
                 raw, static_cast<double>(host.playback_rate.load(std::memory_order_acquire))));
         });
     }
-    RetainedFrame            decoded;
-    rstd::f64                prev_pts { -1.0 }; // for loop-boundary detection (PTS regression)
-    rstd::f64                last_submitted_pts { -1.0 };
-    rstd::f64                pause_resume_pts { -1.0 };
-    uint32_t                 stall_warn_counter = 0; // throttle ETIME log spam during backpressure
-    bool                     submitted_since_negotiate = false;
-    RetainedFrame            retained;
+    RetainedFrame decoded;
+    rstd::f64     prev_pts { -1.0 }; // for loop-boundary detection (PTS regression)
+    rstd::f64     last_submitted_pts { -1.0 };
+    rstd::f64     pause_resume_pts { -1.0 };
+    uint32_t      stall_warn_counter        = 0; // throttle ETIME log spam during backpressure
+    bool          submitted_since_negotiate = false;
+    RetainedFrame retained;
     waywallen::plugin::FrameRateLimit frame_rate_limit;
 
     const auto exit = host.events->run(
@@ -1560,8 +1560,8 @@ int run(int argc, char** argv) {
                 if (! negotiated && ! (automatic ? host.target_pending : host.neg_pending))
                     return LoopStep::wait();
                 if (host.target_pending) {
-                    auto       config  = host.target_config;
-                    const bool initial = ! negotiated || ! retained.valid;
+                    auto       config   = host.target_config;
+                    const bool initial  = ! negotiated || ! retained.valid;
                     host.target_pending = false;
                     if (apply_video_target(host, **decoder, *yuv, retained, config)) {
                         submitted_since_negotiate = true;
@@ -1759,8 +1759,8 @@ int run(int argc, char** argv) {
                     // A paused renderer may have submitted its only frame before resuming.
                     if (resumed_now) (void)presenter.schedule_frame(last_submitted_pts);
                     auto duration = decoder->get()->duration();
-                    auto end      = duration ? presenter.schedule_frame(*duration).deadline
-                                             : None<Instant>();
+                    auto end =
+                        duration ? presenter.schedule_frame(*duration).deadline : None<Instant>();
                     playback.begin(fs, end, Instant::now(), rate);
                     return LoopStep::again();
                 }

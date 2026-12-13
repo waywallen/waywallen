@@ -28,14 +28,14 @@ export struct PluginManageInputs {
     vui::state::Value<PluginTranslations::Ptr> translations;
     cx::Action<void()> check_updates, pick_zip, confirm_install, dismiss_inspect;
     cx::Action<void(ref<str>)> remove, install_update;
-    bool can_pick_zip{};
+    bool can_pick_zip {};
 };
 
 namespace {
 namespace tr = l10n::plugins;
 using Role = mat::TypographyRole;
 
-auto words(String caption, const mat::Theme& theme, Role role, Color color) -> cx::Element {
+auto words(String caption, const mat::Theme &theme, Role role, Color color) -> cx::Element {
     auto format = theme.typography.get(role).format();
     format.wrap = vui::TextWrap::WordOrCharacter;
     return cx::text(caption.as_str()).format(format).color(color);
@@ -47,50 +47,54 @@ auto version_label(ref<str> value) -> String {
 
 [[vui::compose]] auto tooltip(cx::Element anchor, String caption, bool passive = false) -> cx::Element {
     return mat::tooltip_box({
-        .anchor  = rstd::move(anchor),
+        .anchor = rstd::move(anchor),
         .options = { .hover_delay_ns = vui::Serial(300'000'000), .passive_hover = passive },
-        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope&) {
+        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope &) {
             return mat::plain_tooltip({ .label = caption.clone() });
         } },
     });
 }
 
 [[vui::compose]] auto toolbar_icon(String label, mat::VectorIcon glyph, mat::ClickAction click, bool enabled = true,
-                                  mat::ButtonSize size = mat::ButtonSize::Small) -> cx::Element {
+                                   mat::ButtonSize size = mat::ButtonSize::Small) -> cx::Element {
     auto button = mat::icon_button({
-        .label    = label.clone(),
+        .label = label.clone(),
         .on_click = click,
-        .enabled  = enabled,
-        .size     = size,
-        .content  = icons::slot(glyph),
+        .enabled = enabled,
+        .size = size,
+        .content = icons::slot(glyph),
     });
     return tooltip(rstd::move(button), rstd::move(label));
 }
 
-auto badge(String label, const mat::Theme& theme, Color background, Color foreground) -> cx::Element {
-    const auto inset = [] { return cx::Stack{}.style(NodeStyleBuilder{}.width(5).hit_self(false).build()); };
-    return cx::Row{inset(), words(rstd::move(label), theme, Role::LabelSmall, foreground), inset()}
-        .style(NodeStyleBuilder{}.padding(3).radius(48).background(background).build());
+auto badge(String label, const mat::Theme &theme, Color background, Color foreground) -> cx::Element {
+    const auto inset = [] {
+        return cx::Stack {}.style(NodeStyleBuilder {}.width(5).hit_self(false).build());
+    };
+    return cx::Row { inset(), words(rstd::move(label), theme, Role::LabelSmall, foreground), inset() }
+        .style(NodeStyleBuilder {}.padding(3).radius(48).background(background).build());
 }
 
-auto primary_badge(String label, const mat::Theme& theme) -> cx::Element {
+auto primary_badge(String label, const mat::Theme &theme) -> cx::Element {
     return badge(rstd::move(label), theme, theme.colors.primary_container, theme.colors.on_primary_container);
 }
 
-auto badge_list(slice<String> values, const mat::Theme& theme) -> cx::Element {
+auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
     Vec<cx::Element> chips;
-    for (const auto& value : values) chips.push(primary_badge(value.clone(), theme));
-    return cx::flow_row(rstd::move(chips), {.column_spacing = 6, .row_spacing = 6});
+    for (const auto &value : values)
+        chips.push(primary_badge(value.clone(), theme));
+    return cx::flow_row(rstd::move(chips), { .column_spacing = 6, .row_spacing = 6 });
 }
 
-[[vui::compose]] auto reason_badge(String label, ref<str> reason, const mat::Theme& theme) -> cx::Element {
+[[vui::compose]] auto reason_badge(String label, ref<str> reason, const mat::Theme &theme) -> cx::Element {
     auto tag = badge(rstd::move(label), theme, theme.colors.error_container, theme.colors.on_error_container);
-    if (reason->is_empty()) return tag;
+    if (reason->is_empty())
+        return tag;
     return mat::tooltip_box({
-        .anchor  = rstd::move(tag),
+        .anchor = rstd::move(tag),
         .options = { .hover_delay_ns = vui::Serial(300'000'000), .passive_hover = true },
         .content =
-            mat::TooltipContent { [reason = String::make(reason), theme](const mat::TooltipScope&) {
+            mat::TooltipContent { [reason = String::make(reason), theme](const mat::TooltipScope &) {
                 auto content =
                     words(reason.clone(), theme, Role::BodySmall, theme.colors.inverse_on_surface);
                 return cx::Stack { rstd::move(content) }.style(
@@ -104,7 +108,7 @@ auto badge_list(slice<String> values, const mat::Theme& theme) -> cx::Element {
     });
 }
 
-[[vui::compose]] auto update_badge(PluginPackage::Ptr row, const mat::Theme& theme) -> cx::Element {
+[[vui::compose]] auto update_badge(PluginPackage::Ptr row, const mat::Theme &theme) -> cx::Element {
     switch (row->update) {
     case PluginUpdateStatus::Checking:
         return badge(tr::checking(), theme, theme.colors.secondary_container, theme.colors.on_secondary_container);
@@ -112,60 +116,71 @@ auto badge_list(slice<String> values, const mat::Theme& theme) -> cx::Element {
         return badge(tr::current(), theme, theme.colors.secondary_container, theme.colors.on_secondary_container);
     case PluginUpdateStatus::Available: {
         auto v = row->latest_version.as_str();
-        auto caption = v->is_empty() ? tr::update_available() : (v->starts_with("v"_str) || v->starts_with("V"_str)
-                    ? tr::new_version(v) : tr::new_version_prefixed(v));
+        auto caption = v->is_empty() ? tr::update_available() : (v->starts_with("v"_str) || v->starts_with("V"_str) ? tr::new_version(v) : tr::new_version_prefixed(v));
         return primary_badge(rstd::move(caption), theme);
     }
-    case PluginUpdateStatus::Failed: return reason_badge(tr::check_failed(), row->update_error.as_str(), theme);
-    case PluginUpdateStatus::Unsupported: return reason_badge(tr::unsupported(), row->update_error.as_str(), theme);
-    default: return {};
+    case PluginUpdateStatus::Failed:
+        return reason_badge(tr::check_failed(), row->update_error.as_str(), theme);
+    case PluginUpdateStatus::Unsupported:
+        return reason_badge(tr::unsupported(), row->update_error.as_str(), theme);
+    default:
+        return {};
     }
 }
 
 [[vui::compose]] auto package_actions(PluginPackage::Ptr row, PluginManageSnapshot::Ptr state,
-                                     const PluginManageInputs& inputs) -> cx::Element {
+                                      const PluginManageInputs &inputs) -> cx::Element {
     const auto xs = mat::ButtonSize::ExtraSmall;
     const bool enabled = state->connected && state->updating.is_empty() && state->deleting.is_empty();
     const bool updating = state->updating.as_str() == row->id.as_str();
-    const auto update = mat::ClickAction{[action = inputs.install_update, row = row.clone()] { action(row->id.as_str()); }};
-    const auto remove = mat::ClickAction{[action = inputs.remove, row = row.clone()] { action(row->id.as_str()); }};
+    const auto update = mat::ClickAction { [action = inputs.install_update, row = row.clone()] {
+        action(row->id.as_str());
+    } };
+    const auto remove = mat::ClickAction { [action = inputs.remove, row = row.clone()] {
+        action(row->id.as_str());
+    } };
     if (!row->can_update && !updating) {
-        if (row->system) return {};
+        if (row->system)
+            return {};
         return toolbar_icon(tr::remove(), icons::icon_delete(), remove, enabled, xs);
     }
     auto button =
         updating
             ? tooltip(
                   mat::icon_button({
-                      .label    = tr::updating(),
+                      .label = tr::updating(),
                       .on_click = update,
-                      .enabled  = false,
-                      .size     = xs,
+                      .enabled = false,
+                      .size = xs,
                       .content =
                           mat::ButtonSlot { [progress = state->update_progress] [[vui::compose]] (
-                                                const mat::ButtonContentScope& scope) {
+                                                const mat::ButtonContentScope &scope) {
                               return mat::circular_progress_indicator(
-                                  { .progress  = progress,
-                                    .extent    = Some(Scalar(scope.icon_size)),
+                                  { .progress = progress,
+                                    .extent = Some(Scalar(scope.icon_size)),
                                     .thickness = Some(Scalar(2)),
-                                    .color     = Some(Color(scope.color)),
-                                    .label     = tr::updating() });
+                                    .color = Some(Color(scope.color)),
+                                    .label = tr::updating() });
                           } },
                   }),
                   tr::updating())
             : toolbar_icon(tr::update(), icons::download(), update, enabled, xs);
-    if (row->system) return button;
+    if (row->system)
+        return button;
     const auto open = cx::state(false);
     const bool shown = open.get();
     const auto anchor = cx::node();
-    auto more = toolbar_icon(tr::more(), icons::more_vert(), mat::ClickAction{[open, shown] {
-        (void)open.set(!shown);
-    }}, true, xs).reference(anchor);
-    auto       menu =
+    auto more = toolbar_icon(tr::more(), icons::more_vert(), mat::ClickAction { [open, shown] {
+                                 (void)open.set(!shown);
+                             } },
+                             true,
+                             xs)
+                    .reference(anchor);
+    auto menu =
         mat::dropdown_menu(
             {
                 .expanded = shown,
-                .anchor   = anchor,
+                .anchor = anchor,
                 .on_dismiss_request =
                     cx::Action<void(vui::PopupCloseReason)> { [open](vui::PopupCloseReason) {
                         (void)open.set(false);
@@ -173,40 +188,40 @@ auto badge_list(slice<String> values, const mat::Theme& theme) -> cx::Element {
                 .options = { .outside_press_anchor_inside = true },
                 .content =
                     [items = cx::column(cx::elements({ mat::dropdown_menu_item({
-                         .label    = tr::remove(),
+                         .label = tr::remove(),
                          .on_click = mat::ClickAction { [remove, open] {
                              (void)open.set(false);
                              remove();
                          } },
-                         .enabled  = enabled,
-                         .leading  = Some(icons::slot(icons::icon_delete())),
+                         .enabled = enabled,
+                         .leading = Some(icons::slot(icons::icon_delete())),
                      }) }))] {
                         return items;
                     },
             });
-    return cx::window_popup_host(cx::Row{rstd::move(button), rstd::move(more)}, cx::elements({rstd::move(menu)}));
+    return cx::window_popup_host(cx::Row { rstd::move(button), rstd::move(more) }, cx::elements({ rstd::move(menu) }));
 }
 
 [[vui::compose]] auto package_row(PluginPackage::Ptr row, PluginManageSnapshot::Ptr state, String label,
-                                Scalar tag_width, const PluginManageInputs& inputs, const mat::Theme& theme) -> cx::Element {
+                                  Scalar tag_width, const PluginManageInputs &inputs, const mat::Theme &theme) -> cx::Element {
     auto colors = mat::list_item_colors(theme);
     colors.normal.container = theme.colors.surface_container;
     auto shape = mat::list_item_shapes(theme);
-    shape.normal.radii = {12, 12, 12, 12};
+    shape.normal.radii = { 12, 12, 12, 12 };
     return mat::list_item({
-        .headline           = rstd::move(label),
-        .supporting         = row->id.clone(),
+        .headline = rstd::move(label),
+        .supporting = row->id.clone(),
         .vertical_alignment = mat::ListItemAlignment::Center,
-        .padding            = Some(vui::Insets { 16, 8, 16, 8 }),
-        .colors             = Some(rstd::move(colors)),
-        .shapes             = Some(rstd::move(shape)),
-        .variant            = mat::ListItemVariant::Baseline,
-        .leading            = Some(mat::ListItemSlot { [](const mat::ListItemScope& scope) {
+        .padding = Some(vui::Insets { 16, 8, 16, 8 }),
+        .colors = Some(rstd::move(colors)),
+        .shapes = Some(rstd::move(shape)),
+        .variant = mat::ListItemVariant::Baseline,
+        .leading = Some(mat::ListItemSlot { [](const mat::ListItemScope &scope) {
             return icons::render(icons::extension(), 24, scope.color);
         } }),
-        .trailing           = Some(mat::ListItemSlot {
+        .trailing = Some(mat::ListItemSlot {
             [row = row.clone(), state = state.clone(), tag_width, theme, inputs] [[vui::compose]] (
-                const mat::ListItemScope&) {
+                const mat::ListItemScope &) {
                 Vec<cx::Element> tags;
                 if (row->incompatible)
                     tags.push(
@@ -214,104 +229,109 @@ auto badge_list(slice<String> values, const mat::Theme& theme) -> cx::Element {
                 if (row->update != PluginUpdateStatus::Unknown && row->update != PluginUpdateStatus::NoUrl)
                     tags.push(update_badge(row.clone(), theme));
                 tags.push(primary_badge(version_label(row->version.as_str()), theme));
-                auto info = cx::flow_row(rstd::move(tags), {.column_spacing = 6, .row_spacing = 6, .row_alignment = Alignment::End})
-                    .style(NodeStyleBuilder{}.max_width(tag_width).horizontal(Alignment::End).build());
+                auto info = cx::flow_row(rstd::move(tags), { .column_spacing = 6, .row_spacing = 6, .row_alignment = Alignment::End })
+                                .style(NodeStyleBuilder {}.max_width(tag_width).horizontal(Alignment::End).build());
                 if (row->system && !row->can_update && state->updating.as_str() != row->id.as_str())
-                    return cx::Column{rstd::move(info)}.layout({.horizontal = Alignment::End, .vertical = Alignment::Start});
+                    return cx::Column { rstd::move(info) }.layout({ .horizontal = Alignment::End, .vertical = Alignment::Start });
                 auto actions = package_actions(row.clone(), state.clone(), inputs)
-                    .style(NodeStyleBuilder{}.horizontal(Alignment::End).build());
-                return cx::Column{rstd::move(info), rstd::move(actions)}
-                    .gap(4).layout({.horizontal = Alignment::End, .vertical = Alignment::Start});
+                                   .style(NodeStyleBuilder {}.horizontal(Alignment::End).build());
+                return cx::Column { rstd::move(info), rstd::move(actions) }
+                    .gap(4)
+                    .layout({ .horizontal = Alignment::End, .vertical = Alignment::Start });
             } }),
         .footer =
             row->renderers.is_empty()
                 ? None<mat::ListItemSlot>()
-                : Some(mat::ListItemSlot { [row = row.clone(), theme](const mat::ListItemScope&) {
+                : Some(mat::ListItemSlot { [row = row.clone(), theme](const mat::ListItemScope &) {
                       return badge_list(row->renderers.as_slice(), theme);
                   } }),
     });
 }
 
-[[vui::compose]] auto section_header(bool system, const mat::Theme& theme) -> cx::Element {
-    return cx::Stack{words(system ? tr::system() : tr::user(), theme, Role::TitleSmall, theme.colors.on_surface_variant)}
-        .style(NodeStyleBuilder{}.padding(4).build());
+[[vui::compose]] auto section_header(bool system, const mat::Theme &theme) -> cx::Element {
+    return cx::Stack { words(system ? tr::system() : tr::user(), theme, Role::TitleSmall, theme.colors.on_surface_variant) }
+        .style(NodeStyleBuilder {}.padding(4).build());
 }
 
 [[vui::compose]] auto packages(PluginManageSnapshot::Ptr current, PluginTranslations::Ptr translations,
-                               ref<str> locale, Scalar width, const PluginManageInputs& inputs, const mat::Theme& theme)
+                               ref<str> locale, Scalar width, const PluginManageInputs &inputs, const mat::Theme &theme)
     -> cx::Element {
     Vec<cx::Element> rows;
     if (current->packages.is_empty()) {
         rows.push(words(tr::empty(), theme, Role::BodyMedium, theme.colors.on_surface_variant));
     } else {
         Option<bool> previous;
-        for (const auto& row : current->packages) {
+        for (const auto &row : current->packages) {
             const bool system = row->system;
-            if (!previous || *previous != system) rows.push(section_header(system, theme));
+            if (!previous || *previous != system)
+                rows.push(section_header(system, theme));
             previous = Some<bool>(system);
-            const auto identity = cx::group(cx::Key{row->id.as_str()});
+            const auto identity = cx::group(cx::Key { row->id.as_str() });
             auto name = translations->translate(row->name, locale);
-            rows.push(package_row(row.clone(), current.clone(), name.is_empty() ? row->id.clone() : rstd::move(name),
-                min(Scalar(220), width * .52f), inputs, theme).key(cx::Key{row->id.as_str()}));
+            rows.push(package_row(row.clone(), current.clone(), name.is_empty() ? row->id.clone() : rstd::move(name), min(Scalar(220), width * .52f), inputs, theme).key(cx::Key { row->id.as_str() }));
         }
     }
     return cx::column(rstd::move(rows))
-        .style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).gap(4).build())
-        .modifier(cx::Modifier{}.padding(vui::Insets{12, 0, 12, 0}));
+        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(4).build())
+        .modifier(cx::Modifier {}.padding(vui::Insets { 12, 0, 12, 0 }));
 }
 
 auto dialog_title(String value) -> mat::DialogSlot {
-    return mat::DialogSlot{[value = rstd::move(value)](const mat::DialogContentStyle& ink) {
+    return mat::DialogSlot { [value = rstd::move(value)](const mat::DialogContentStyle &ink) {
         return cx::text(value.as_str()).format(ink.text.view()).color(ink.color);
-    }};
+    } };
 }
 
 auto popup_options(Size viewport) -> mat::DialogOptions {
-    return {.width = Some(min(Scalar(440), max(Scalar(1), viewport.width - 48))),
-            .layout = {.padding = {16, 24, 16, 24}, .body_spacing = 12, .center_title = true}};
+    return { .width = Some(min(Scalar(440), max(Scalar(1), viewport.width - 48))),
+             .layout = { .padding = { 16, 24, 16, 24 }, .body_spacing = 12, .center_title = true } };
 }
 
 [[vui::compose]] auto inactive_dialog(Size viewport, PluginManageSnapshot::Ptr snapshot,
-                                    mat::ClickAction close, const mat::Theme& theme) -> cx::Element {
+                                      mat::ClickAction close, const mat::Theme &theme) -> cx::Element {
     return mat::alert_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();
             } },
         .options = popup_options(viewport),
-        .title   = Some(dialog_title(tr::inactive())),
+        .title = Some(dialog_title(tr::inactive())),
         .content = Some(mat::DialogSlot { [snapshot = rstd::move(snapshot),
-                                           theme](const mat::DialogContentStyle&) {
-            auto contents = cx::elements({words(tr::inactive_explanation(), theme, Role::BodyMedium, theme.colors.on_surface_variant)});
+                                           theme](const mat::DialogContentStyle &) {
+            auto contents = cx::elements({ words(tr::inactive_explanation(), theme, Role::BodyMedium, theme.colors.on_surface_variant) });
             if (!snapshot->inactive_user.is_empty())
-                contents.push(cx::Column{words(tr::user(), theme, Role::TitleSmall, theme.colors.on_surface),
-                    badge_list(snapshot->inactive_user.as_slice(), theme)}.gap(6));
+                contents.push(cx::Column { words(tr::user(), theme, Role::TitleSmall, theme.colors.on_surface),
+                                           badge_list(snapshot->inactive_user.as_slice(), theme) }
+                                  .gap(6));
             if (!snapshot->inactive_system.is_empty())
-                contents.push(cx::Column{words(tr::system(), theme, Role::TitleSmall, theme.colors.on_surface),
-                    badge_list(snapshot->inactive_system.as_slice(), theme)}.gap(6));
+                contents.push(cx::Column { words(tr::system(), theme, Role::TitleSmall, theme.colors.on_surface),
+                                           badge_list(snapshot->inactive_system.as_slice(), theme) }
+                                  .gap(6));
             return cx::column(rstd::move(contents)).gap(12);
         } }),
         .confirm_button =
             [close] {
                 return mat::button({
-                    .label    = tr::close(),
+                    .label = tr::close(),
                     .on_click = close,
-                    .variant  = mat::ButtonVariant::Text,
+                    .variant = mat::ButtonVariant::Text,
                 });
             },
     });
 }
 
-auto field(String name, String value, const mat::Theme& theme, Color ink, bool anywhere = false) -> cx::Element {
+auto field(String name, String value, const mat::Theme &theme, Color ink, bool anywhere = false) -> cx::Element {
     auto format = theme.typography.get(Role::BodyMedium).format();
     format.wrap = anywhere ? vui::TextWrap::WordOrCharacter : vui::TextWrap::Word;
-    return cx::Row{words(rstd::move(name), theme, Role::BodyMedium, theme.colors.on_surface_variant)
-                      .style(NodeStyleBuilder{}.width(56).build()),
-        cx::text(value.as_str()).format(format).color(ink).weight(1)}.gap(12).layout({.horizontal = Alignment::Stretch});
+    return cx::Row { words(rstd::move(name), theme, Role::BodyMedium, theme.colors.on_surface_variant)
+                         .style(NodeStyleBuilder {}.width(56).build()),
+                     cx::text(value.as_str()).format(format).color(ink).weight(1) }
+        .gap(12)
+        .layout({ .horizontal = Alignment::Stretch });
 }
 
-[[vui::compose]] auto install_dialog(Size viewport, PluginPackagePreview::Ptr preview, const PluginManageInputs& inputs,
-                                   const mat::Theme& theme) -> cx::Element {
+[[vui::compose]] auto install_dialog(Size viewport, PluginPackagePreview::Ptr preview, const PluginManageInputs &inputs,
+                                     const mat::Theme &theme) -> cx::Element {
     const bool overwrite = preview->overwrite;
     return mat::alert_dialog({
         .on_dismiss_request =
@@ -320,18 +340,18 @@ auto field(String name, String value, const mat::Theme& theme, Color ink, bool a
                     dismiss();
                 } },
         .options = popup_options(viewport),
-        .title   = Some(dialog_title(overwrite ? tr::update_plugin() : tr::install_plugin())),
+        .title = Some(dialog_title(overwrite ? tr::update_plugin() : tr::install_plugin())),
         .content = Some(mat::DialogSlot { [preview = rstd::move(preview), theme, overwrite](
-                                              const mat::DialogContentStyle&) {
+                                              const mat::DialogContentStyle &) {
             const auto normal = theme.colors.on_surface;
             auto version = preview->version.is_empty() ? tr::unknown() : preview->version.clone();
             auto previous = preview->existing_version.is_empty() ? tr::unknown() : preview->existing_version.clone();
-            auto fields = cx::Column{field(tr::name(), preview->name.clone(), theme, normal),
-                field(tr::id(), preview->id.clone(), theme, normal, true),
-                field(tr::version(), overwrite ? tr::version_change(previous.as_str(), version.as_str())
-                     : version_label(preview->version.as_str()), theme, overwrite ? theme.colors.primary : normal),
-                field(tr::source(), preview->source ? tr::yes() : tr::no(), theme, normal)}.gap(8);
-            auto body = cx::elements({rstd::move(fields)});
+            auto fields = cx::Column { field(tr::name(), preview->name.clone(), theme, normal),
+                                       field(tr::id(), preview->id.clone(), theme, normal, true),
+                                       field(tr::version(), overwrite ? tr::version_change(previous.as_str(), version.as_str()) : version_label(preview->version.as_str()), theme, overwrite ? theme.colors.primary : normal),
+                                       field(tr::source(), preview->source ? tr::yes() : tr::no(), theme, normal) }
+                              .gap(8);
+            auto body = cx::elements({ rstd::move(fields) });
             if (!preview->renderers.is_empty())
                 body.push(badge_list(preview->renderers.as_slice(), theme));
             if (!overwrite && preview->existing_system && !preview->existing_version.is_empty())
@@ -341,76 +361,92 @@ auto field(String name, String value, const mat::Theme& theme, Color ink, bool a
         .dismiss_button =
             [click = inputs.dismiss_inspect] {
                 return mat::button({
-                    .label    = tr::cancel(),
+                    .label = tr::cancel(),
                     .on_click = click,
-                    .variant  = mat::ButtonVariant::Text,
+                    .variant = mat::ButtonVariant::Text,
                 });
             },
         .confirm_button =
             [click = inputs.confirm_install] {
                 return mat::button({
-                    .label    = tr::ok(),
+                    .label = tr::ok(),
                     .on_click = click,
-                    .variant  = mat::ButtonVariant::Text,
+                    .variant = mat::ButtonVariant::Text,
                 });
             },
     });
 }
 } // namespace
 
-export auto plugin_manage_notice_text(const PluginManageNotice& notice, ref<str> locale) -> String {
+export auto plugin_manage_notice_text(const PluginManageNotice &notice, ref<str> locale) -> String {
     const auto messages = tr::messages(locale);
     using Op = PluginManageOperation;
     if (!notice.succeeded) {
-        if (!notice.error.is_empty()) return notice.error.clone();
+        if (!notice.error.is_empty())
+            return notice.error.clone();
         switch (notice.operation) {
-        case Op::Inspect: return messages.inspect_failed();
-        case Op::Install: return messages.install_failed();
-        case Op::InstallUpdate: return messages.update_failed();
-        default: return {};
+        case Op::Inspect:
+            return messages.inspect_failed();
+        case Op::Install:
+            return messages.install_failed();
+        case Op::InstallUpdate:
+            return messages.update_failed();
+        default:
+            return {};
         }
     }
     auto id = notice.plugin_id.as_str();
     switch (notice.operation) {
-    case Op::Install: return notice.needs_restart ? messages.installed_restart(id) : messages.installed(id);
-    case Op::Delete: return notice.needs_restart ? messages.deleted_restart(id) : messages.deleted(id);
-    case Op::InstallUpdate: return messages.updated(id);
-    default: return {};
+    case Op::Install:
+        return notice.needs_restart ? messages.installed_restart(id) : messages.installed(id);
+    case Op::Delete:
+        return notice.needs_restart ? messages.deleted_restart(id) : messages.deleted(id);
+    case Op::InstallUpdate:
+        return messages.updated(id);
+    default:
+        return {};
     }
 }
 
-export [[vui::compose]] auto plugin_manage_overlay(Size viewport, const PluginManageInputs& inputs, mat::ClickAction close) -> cx::Element {
+export [[vui::compose]] auto plugin_manage_overlay(Size viewport, const PluginManageInputs &inputs, mat::ClickAction close) -> cx::Element {
     const auto theme = mat::current_theme();
     const auto locale = cx::current_locale().message_locale;
     auto current = cx::read(inputs.state);
     auto translations = cx::read(inputs.translations);
     const auto inactive_open = cx::state(false);
-    const auto open_inactive = mat::ClickAction{[inactive_open] { (void)inactive_open.set(true); }};
-    const auto close_inactive = mat::ClickAction{[inactive_open] { (void)inactive_open.set(false); }};
-    const auto back = mat::ClickAction{[dismiss = inputs.dismiss_inspect, close] { dismiss(); close(); }};
+    const auto open_inactive = mat::ClickAction { [inactive_open] {
+        (void)inactive_open.set(true);
+    } };
+    const auto close_inactive = mat::ClickAction { [inactive_open] {
+        (void)inactive_open.set(false);
+    } };
+    const auto back = mat::ClickAction { [dismiss = inputs.dismiss_inspect, close] {
+        dismiss();
+        close();
+    } };
     const auto scroll_ref = cx::node();
     const auto overlap = cx::state(false);
-    auto       scroll_state   = *cx::require(cx::remember_ref<mat::TopAppBarScrollState>([] {
+    auto scroll_state = *cx::require(cx::remember_ref<mat::TopAppBarScrollState>([] {
                                          return mat::TopAppBarScrollState {};
-                                             }).get());
+                                     }).get());
     const bool compact = viewport.width < mat::adaptive::MediumWidthLowerBound;
     const auto width = compact ? viewport.width : min(Scalar(400), viewport.width);
     auto page_title = tr::title();
-    auto       bar            = mat::top_app_bar({
-        .title   = page_title.clone(),
+    auto bar = mat::top_app_bar({
+        .title = page_title.clone(),
         .options = mat::TopAppBarOptions { .overlap_fraction =
                                                overlap.get() ? Scalar(1) : Scalar(0),
                                            .container_color = Some(Color(theme.colors.surface)) },
-        .navigation = Some(mat::ButtonSlot { [back](const mat::ButtonContentScope&) {
+        .navigation = Some(mat::ButtonSlot { [back](const mat::ButtonContentScope &) {
             return mat::icon_button({
-                .label    = tr::back(),
+                .label = tr::back(),
                 .on_click = back,
-                .content  = icons::slot(icons::arrow_back()),
+                .content = icons::slot(icons::arrow_back()),
             });
         } }),
-        .actions    = Some(
+        .actions = Some(
             mat::ButtonSlot { [inputs, open_inactive, current = current.clone()] [[vui::compose]] (
-                                  const mat::ButtonContentScope&) {
+                                  const mat::ButtonContentScope &) {
                 Vec<cx::Element> actions;
                 if (current->has_inactive())
                     actions.push(toolbar_icon(tr::inactive(), icons::warning(), open_inactive));
@@ -420,29 +456,29 @@ export [[vui::compose]] auto plugin_manage_overlay(Size viewport, const PluginMa
             } }),
     });
     auto list = cx::scroll_view(packages(current.clone(), rstd::move(translations), locale.as_str(), width, inputs, theme),
-        {.motion = {.enabled = true, .synchronous_drag = true}, .viewport_layout = {.fit_width = true, .fit_height = !compact}})
-        .reference(scroll_ref);
+                                { .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = true, .fit_height = !compact } })
+                    .reference(scroll_ref);
     list = mat::interactive_scrollbar({ .viewport = rstd::move(list), .scroll = scroll_ref });
     list = mat::with_top_app_bar_scroll({
         .scroll_view = scroll_ref,
-        .state       = scroll_state,
-        .on_change   = mat::ClickAction { [overlap, scroll_state] {
+        .state = scroll_state,
+        .on_change = mat::ClickAction { [overlap, scroll_state] {
             (void)overlap.set(scroll_state.progress().overlap_fraction > 0);
         } },
-        .content     = rstd::move(list),
+        .content = rstd::move(list),
     });
-    auto             page = window_page_dialog({
+    auto page = window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [back](vui::PopupCloseReason) {
                 back();
             } },
-        .options = { .presentation   = compact ? mat::PageDialogPresentation::FillContent
-                                               : mat::PageDialogPresentation::Centered,
-                     .modal          = ! compact,
+        .options = { .presentation = compact ? mat::PageDialogPresentation::FillContent
+                                             : mat::PageDialogPresentation::Centered,
+                     .modal = !compact,
                      .content_insets = { 0, 0, 0, 12 },
-                     .width          = compact ? None<Scalar>() : Some(Scalar(width)),
+                     .width = compact ? None<Scalar>() : Some(Scalar(width)),
                      .max_height = compact ? None<Scalar>() : Some(Scalar(viewport.height * .8f)),
-                     .scrim      = compact ? Some(Color { 0, 0, 0, 0 }) : None<Color>(),
+                     .scrim = compact ? Some(Color { 0, 0, 0, 0 }) : None<Color>(),
                      .shape =
                          Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
                      .label = Some(rstd::move(page_title)) },
@@ -456,7 +492,8 @@ export [[vui::compose]] auto plugin_manage_overlay(Size viewport, const PluginMa
             },
     });
     Vec<cx::Element> overlays;
-    if (current->preview) overlays.push(install_dialog(viewport, current->preview->clone(), inputs, theme));
+    if (current->preview)
+        overlays.push(install_dialog(viewport, current->preview->clone(), inputs, theme));
     else if (inactive_open.get())
         overlays.push(inactive_dialog(viewport, current.clone(), close_inactive, theme));
     return cx::window_popup_host(rstd::move(page), rstd::move(overlays));
