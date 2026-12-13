@@ -219,19 +219,16 @@ auto smart_sort(SmartOrderingState draft, bool enabled) -> cx::Element {
                 .leading  = Some(rstd::move(leading)),
             }));
         }
-        return mat::dropdown_menu_group({ .items = rstd::move(items) })
-            .style(NodeStyleBuilder {}.min_width(180).horizontal(Alignment::Stretch).build());
+        return mat::dropdown_menu_group({ .items = rstd::move(items) });
     } };
-    auto menu = mat::dropdown_menu({
-        .expanded = open.get() && enabled,
-        .anchor   = anchor,
-        .on_dismiss_request =
-            cx::Action<void(vui::PopupCloseReason)> { [open](vui::PopupCloseReason) {
-                (void)open.set(false);
-            } },
-        .content = rstd::move(entries),
+    return mat::hosted_dropdown_menu({
+        .expanded           = open.get() && enabled,
+        .anchor             = anchor,
+        .on_dismiss_request = mat::ClickAction { [open] { (void)open.set(false); } },
+        .options            = { .min_width = Some(Scalar(180)) },
+        .body               = rstd::move(chip),
+        .content            = rstd::move(entries),
     });
-    return cx::window_popup_host(rstd::move(chip), cx::elements({ rstd::move(menu) }));
 }
 
 auto label(ref<str> text, const mat::Theme& theme, Role role, bool secondary = false,
@@ -354,29 +351,27 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
                          label(description.as_str(), theme, Role::BodySmall, true) }
                 .gap(2)
                 .weight(1),
-            mat::switch_control(
-                {
-                    .label     = words::sync(),
-                    .checked   = sequential || sync,
-                    .on_change = cx::Action<void(bool)> { [choose_sync](bool value) {
-                        (void)choose_sync.set(value);
-                    } },
-                    .enabled = enabled && ! sequential,
-                })
-                .style(NodeStyleBuilder {}.vertical(Alignment::Center).build()),
+            mat::switch_control({
+                .label     = words::sync(),
+                .checked   = sequential || sync,
+                .on_change = cx::Action<void(bool)> { [choose_sync](bool value) {
+                    (void)choose_sync.set(value);
+                } },
+                .enabled = enabled && ! sequential,
+            }),
         }
-            .gap(12);
+            .gap(12)
+            .cross_axis_alignment(Alignment::Center);
     auto count_label = rstd::format("{}", count);
     auto header =
         cx::Row {
-            label(words::wallpapers().as_str(), theme, Role::TitleSmall)
-                .style(NodeStyleBuilder {}.vertical(Alignment::Center).build()),
-            rstd::move(sort).style(NodeStyleBuilder {}.vertical(Alignment::Center).build()),
+            label(words::wallpapers().as_str(), theme, Role::TitleSmall),
+            rstd::move(sort),
             cx::native(vui::LayoutKind::Leaf).weight(1),
-            label(count_label.as_str(), theme, Role::LabelLarge, true)
-                .style(NodeStyleBuilder {}.vertical(Alignment::Center).build()),
+            label(count_label.as_str(), theme, Role::LabelLarge, true),
         }
-            .gap(8);
+            .gap(8)
+            .cross_axis_alignment(Alignment::Center);
     auto divider = cx::native(vui::LayoutKind::Leaf)
                        .style(NodeStyleBuilder {}
                                   .width(width)
