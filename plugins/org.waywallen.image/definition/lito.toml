@@ -14,5 +14,5 @@ workspace = true
 [dependencies.rstd-json]
 workspace = true
 
-[external-dependencies.pkg-config.libxml2]
+[dependencies.waywallen-xml]
 workspace = true

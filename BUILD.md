@@ -13,7 +13,8 @@
 | Vulkan headers | ≥ 1.1 | **build-time**, provides `vulkan/vulkan.h`: `vulkan-headers` (Arch/Fedora) · `libvulkan-dev` (Debian/Ubuntu) |
 | Wayland and X11 development files | - | Wayland client and `wayland-scanner`, X11, Xext, Xrender, XCB and XCB RandR, xkbcommon |
 | Fontconfig, FreeType, HarfBuzz | - | Native font discovery and text shaping |
-| ICU, Expat, libxml2, OpenSSL | - | Translation codegen (host ICU), SVG and release notes, TLS |
+| Expat | - | Wallpaper definitions, SVG and release notes. Requires `pkg-config expat` |
+| ICU, OpenSSL | - | Translation codegen (host ICU), TLS |
 | glslang, protoc | - | Shader and protobuf build tools |
 | GBM | - | Development package |
 | ffmpeg | - | Development packages used by the renderer plugins |

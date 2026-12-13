@@ -6,6 +6,7 @@ standard = "c++23"
 [dependencies]
 waywallen-control = { workspace = true }
 waywallen-plugin-i18n = { path = "../tools/i18n/po" }
+waywallen-xml = { workspace = true }
 dbusto = { version = "0.1.0" }
 licache = { version = "0.1.0" }
 licrypto = { version = "0.2.2" }
@@ -26,9 +27,6 @@ vui-material3 = { git = "https://github.com/vecren/vui-material3.git", features 
 
 [external-dependencies.pkg-config.libjpeg]
 module = "libjpeg"
-
-[external-dependencies.pkg-config.libxml2]
-workspace = true
 
 [external-dependencies.cargo.waywallen-daemon]
 workspace = true

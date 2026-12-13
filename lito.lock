@@ -594,6 +594,7 @@ version = "0.6.3"
 dependencies = [
   "rstd-json",
   "rstd-std",
+  "waywallen-xml",
 ]
 
 [[packages]]
@@ -688,6 +689,7 @@ dependencies = [
   "vui-tools",
   "waywallen-control",
   "waywallen-plugin-i18n",
+  "waywallen-xml",
 ]
 
 [[packages]]
@@ -717,5 +719,12 @@ version = "0.6.3"
 dependencies = [
   "rstd-dlopn",
   "rstd-json",
+  "rstd-std",
+]
+
+[[packages]]
+name = "waywallen-xml"
+version = "0.6.3"
+dependencies = [
   "rstd-std",
 ]

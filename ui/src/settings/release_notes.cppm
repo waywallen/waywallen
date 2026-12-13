@@ -1,13 +1,9 @@
-module;
-#include <libxml/parser.h>
-#include <libxml/tree.h>
-
 export module waywallen.vui_ui:settings.release_notes;
 import rstd;
+import waywallen.xml;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
-using rstd::ffi::CStr;
 
 namespace waywallen::vui_ui {
 export struct ReleaseNoteSection {
@@ -21,32 +17,19 @@ export struct ReleaseNote {
 };
 
 namespace {
-auto release_tag(const xmlNode& node, const char* name) -> bool {
-    return node.type == XML_ELEMENT_NODE &&
-           xmlStrEqual(node.name, reinterpret_cast<const xmlChar*>(name));
-}
-
-auto release_text(xmlChar* raw) -> String {
+auto release_text(ref<str> text) -> String {
     String result;
-    if (raw) {
-        const auto text = CStr::from_ptr(reinterpret_cast<const char*>(raw)).to_str().unwrap_or(""_str);
-        bool space = false;
-        for (auto character : text.chars()) {
-            if (character.is_whitespace()) {
-                space = !result.is_empty();
-                continue;
-            }
-            if (space) result.push_ascii(u8(' '));
-            result.push(character);
-            space = false;
+    bool space = false;
+    for (auto character : text.chars()) {
+        if (character.is_whitespace()) {
+            space = !result.is_empty();
+            continue;
         }
-        xmlFree(raw);
+        if (space) result.push_ascii(u8(' '));
+        result.push(character);
+        space = false;
     }
     return result;
-}
-
-auto release_attribute(const xmlNode& node, const char* key) -> String {
-    return release_text(xmlGetProp(&node, reinterpret_cast<const xmlChar*>(key)));
 }
 
 void release_section(Vec<ReleaseNoteSection>& sections, String title, Vec<String> items) {
@@ -61,7 +44,8 @@ void release_section(Vec<ReleaseNoteSection>& sections, String title, Vec<String
     sections.push({rstd::move(title), rstd::move(items)});
 }
 
-void release_description(const xmlNode& parent, Vec<ReleaseNoteSection>& sections) {
+void release_description(const xml::Document& document, const xml::Element& parent,
+                         Vec<ReleaseNoteSection>& sections) {
     String paragraph;
     const auto flush = [&] {
         if (paragraph.is_empty()) return;
@@ -69,15 +53,15 @@ void release_description(const xmlNode& parent, Vec<ReleaseNoteSection>& section
         items.push(rstd::exchange(paragraph, String{}));
         release_section(sections, {}, rstd::move(items));
     };
-    for (auto* node = parent.children; node; node = node->next) {
-        if (release_tag(*node, "p")) {
+    for (const auto& node : parent.children) {
+        if (node.name == "p"_str) {
             flush();
-            paragraph = release_text(xmlNodeGetContent(node));
-        } else if (release_tag(*node, "ul") || release_tag(*node, "ol")) {
+            paragraph = release_text(document.text(node));
+        } else if (node.name == "ul"_str || node.name == "ol"_str) {
             Vec<String> items;
-            for (auto* li = node->children; li; li = li->next) {
-                if (!release_tag(*li, "li")) continue;
-                auto text = release_text(xmlNodeGetContent(li));
+            for (const auto& li : node.children) {
+                if (li.name != "li"_str) continue;
+                auto text = release_text(document.text(li));
                 if (!text.is_empty()) items.push(rstd::move(text));
             }
             release_section(sections, rstd::exchange(paragraph, String{}), rstd::move(items));
@@ -97,19 +81,15 @@ auto load_release_notes() -> Vec<ReleaseNote> {
     input.push_str(fragment.unwrap());
     input.push_str("</releases>"_str);
 
-    struct Document {
-        xmlDoc* doc;
-        ~Document() { if (doc) xmlFreeDoc(doc); }
-    } document{xmlReadMemory(reinterpret_cast<const char*>(input.as_str().as_bytes().as_raw_ptr()),
-                            static_cast<int>(input.len().to_primitive()), "waywallen-ui.releases.xml", nullptr,
-                            XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING)};
-    const auto* root = document.doc ? xmlDocGetRootElement(document.doc) : nullptr;
+    auto document = xml::Document::parse(input.as_str().as_bytes());
+    if (!document) return {};
     Vec<ReleaseNote> releases;
-    for (auto* item = root ? root->children : nullptr; item; item = item->next) {
-        if (!release_tag(*item, "release")) continue;
-        ReleaseNote release{release_attribute(*item, "version"), release_attribute(*item, "date"), {}};
-        for (auto* part = item->children; part; part = part->next)
-            if (release_tag(*part, "description")) release_description(*part, release.sections);
+    for (const auto& item : document->root.children) {
+        if (item.name != "release"_str) continue;
+        ReleaseNote release{release_text(item.attribute("version"_str)),
+                            release_text(item.attribute("date"_str)), {}};
+        for (const auto& part : item.children)
+            if (part.name == "description"_str) release_description(*document, part, release.sections);
         releases.push(rstd::move(release));
     }
     return releases;

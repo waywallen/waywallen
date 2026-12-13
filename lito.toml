@@ -17,6 +17,7 @@ members = [
   "tools/probe",
   "tools/switch",
   "ui",
+  "xml",
 ]
 default-members = [
   "plugins/web",
@@ -39,6 +40,7 @@ version = "0.6.3"
 waywallen-image-definition = { path = "plugins/org.waywallen.image/definition" }
 waywallen-bridge = { path = "bridge" }
 waywallen-control = { path = "control" }
+waywallen-xml = { path = "xml" }
 waywallen-plugin-common = { path = "plugins/common" }
 rstd-cppstd = { version = "0.1.7" }
 rstd-std = { version = "0.1.7" }
@@ -53,7 +55,7 @@ wavsen = { git = "https://github.com/hypengw/wavsen.git" }
 vecgltf = { git = "https://github.com/vecren/vecgltf.git" }
 
 [workspace.external-dependencies.pkg-config]
-libxml2 = { module = "libxml-2.0", version = ">= 2.9.14" }
+expat = { module = "expat" }
 gbm = { module = "gbm" }
 libavformat = { module = "libavformat", version = ">= 58" }
 libavcodec = { module = "libavcodec", version = ">= 58" }

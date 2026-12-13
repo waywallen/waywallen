@@ -1,16 +1,13 @@
 module;
-#include <libxml/parser.h>
-#include <libxml/tree.h>
 #include <time.h>
 
 module waywallen.image.definition;
 import rstd.json;
+import waywallen.xml;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using rstd::uint32_t;
-using rstd::ffi::CStr;
-using rstd::ffi::CString;
 using rstd::path::Path;
 using rstd::path::PathBuf;
 
@@ -18,24 +15,8 @@ namespace ww_image
 {
 namespace
 {
-auto text(const char* value) -> ref<str> {
-    return value ? CStr::from_ptr(value).to_str().unwrap_or(""_str) : ""_str;
-}
-auto node_text(xmlNode* node) -> String {
-    auto* value  = xmlNodeGetContent(node);
-    auto  result = String::make(text(reinterpret_cast<const char*>(value)).trim_ascii());
-    xmlFree(value);
-    return result;
-}
-bool tag(xmlNode* node, const char* name) {
-    return node->type == XML_ELEMENT_NODE &&
-           xmlStrEqual(node->name, reinterpret_cast<const xmlChar*>(name));
-}
-auto child(xmlNode* node, const char* name) -> xmlNode* {
-    for (auto* it = node->children; it; it = it->next)
-        if (tag(it, name)) return it;
-    return nullptr;
-}
+namespace xml = waywallen::xml;
+
 auto resolve(ref<str> owner, ref<str> value) -> String {
     if (auto file = value.strip_prefix("file://"_str)) value = *file;
     auto path = PathBuf::from(owner);
@@ -46,24 +27,21 @@ auto dimension(ref<str> value) -> uint32_t {
     auto number = rstd::from_str<u32>(value);
     return number.is_ok() && *number <= u32(2147483647) ? number->to_primitive() : 0;
 }
-void candidates(xmlNode* node, ref<str> owner, Vec<ImageCandidate>& result) {
+void candidates(const xml::Document& document, const xml::Element* node, ref<str> owner,
+                Vec<ImageCandidate>& result) {
     if (! node) return;
     bool sized = false;
-    for (auto* it = node->children; it; it = it->next) {
-        if (! tag(it, "size")) continue;
-        auto* width  = xmlGetProp(it, reinterpret_cast<const xmlChar*>("width"));
-        auto* height = xmlGetProp(it, reinterpret_cast<const xmlChar*>("height"));
-        auto  value  = node_text(it);
+    for (const auto& size : node->children) {
+        if (size.name != "size"_str) continue;
+        sized      = true;
+        auto value = document.text(size).trim_ascii();
         if (! value.is_empty())
             result.push(ImageCandidate { resolve(owner, value),
-                                         dimension(text(reinterpret_cast<const char*>(width))),
-                                         dimension(text(reinterpret_cast<const char*>(height))) });
-        xmlFree(width);
-        xmlFree(height);
-        sized = true;
+                                         dimension(size.attribute("width"_str)),
+                                         dimension(size.attribute("height"_str)) });
     }
     if (! sized) {
-        auto value = node_text(node);
+        auto value = document.text(*node).trim_ascii();
         if (! value.is_empty()) result.push(ImageCandidate { resolve(owner, value) });
     }
 }
@@ -163,33 +141,20 @@ bool read_definition(ref<str> path, ImageDefinition& output, String& error, Vec<
         output.frames.push(rstd::move(frame));
         return true;
     }
-    auto filename = CString::make(Vec<u8>::from(path.as_bytes())).unwrap();
-    struct Document {
-        xmlDoc* value;
-        ~Document() {
-            if (value) xmlFreeDoc(value);
-        }
-    };
-    Document document { xmlReadMemory(reinterpret_cast<const char*>(bytes->data()),
-                                      static_cast<int>(bytes->len().to_primitive()),
-                                      filename.as_ptr(),
-                                      nullptr,
-                                      XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING) };
-    auto*    root = document.value ? xmlDocGetRootElement(document.value) : nullptr;
-    if (! root || (! tag(root, "wallpapers") && ! tag(root, "background"))) {
+    auto document = xml::Document::parse(bytes->as_slice());
+    if (! document ||
+        (document->root.name != "wallpapers"_str && document->root.name != "background"_str)) {
         error = String::make("unsupported or invalid wallpaper XML"_str);
         return false;
     }
-    if (tag(root, "wallpapers")) {
-        for (auto* item = root->children; item; item = item->next) {
-            if (! tag(item, "wallpaper")) continue;
-            auto*      deleted = xmlGetProp(item, reinterpret_cast<const xmlChar*>("deleted"));
-            const bool skip    = text(reinterpret_cast<const char*>(deleted)) == "true"_str;
-            xmlFree(deleted);
-            if (skip) continue;
+    const auto& root = document->root;
+    if (root.name == "wallpapers"_str) {
+        for (const auto& item : root.children) {
+            if (item.name != "wallpaper"_str || item.attribute("deleted"_str) == "true"_str)
+                continue;
             ImageFrame frame;
-            candidates(child(item, "filename"), path, frame.light);
-            candidates(child(item, "filename-dark"), path, frame.dark);
+            candidates(*document, item.child("filename"_str), path, frame.light);
+            candidates(*document, item.child("filename-dark"_str), path, frame.dark);
             if (frame.light.is_empty()) continue;
             auto input_path = PathBuf::from(frame.light[usize()].path);
             auto ext        = input_path.as_path().extension();
@@ -207,32 +172,35 @@ bool read_definition(ref<str> path, ImageDefinition& output, String& error, Vec<
         }
     } else {
         output.timed = true;
-        if (auto* start = child(root, "starttime")) {
+        if (auto* start = root.child("starttime"_str)) {
             struct tm  time {};
-            const auto field = [&](const char* key) {
-                auto* node = child(start, key);
-                return node ? static_cast<int>(dimension(node_text(node))) : 0;
+            const auto field = [&](ref<str> key) {
+                auto* node = start->child(key);
+                return node ? static_cast<int>(dimension(document->text(*node).trim_ascii())) : 0;
             };
-            time.tm_year      = field("year") - 1900;
-            time.tm_mon       = field("month") - 1;
-            time.tm_mday      = field("day");
-            time.tm_hour      = field("hour");
-            time.tm_min       = field("minute");
-            time.tm_sec       = field("second");
+            time.tm_year      = field("year"_str) - 1900;
+            time.tm_mon       = field("month"_str) - 1;
+            time.tm_mday      = field("day"_str);
+            time.tm_hour      = field("hour"_str);
+            time.tm_min       = field("minute"_str);
+            time.tm_sec       = field("second"_str);
             time.tm_isdst     = -1;
             output.start_time = static_cast<double>(mktime(&time));
         }
-        for (auto* item = root->children; item; item = item->next) {
-            if (! tag(item, "static") && ! tag(item, "transition")) continue;
+        for (const auto& item : root.children) {
+            if (item.name != "static"_str && item.name != "transition"_str) continue;
             ImageFrame frame;
-            frame.transition = tag(item, "transition");
-            if (auto* node = child(item, "duration")) {
-                auto duration = rstd::from_str<f64>(node_text(node));
+            frame.transition = item.name == "transition"_str;
+            if (auto* node = item.child("duration"_str)) {
+                auto duration = rstd::from_str<f64>(document->text(*node).trim_ascii());
                 if (duration.is_ok() && duration->is_finite() && *duration > f64())
                     frame.duration = duration->to_primitive();
             }
-            candidates(child(item, frame.transition ? "from" : "file"), path, frame.light);
-            if (frame.transition) candidates(child(item, "to"), path, frame.dark);
+            candidates(*document,
+                       item.child(frame.transition ? "from"_str : "file"_str),
+                       path,
+                       frame.light);
+            if (frame.transition) candidates(*document, item.child("to"_str), path, frame.dark);
             if (! frame.light.is_empty() && frame.duration > 0)
                 output.frames.push(rstd::move(frame));
         }

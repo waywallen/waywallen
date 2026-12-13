@@ -9,7 +9,6 @@ dependencies:
   - expat
   - harfbuzz
   - icu
-  - libxml2-devel
   - libxkbcommon
   - openssl>=3.5
   - wayland

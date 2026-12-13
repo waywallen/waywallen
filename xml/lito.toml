@@ -1,0 +1,13 @@
+[package]
+name = "waywallen-xml"
+version.workspace = true
+
+[lib]
+module = "waywallen.xml"
+sources = ["xml.cppm", "xml.cpp"]
+
+[dependencies.rstd-std]
+workspace = true
+
+[external-dependencies.pkg-config.expat]
+workspace = true

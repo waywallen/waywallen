@@ -76,7 +76,6 @@
             ffmpeg
             libgbm
             libva
-            libxml2
             fontconfig
             freetype
             harfbuzz
