@@ -2158,6 +2158,7 @@ message PlaylistSummary {
   int64 revision = 8;
   bool synchronized_selection = 9;
   PlaylistSource source = 10;
+  bool advance_on_video_end = 11;
 }
 
 message PlaylistListRequest {}
@@ -2185,6 +2186,8 @@ message PlaylistUpdateRequest {
   repeated string entry_ids = 6;
   bool synchronized_selection = 7;
   PlaylistSource source = 8;
+  // Omission preserves the current value for older editors.
+  optional bool advance_on_video_end = 9;
 }
 
 message PlaylistCreateRequest {
@@ -2194,6 +2197,7 @@ message PlaylistCreateRequest {
   repeated string entry_ids = 4;
   bool synchronized_selection = 5;
   PlaylistSource source = 6;
+  bool advance_on_video_end = 7;
 }
 message PlaylistCreateResponse {
   int64 id = 1;
@@ -2246,6 +2250,7 @@ message PlaylistDisplayStatus {
   uint32 remaining_secs = 8;
   bool waiting = 9;
   string error = 10;
+  bool waiting_for_video_end = 11;
 }
 
 message PlaylistStatusRequest {}

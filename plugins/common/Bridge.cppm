@@ -153,6 +153,8 @@ export using ::ww_bridge_pool_candidate_slot;
 export using ::ww_bridge_pool_commit_target;
 export using ::ww_bridge_pool_abort_target;
 export using ::ww_bridge_render_target_directive;
+export using ::ww_bridge_send_playback_capabilities;
+export using ::ww_bridge_send_playback_finished;
 export using ::ww_bridge_send_render_target_capabilities;
 export using ::ww_bridge_send_render_target_result;
 export using ::waywallen_render_target_capabilities_t;

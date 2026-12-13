@@ -429,6 +429,8 @@ typedef enum ww_event_op {
     WW_EVT_SET_EVENT_SUBSCRIPTIONS = 10,
     WW_EVT_RENDER_TARGET_CAPABILITIES = 11,
     WW_EVT_RENDER_TARGET_RESULT = 12,
+    WW_EVT_PLAYBACK_CAPABILITIES = 13,
+    WW_EVT_PLAYBACK_FINISHED = 14,
 } ww_event_op_t;
 
 typedef struct ww_evt_in_init_t {
@@ -550,6 +552,15 @@ typedef struct ww_evt_render_target_capabilities_t {
 typedef struct ww_evt_render_target_result_t {
     waywallen_render_target_outcome_t result;
 } ww_evt_render_target_result_t;
+
+typedef struct ww_evt_playback_capabilities_t {
+    int _empty; /* C forbids empty structs */
+} ww_evt_playback_capabilities_t;
+
+typedef struct ww_evt_playback_finished_t {
+    uint64_t sequence;
+    uint32_t terminal;
+} ww_evt_playback_finished_t;
 
 /* --- Per-message functions ---
  * encode:        append wire body to `out` (header is the caller's job)
@@ -707,6 +718,16 @@ int  ww_evt_render_target_result_encode(const ww_evt_render_target_result_t *m, 
 int  ww_evt_render_target_result_decode(const uint8_t *buf, size_t len, ww_evt_render_target_result_t *out);
 void ww_evt_render_target_result_free(ww_evt_render_target_result_t *m);
 uint32_t ww_evt_render_target_result_expected_fds(const ww_evt_render_target_result_t *m);
+
+int  ww_evt_playback_capabilities_encode(const ww_evt_playback_capabilities_t *m, ww_buf_t *out);
+int  ww_evt_playback_capabilities_decode(const uint8_t *buf, size_t len, ww_evt_playback_capabilities_t *out);
+void ww_evt_playback_capabilities_free(ww_evt_playback_capabilities_t *m);
+uint32_t ww_evt_playback_capabilities_expected_fds(const ww_evt_playback_capabilities_t *m);
+
+int  ww_evt_playback_finished_encode(const ww_evt_playback_finished_t *m, ww_buf_t *out);
+int  ww_evt_playback_finished_decode(const uint8_t *buf, size_t len, ww_evt_playback_finished_t *out);
+void ww_evt_playback_finished_free(ww_evt_playback_finished_t *m);
+uint32_t ww_evt_playback_finished_expected_fds(const ww_evt_playback_finished_t *m);
 
 /* --- Output buffer helpers --- */
 void ww_buf_init(ww_buf_t *b);

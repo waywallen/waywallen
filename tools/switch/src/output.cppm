@@ -71,14 +71,15 @@ auto playlist_status(const pb::M_PlaylistStatusResponse& value) -> Value {
     Vec<Value> displays;
     for (const auto& entry : value.f_displays) {
         Value display;
-        display["display_id"_str]     = id(entry->f_display_id);
-        display["playlist_id"_str]    = id(entry->f_active_id);
-        display["current_id"_str]     = text(entry->f_current_id.as_str());
-        display["position"_str]       = number(entry->f_position);
-        display["count"_str]          = number(entry->f_count);
-        display["remaining_secs"_str] = number(entry->f_remaining_secs);
-        display["waiting"_str]        = Value::Bool(entry->f_waiting);
-        display["error"_str]          = text(entry->f_error.as_str());
+        display["display_id"_str]            = id(entry->f_display_id);
+        display["playlist_id"_str]           = id(entry->f_active_id);
+        display["current_id"_str]            = text(entry->f_current_id.as_str());
+        display["position"_str]              = number(entry->f_position);
+        display["count"_str]                 = number(entry->f_count);
+        display["remaining_secs"_str]        = number(entry->f_remaining_secs);
+        display["waiting"_str]               = Value::Bool(entry->f_waiting);
+        display["waiting_for_video_end"_str] = Value::Bool(entry->f_waiting_for_video_end);
+        display["error"_str]                 = text(entry->f_error.as_str());
         displays.push(rstd::move(display));
     }
     result["displays"_str] = Value::Array(rstd::move(displays));
@@ -193,15 +194,16 @@ auto response_value(const pb::M_Response& response, bool properties_only = false
         Vec<Value> playlists;
         for (const auto& entry : payload.as_playlist_list()->f_playlists) {
             Value playlist;
-            playlist["id"_str]            = id(entry->f_id);
-            playlist["name"_str]          = text(entry->f_name.as_str());
-            playlist["source_kind"_str]   = text(entry->f_source_kind.as_str());
-            playlist["mode"_str]          = text(entry->f_mode == i32(1)   ? "sequential"_str
-                                                 : entry->f_mode == i32(2) ? "shuffle"_str
-                                                 : entry->f_mode == i32(3) ? "random"_str
-                                                                           : "unknown"_str);
-            playlist["interval_secs"_str] = number(entry->f_interval_secs);
-            playlist["item_count"_str]    = number(entry->f_item_count);
+            playlist["id"_str]                   = id(entry->f_id);
+            playlist["name"_str]                 = text(entry->f_name.as_str());
+            playlist["source_kind"_str]          = text(entry->f_source_kind.as_str());
+            playlist["mode"_str]                 = text(entry->f_mode == i32(1)   ? "sequential"_str
+                                                        : entry->f_mode == i32(2) ? "shuffle"_str
+                                                        : entry->f_mode == i32(3) ? "random"_str
+                                                                                  : "unknown"_str);
+            playlist["interval_secs"_str]        = number(entry->f_interval_secs);
+            playlist["advance_on_video_end"_str] = Value::Bool(entry->f_advance_on_video_end);
+            playlist["item_count"_str]           = number(entry->f_item_count);
             playlists.push(rstd::move(playlist));
         }
         result["playlists"_str] = Value::Array(rstd::move(playlists));

@@ -2514,14 +2514,17 @@ pub(super) async fn dispatch_inner(
         Req::PlaylistUpdate(r) => {
             let mode = pb_playlist_mode_to_queue(r.mode);
             let source = playlist_source_from_pb(r.source.as_ref(), &r.entry_ids)?;
-            let changes = crate::model::repo::playlists::update_with_source(
+            let changes = repo::playlists::update_with_source(
                 &state.db,
                 r.id,
-                &r.name,
-                mode,
-                r.interval_secs,
-                r.synchronized_selection,
-                &source,
+                repo::playlists::Edit {
+                    name: &r.name,
+                    mode,
+                    interval_secs: r.interval_secs,
+                    synchronized_selection: r.synchronized_selection,
+                    advance_on_video_end: r.advance_on_video_end,
+                    source: &source,
+                },
                 (r.expected_revision > 0).then_some(r.expected_revision),
                 tasks::now_ms(),
             )
@@ -2529,6 +2532,7 @@ pub(super) async fn dispatch_inner(
             if changes.mode_changed
                 || changes.items_changed
                 || changes.synchronized_selection_changed
+                || changes.advance_on_video_end_changed
             {
                 application::rebuild_for_playlist(&state, r.id).await;
             } else if changes.interval_changed {
@@ -2543,14 +2547,17 @@ pub(super) async fn dispatch_inner(
         Req::PlaylistCreate(r) => {
             let mode = pb_playlist_mode_to_queue(r.mode);
             let source = playlist_source_from_pb(r.source.as_ref(), &r.entry_ids)?;
-            let id = crate::model::repo::playlists::create_with_source(
+            let id = repo::playlists::create_with_source(
                 &state.db,
-                &r.name,
-                mode,
-                r.interval_secs,
-                r.synchronized_selection,
+                repo::playlists::Edit {
+                    name: &r.name,
+                    mode,
+                    interval_secs: r.interval_secs,
+                    synchronized_selection: r.synchronized_selection,
+                    advance_on_video_end: Some(r.advance_on_video_end),
+                    source: &source,
+                },
                 tasks::now_ms(),
-                &source,
             )
             .await?;
             state.events.publish(GlobalEvent::PlaylistChanged);
@@ -2670,6 +2677,7 @@ fn playlist_summary_to_pb(
         mode: queue_mode_to_pb_playlist(summary.mode),
         interval_secs: summary.interval_secs,
         synchronized_selection: summary.synchronized_selection,
+        advance_on_video_end: summary.advance_on_video_end,
         item_count: summary.item_count,
         entry_ids,
         revision: summary.revision,

@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::{broadcast, broadcast::error::RecvError, mpsc, Mutex as TokioMutex, Notify};
+use tokio::sync::{
+    broadcast, broadcast::error::RecvError, mpsc, watch, Mutex as TokioMutex, Notify,
+};
 use tokio::task::JoinHandle;
 
 /// Grace period an orphan renderer keeps running before it is killed.
@@ -332,6 +334,15 @@ pub struct WallpaperPresentationInfo {
     pub wallpaper_id: String,
     pub targets: Vec<WallpaperPresentationTarget>,
     pub state: WallpaperPresentationState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoPlayback {
+    pub wallpaper_id: String,
+    /// The most recent completion observed since this display joined the renderer.
+    pub finished_at: Option<Instant>,
+    /// A stopped video can be reused by a new display after its last completion.
+    pub terminal: bool,
 }
 
 /// Read-only view of a registered library.
@@ -708,6 +719,7 @@ pub struct Router {
     /// Fan-out channel for `RouterEvent`s. Always present; `send` errors
     /// when there are no subscribers are logged at debug and ignored.
     events_tx: broadcast::Sender<RouterEvent>,
+    playback_tx: watch::Sender<()>,
     /// Settings store used to resolve per-display fillmode/align when
     /// computing composition config. Set once at startup.
     settings: std::sync::OnceLock<Arc<SettingsStore>>,
@@ -755,10 +767,11 @@ impl Router {
 
     pub fn new(mgr: Arc<RendererManager>) -> Arc<Self> {
         let (events_tx, _) = broadcast::channel(128);
+        let (playback_tx, _) = watch::channel(());
         let (deadlines, mut deadline_events) = deadline::DeadlineScheduler::start();
         let router = Arc::new(Self {
             inner: TokioMutex::new(Inner {
-                table: RoutingTable::new(),
+                table: RoutingTable::with_binding_changes(playback_tx.clone()),
                 renderer_slots: HashMap::new(),
                 displays: HashMap::new(),
                 disconnected_assignments: HashMap::new(),
@@ -797,6 +810,7 @@ impl Router {
             lifecycle_lock: TokioMutex::new(()),
             mgr,
             events_tx,
+            playback_tx,
             settings: std::sync::OnceLock::new(),
             unbind_ack_notify: Notify::new(),
             deadlines,
@@ -1481,6 +1495,9 @@ impl Router {
                                             )
                                             .await;
                                     }
+                                    EventMsg::PlaybackCapabilities | EventMsg::PlaybackFinished { .. } => {
+                                        router.playback_tx.send_replace(());
+                                    }
                                     _ => {}
                                 },
                                 Err(RecvError::Closed) => {
@@ -1489,6 +1506,7 @@ impl Router {
                                 }
                                 Err(RecvError::Lagged(n)) => {
                                     log::warn!("router: renderer {rid} lagged {n} events");
+                                    router.playback_tx.send_replace(());
                                 }
                             }
                             router.refresh_runtime_health().await;
@@ -3001,6 +3019,46 @@ impl Router {
         }
     }
 
+    pub fn subscribe_playback(&self) -> watch::Receiver<()> {
+        self.playback_tx.subscribe()
+    }
+
+    pub async fn video_playback(
+        &self,
+        displays: &[DisplayId],
+    ) -> HashMap<DisplayId, VideoPlayback> {
+        let inner = self.inner.lock().await;
+        let mut snapshots = HashMap::new();
+        let mut result = HashMap::new();
+        for &display_id in displays {
+            let Some(link) = inner.table.active_link_for_display(display_id) else {
+                continue;
+            };
+            let snapshot = snapshots.entry(&link.renderer_id).or_insert_with(|| {
+                let slot = inner.renderer_slots.get(&link.renderer_id)?;
+                let handle = inner.table.get_renderer(&link.renderer_id)?;
+                if !matches!(
+                    slot.state,
+                    RendererLifecycleState::Running { generation, .. }
+                        if generation == handle.process_generation
+                ) {
+                    return None;
+                }
+                let playback = handle.video_playback()?;
+                Some(VideoPlayback {
+                    wallpaper_id: slot.wallpaper_id.clone()?,
+                    finished_at: playback.finished_at,
+                    terminal: playback.terminal,
+                })
+            });
+            if let Some(mut playback) = snapshot.clone() {
+                playback.finished_at = playback.finished_at.filter(|time| *time > link.bound_at);
+                result.insert(display_id, playback);
+            }
+        }
+        result
+    }
+
     pub async fn snapshot_wallpaper_presentations(
         self: &Arc<Self>,
     ) -> Vec<WallpaperPresentationInfo> {
@@ -4277,6 +4335,105 @@ mod tests {
         );
         inner.table.add_link("r1".into(), display.id);
         display.id
+    }
+
+    #[tokio::test]
+    async fn video_playback_tracks_current_bindings_and_process() {
+        let mgr = Arc::new(RendererManager::new_default());
+        let router = Router::new(mgr.clone());
+        let (video, _peer) = RendererHandle::test_stub_with_peer("r1", "video");
+        mgr.register_test_handle(video.clone()).await;
+        router.register_renderer(video.clone()).await;
+        let first = router.register_display(reg("DP-1", 1920, 1080)).await.id;
+        let second = router.register_display(reg("DP-2", 1920, 1080)).await.id;
+        let displays = [first, second];
+        {
+            let mut inner = router.inner.lock().await;
+            let slot = inner.renderer_slots.get_mut("r1").unwrap();
+            slot.wallpaper_id = Some("10".into());
+            slot.state = RendererLifecycleState::Running {
+                generation: video.process_generation,
+                activity: RendererActivity::Paused,
+            };
+        }
+        let mut changes = router.subscribe_playback();
+        assert!(router.video_playback(&displays).await.is_empty());
+        video.test_playback_event(EventMsg::PlaybackCapabilities);
+        tokio::time::timeout(Duration::from_secs(1), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let snapshots = router.video_playback(&displays).await;
+        assert_eq!(snapshots[&first].wallpaper_id, "10");
+        assert!(snapshots[&first].finished_at.is_none());
+
+        video.test_playback_event(EventMsg::PlaybackFinished {
+            sequence: 1,
+            terminal: 0,
+        });
+        tokio::time::timeout(Duration::from_secs(1), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let snapshots = router.video_playback(&displays).await;
+        assert!(snapshots[&first].finished_at.is_some());
+        assert_eq!(snapshots[&first], snapshots[&second]);
+
+        let rebound = router
+            .inner
+            .lock()
+            .await
+            .table
+            .add_link("r1".into(), second);
+        assert!(changes.has_changed().unwrap());
+        let snapshots = router.video_playback(&displays).await;
+        assert!(snapshots[&first].finished_at.is_some());
+        assert!(snapshots[&second].finished_at.is_none());
+        router
+            .inner
+            .lock()
+            .await
+            .table
+            .set_link_enabled(rebound, false);
+        assert!(!router.video_playback(&displays).await.contains_key(&second));
+
+        let mut next = RendererHandle::test_stub("r1", "video");
+        Arc::get_mut(&mut next).unwrap().process_generation = video.process_generation + 1;
+        next.test_playback_event(EventMsg::PlaybackCapabilities);
+        changes.borrow_and_update();
+        router.inner.lock().await.table.add_renderer(next.clone());
+        assert!(changes.has_changed().unwrap());
+        assert!(router.video_playback(&displays).await.is_empty());
+        {
+            let mut inner = router.inner.lock().await;
+            let slot = inner.renderer_slots.get_mut("r1").unwrap();
+            slot.state = RendererLifecycleState::Running {
+                generation: next.process_generation,
+                activity: RendererActivity::Playing,
+            };
+        }
+        video.test_playback_event(EventMsg::PlaybackFinished {
+            sequence: 2,
+            terminal: 1,
+        });
+        let current = router.video_playback(&displays).await;
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[&first].finished_at, None);
+        assert!(!current[&first].terminal);
+        next.test_playback_event(EventMsg::PlaybackFinished {
+            sequence: 1,
+            terminal: 1,
+        });
+        router
+            .inner
+            .lock()
+            .await
+            .table
+            .set_link_enabled(rebound, true);
+        let current = router.video_playback(&displays).await;
+        assert!(current[&first].finished_at.is_some());
+        assert!(current[&second].finished_at.is_none());
+        assert!(current[&second].terminal);
     }
 
     #[tokio::test]
@@ -6256,6 +6413,7 @@ mod tests {
             renderer_id: rid.to_string(),
             display_id: did,
             enabled: true,
+            bound_at: Instant::now(),
             projection: LinkProjection::Independent,
             src_rect: super::super::table::FULL_SRC,
             dst_rect: super::super::table::FULL_DST,

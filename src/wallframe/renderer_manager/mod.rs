@@ -404,12 +404,20 @@ pub struct RendererProgressSnapshot {
     pub last_frame_at: Option<Instant>,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct RendererPlayback {
+    sequence: u64,
+    pub finished_at: Option<Instant>,
+    pub terminal: bool,
+}
+
 struct RendererProgress {
     registered_at: Instant,
     bind_at: Option<Instant>,
     buffer_generation: Option<u64>,
     first_frame_at: Option<Instant>,
     last_frame_at: Option<Instant>,
+    playback: Option<RendererPlayback>,
 }
 
 impl RendererProgress {
@@ -420,7 +428,29 @@ impl RendererProgress {
             buffer_generation: None,
             first_frame_at: None,
             last_frame_at: None,
+            playback: None,
         }
+    }
+
+    fn apply_playback_event(&mut self, message: &EventMsg, received_at: Instant) -> bool {
+        match message {
+            EventMsg::PlaybackCapabilities if self.playback.is_none() => {
+                self.playback = Some(RendererPlayback::default());
+            }
+            EventMsg::PlaybackFinished { sequence, terminal } => {
+                let Some(playback) = &mut self.playback else {
+                    return false;
+                };
+                if *sequence <= playback.sequence || *terminal > 1 {
+                    return false;
+                }
+                playback.sequence = *sequence;
+                playback.finished_at = Some(received_at);
+                playback.terminal = *terminal == 1;
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn snapshot(&self) -> RendererProgressSnapshot {
@@ -595,6 +625,13 @@ impl RendererHandle {
                 first_frame_at: None,
                 last_frame_at: None,
             })
+    }
+
+    pub(super) fn video_playback(&self) -> Option<RendererPlayback> {
+        if self.wp_type != "video" {
+            return None;
+        }
+        self.progress.lock().ok()?.playback
     }
 
     /// Forget pacing samples. Called when playback transitions so a pause
@@ -2011,6 +2048,19 @@ impl RendererHandle {
             state.runtime_tags = runtime_tags;
         }
     }
+
+    pub(super) fn test_playback_event(&self, message: EventMsg) {
+        assert!(self
+            .progress
+            .lock()
+            .unwrap()
+            .apply_playback_event(&message, Instant::now()));
+        let _ = self.events.send(RendererEvent {
+            message,
+            pool_generation: None,
+            state_changed_fields: 0,
+        });
+    }
 }
 
 impl RendererHandle {
@@ -2858,11 +2908,10 @@ mod init_handshake_tests {
     // plus user_properties.
 
     #[test]
-    fn slim_init_carries_extent_and_settings_kv() {
-        // Init carries settings kv verbatim; callers own sourcing them from
-        // the settings store.
+    fn video_playback_init_negotiates_events() {
         let mut settings_in = HashMap::new();
         settings_in.insert("loop_file".to_string(), "inf".to_string());
+        settings_in.insert("waywallen.playback_events".to_string(), "0".to_string());
         let req = SpawnRequest {
             extras: HashMap::new(),
             wp_type: "video".into(),
@@ -2882,12 +2931,49 @@ mod init_handshake_tests {
                 assert_eq!(config.spawn_version, SPAWN_VERSION);
                 assert_eq!(
                     config.settings,
-                    vec![("loop_file".to_string(), "inf".to_string())]
+                    vec![
+                        ("loop_file".to_string(), "inf".to_string()),
+                        ("waywallen.playback_events".to_string(), "1".to_string()),
+                    ]
                 );
                 assert_eq!(config.user_properties, "");
             }
             other => panic!("expected ControlMsg::Init, got {other:?}"),
         }
+        let scene = SpawnRequest {
+            wp_type: "scene".into(),
+            ..req
+        };
+        let ControlMsg::Init { config } = build_init_msg(&scene, &def_legacy("scene")) else {
+            panic!("expected Init");
+        };
+        assert_eq!(
+            config.settings,
+            vec![("loop_file".to_string(), "inf".to_string())]
+        );
+    }
+
+    #[test]
+    fn video_playback_requires_capability_and_monotonic_sequence() {
+        let mut progress = RendererProgress::new();
+        let now = Instant::now();
+        let finished = |sequence, terminal| EventMsg::PlaybackFinished { sequence, terminal };
+        assert!(!progress.apply_playback_event(&finished(1, 0), now));
+        assert!(progress.playback.is_none());
+        assert!(progress.apply_playback_event(&EventMsg::PlaybackCapabilities, now));
+        assert!(!progress.apply_playback_event(&finished(0, 0), now));
+        assert!(!progress.apply_playback_event(&finished(2, 2), now));
+        assert_eq!(progress.playback.unwrap().finished_at, None);
+        assert!(progress.apply_playback_event(&finished(2, 0), now));
+        let later = now + Duration::from_secs(1);
+        assert!(!progress.apply_playback_event(&EventMsg::PlaybackCapabilities, later));
+        assert!(!progress.apply_playback_event(&finished(2, 1), later));
+        assert!(!progress.apply_playback_event(&finished(1, 1), later));
+        assert_eq!(progress.playback.unwrap().finished_at, Some(now));
+        assert!(!progress.playback.unwrap().terminal);
+        assert!(progress.apply_playback_event(&finished(3, 1), later));
+        assert_eq!(progress.playback.unwrap().finished_at, Some(later));
+        assert!(progress.playback.unwrap().terminal);
     }
 
     #[tokio::test]

@@ -12,7 +12,7 @@ pub use router::{
     PauseEffectState, PresentationConfig, PresentationSnapshot, PresentationState,
     RendererActivity, RendererExitSnapshot, RendererLifecycleState, RendererSnapshot,
     ResolvedConfigMember, ResolvedConfigTarget, Router, RouterEvent, RuntimeCondition,
-    RuntimeConditionKind, RuntimeConditionOrigin, WallpaperPresentationInfo,
+    RuntimeConditionKind, RuntimeConditionOrigin, VideoPlayback, WallpaperPresentationInfo,
     WallpaperPresentationState, WallpaperPresentationTarget, PAUSE_EFFECT_CAPS_KNOWN,
     TRANSITION_CAPS_KNOWN,
 };

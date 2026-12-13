@@ -25,6 +25,7 @@ export struct PlaylistEditDraft {
     PlaylistEditMode               mode { PlaylistEditMode::Sequential };
     u32                            interval_secs;
     bool                           synchronized_selection { true };
+    bool                           advance_on_video_end {};
     Vec<String>                    entry_ids;
     Option<PlaylistSmartSelection> smart;
 };
@@ -129,6 +130,7 @@ auto project(control::M_PlaylistSummary& playlist, control::M_PlaylistGetRespons
                         .mode                   = model_mode(playlist.f_mode),
                         .interval_secs          = playlist.f_interval_secs,
                         .synchronized_selection = playlist.f_synchronized_selection,
+                        .advance_on_video_end   = playlist.f_advance_on_video_end,
                         .entry_ids              = rstd::move(playlist.f_entry_ids),
                         .smart                  = rstd::move(selection) },
         .rows       = rstd::move(rows),
@@ -333,6 +335,7 @@ public:
             request->f_mode                   = wire_mode(draft.mode);
             request->f_interval_secs          = draft.interval_secs;
             request->f_synchronized_selection = draft.synchronized_selection;
+            request->f_advance_on_video_end   = draft.advance_on_video_end;
             request->f_source                 = rstd::move(source);
             write_ = Some(send(Payload::make_playlist_create(rstd::move(request))));
             changed();
@@ -345,6 +348,7 @@ public:
         request->f_mode                   = wire_mode(draft.mode);
         request->f_interval_secs          = draft.interval_secs;
         request->f_synchronized_selection = draft.synchronized_selection;
+        request->f_advance_on_video_end   = Some(bool(draft.advance_on_video_end));
         request->f_entry_ids              = rstd::move(draft.entry_ids);
         request->f_source                 = rstd::move(source);
         write_ = Some(send(Payload::make_playlist_update(rstd::move(request))));

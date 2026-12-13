@@ -118,6 +118,12 @@ int ww_bridge_recv_frame(int sock, uint16_t* opcode_out, uint8_t** body_out, siz
  * placement on every subsequent buffer negotiation. */
 int ww_bridge_send_ready(int sock, const waywallen_drm_node_t* drm_node);
 
+/* After Ready, advertise once if Init.settings includes waywallen.playback_events=1.
+ * Number completed playthroughs from 1 per connection. terminal is 0 on loop,
+ * 1 at non-looping EOF. */
+int ww_bridge_send_playback_capabilities(int sock);
+int ww_bridge_send_playback_finished(int sock, uint64_t sequence, uint32_t terminal);
+
 /* Emit `BindBuffers` carrying one DMA-BUF fd per flattened buffer plane.
  * `fds` must have exactly `pool->count * pool->format.plane_count` entries. */
 int ww_bridge_send_bind_buffers(int sock, const waywallen_buffer_pool_t* pool, const int* fds);

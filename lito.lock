@@ -698,6 +698,8 @@ dependencies = [
   "rstd-cppstd",
   "rstd-json",
   "rstd-log",
+  "rstd-std",
+  "rstd-test",
   "wavsen",
   "waywallen-plugin-common",
 ]

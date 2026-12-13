@@ -1464,6 +1464,7 @@ pub(super) fn playlist_display_status_to_pb(
         count: d.count,
         remaining_secs: d.remaining_secs,
         waiting: d.waiting,
+        waiting_for_video_end: d.waiting_for_video_end,
         error: d.error,
     }
 }

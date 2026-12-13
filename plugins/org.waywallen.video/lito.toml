@@ -9,7 +9,16 @@ sources = [
   "src/main.cpp",
   "src/entry.cppm",
   "src/entry.cpp",
+  "src/playback_events.cppm",
 ]
+
+[[test]]
+name = "video-playback-events"
+module = "waywallen.video.tests"
+sources = ["tests/main.cppm", "tests/playback_events.cpp", "src/playback_events.cppm"]
+
+[dev-dependencies.rstd-test]
+version = "0.1.9"
 
 [usage]
 threads = true
@@ -21,6 +30,9 @@ workspace = true
 workspace = true
 
 [dependencies.rstd-cppstd]
+workspace = true
+
+[dependencies.rstd-std]
 workspace = true
 
 [dependencies.rstd-json]

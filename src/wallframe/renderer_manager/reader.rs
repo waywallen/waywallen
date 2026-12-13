@@ -39,6 +39,19 @@ pub(super) fn run_reader(
         let mut event_pool_generation = None;
         let mut state_changed_fields = 0;
 
+        if matches!(
+            msg,
+            EventMsg::PlaybackCapabilities | EventMsg::PlaybackFinished { .. }
+        ) {
+            let received_at = Instant::now();
+            if !progress
+                .lock()
+                .is_ok_and(|mut state| state.apply_playback_event(&msg, received_at))
+            {
+                continue;
+            }
+        }
+
         if let EventMsg::SetEventSubscriptions { ref subscription } = msg {
             let applied = subscriptions.prepare(&id, subscription.revision, &subscription.kinds);
             let ack = ControlMsg::EventSubscriptionsApplied {

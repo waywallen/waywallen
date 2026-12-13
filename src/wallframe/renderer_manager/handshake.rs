@@ -2,6 +2,12 @@ use super::*;
 
 pub(crate) fn build_init_msg(req: &SpawnRequest, def: &RendererDef) -> ControlMsg {
     let mut settings_kv: HashMap<String, String> = req.settings.clone();
+    const PLAYBACK_EVENTS: &str = "waywallen.playback_events";
+    if req.wp_type == "video" {
+        settings_kv.insert(PLAYBACK_EVENTS.into(), "1".into());
+    } else {
+        settings_kv.remove(PLAYBACK_EVENTS);
+    }
 
     if def.settings.contains_key("test_pattern") && req.test_pattern {
         settings_kv.insert("test_pattern".to_string(), "1".to_string());

@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
+use tokio::sync::watch;
 
 use crate::wallframe::renderer_manager::{RendererHandle, RendererId};
 use crate::wallframe::scheduler::DisplayId;
@@ -58,6 +60,7 @@ pub struct Link {
     pub renderer_id: RendererId,
     pub display_id: DisplayId,
     pub enabled: bool,
+    pub(super) bound_at: Instant,
     pub projection: LinkProjection,
     /// Source rect in renderer texture space (use `FULL_SRC` for identity).
     pub src_rect: LinkSrcRect,
@@ -78,11 +81,25 @@ pub struct RoutingTable {
     links: HashMap<LinkId, Link>,
     by_display: HashMap<DisplayId, Vec<LinkId>>,
     by_renderer: HashMap<RendererId, Vec<LinkId>>,
+    binding_changes: Option<watch::Sender<()>>,
 }
 
 impl RoutingTable {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(super) fn with_binding_changes(changes: watch::Sender<()>) -> Self {
+        Self {
+            binding_changes: Some(changes),
+            ..Self::default()
+        }
+    }
+
+    fn bindings_changed(&self) {
+        if let Some(changes) = &self.binding_changes {
+            changes.send_replace(());
+        }
     }
 
     // ---------------------------------------------------------------
@@ -91,10 +108,13 @@ impl RoutingTable {
     pub fn add_renderer(&mut self, handle: Arc<RendererHandle>) {
         let id = handle.id.clone();
         self.renderers.insert(id, handle);
+        self.bindings_changed();
     }
 
     pub fn detach_renderer(&mut self, id: &str) -> Option<Arc<RendererHandle>> {
-        self.renderers.remove(id)
+        let handle = self.renderers.remove(id)?;
+        self.bindings_changed();
+        Some(handle)
     }
 
     /// Remove a renderer and the links pointing at it. Returns the
@@ -102,6 +122,7 @@ impl RoutingTable {
     pub fn remove_renderer(&mut self, id: &str) -> Vec<(LinkId, DisplayId)> {
         self.renderers.remove(id);
         let link_ids = self.by_renderer.remove(id).unwrap_or_default();
+        self.bindings_changed();
         let mut out = Vec::with_capacity(link_ids.len());
         for lid in link_ids {
             if let Some(link) = self.links.remove(&lid) {
@@ -182,6 +203,7 @@ impl RoutingTable {
             renderer_id: renderer_id.clone(),
             display_id,
             enabled,
+            bound_at: Instant::now(),
             projection,
             src_rect: FULL_SRC,
             dst_rect: FULL_DST,
@@ -192,6 +214,7 @@ impl RoutingTable {
         self.links.insert(id, link);
         self.by_display.entry(display_id).or_default().push(id);
         self.by_renderer.entry(renderer_id).or_default().push(id);
+        self.bindings_changed();
         id
     }
 
@@ -302,6 +325,10 @@ impl RoutingTable {
             return false;
         }
         link.enabled = enabled;
+        if enabled {
+            link.bound_at = Instant::now();
+        }
+        self.bindings_changed();
         true
     }
 
@@ -326,6 +353,7 @@ impl RoutingTable {
                 continue;
             };
             link.renderer_id = new_renderer_id.to_owned();
+            link.bound_at = Instant::now();
             displays.push(link.display_id);
         }
         self.by_renderer
@@ -334,6 +362,9 @@ impl RoutingTable {
             .extend(link_ids);
         displays.sort_unstable();
         displays.dedup();
+        if !displays.is_empty() {
+            self.bindings_changed();
+        }
         displays
     }
 
@@ -345,6 +376,7 @@ impl RoutingTable {
         if let Some(v) = self.by_renderer.get_mut(&link.renderer_id) {
             v.retain(|x| *x != link_id);
         }
+        self.bindings_changed();
         Some(link)
     }
 
@@ -357,6 +389,14 @@ impl RoutingTable {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    pub(super) fn active_link_for_display(&self, display_id: DisplayId) -> Option<&Link> {
+        self.by_display
+            .get(&display_id)?
+            .iter()
+            .filter_map(|id| self.links.get(id))
+            .find(|link| link.enabled)
     }
 
     pub fn links_for_renderer(&self, renderer_id: &str) -> Vec<Link> {
@@ -383,6 +423,9 @@ impl RoutingTable {
                 }
                 removed.push(link);
             }
+        }
+        if !removed.is_empty() {
+            self.bindings_changed();
         }
         removed
     }

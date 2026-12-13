@@ -641,6 +641,21 @@ async fn response_task_cancels_pending_dispatch() {
     ));
     while requests.join_next().await.is_some() {}
 }
+
+#[test]
+fn playlist_update_distinguishes_omitted_advance_on_video_end_from_false() {
+    use prost::Message;
+    for advance_on_video_end in [None, Some(false), Some(true)] {
+        let update = pb::PlaylistUpdateRequest {
+            id: 1,
+            advance_on_video_end,
+            ..Default::default()
+        };
+        let decoded = pb::PlaylistUpdateRequest::decode(update.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded.advance_on_video_end, advance_on_video_end);
+    }
+}
+
 #[test]
 fn smart_playlist_source_validation_and_roundtrip() {
     use crate::catalog::query::{HiddenFilter, WallpaperSelection};

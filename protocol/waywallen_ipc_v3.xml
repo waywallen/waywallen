@@ -440,4 +440,15 @@
     <arg name="result" type="render_target_outcome" tag="1"/>
   </event>
 
+  <!-- Only when init.settings contains waywallen.playback_events=1.
+       Send once after ready to opt in to playback completion reporting. -->
+  <event name="playback_capabilities" opcode="13"/>
+
+  <!-- One per completed playback, starting at sequence 1 on each connection.
+       terminal is 1 for a stopped stream, 0 when looping. -->
+  <event name="playback_finished" opcode="14">
+    <arg name="sequence" type="u64"/>
+    <arg name="terminal" type="u32"/>
+  </event>
+
 </protocol>

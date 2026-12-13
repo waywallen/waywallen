@@ -300,9 +300,31 @@ struct FormValidity {
 };
 
 [[vui::compose]]
-auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity valid, u32 count,
-          cx::State<Mode> choose_mode, cx::State<bool> choose_sync, Scalar width,
-          Option<cx::Element> rules, cx::Element sort) -> cx::Element {
+auto option_row(String title, String description, cx::State<bool> selection, bool enabled,
+                bool forced_on = false) -> cx::Element {
+    const auto theme = mat::current_theme();
+    return cx::Row {
+        cx::Column { label(title.as_str(), theme, Role::BodyLarge),
+                     label(description.as_str(), theme, Role::BodySmall, true) }
+            .gap(2)
+            .weight(1),
+        mat::switch_control({
+            .label     = title.clone(),
+            .checked   = forced_on || selection.get(),
+            .on_change = cx::Action<void(bool)> { [selection](bool value) {
+                (void)selection.set(value);
+            } },
+            .enabled = enabled && ! forced_on,
+        }),
+    }
+        .gap(12)
+        .cross_axis_alignment(Alignment::Center);
+}
+
+[[vui::compose]]
+auto form(Rc<Editors> editors, Mode mode, bool enabled, FormValidity valid, u32 count,
+          cx::State<Mode> choose_mode, cx::State<bool> choose_sync, cx::State<bool> choose_video_end,
+          Scalar width, Option<cx::Element> rules, cx::Element sort) -> cx::Element {
     const auto                    theme = mat::current_theme();
     Vec<mat::SegmentedButtonItem> items;
     items.push({ .key      = cx::Key { "sequential"_str },
@@ -344,24 +366,6 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
     auto       flow        = cx::flow_row(cx::elements({ rstd::move(modes), rstd::move(interval) }),
                                           { .column_spacing = 12, .row_spacing = 12 });
     const bool sequential  = mode == Mode::Sequential;
-    auto       description = sequential ? words::sequential_hint() : words::sync_hint();
-    auto       match =
-        cx::Row {
-            cx::Column { label(words::sync().as_str(), theme, Role::BodyLarge),
-                         label(description.as_str(), theme, Role::BodySmall, true) }
-                .gap(2)
-                .weight(1),
-            mat::switch_control({
-                .label     = words::sync(),
-                .checked   = sequential || sync,
-                .on_change = cx::Action<void(bool)> { [choose_sync](bool value) {
-                    (void)choose_sync.set(value);
-                } },
-                .enabled = enabled && ! sequential,
-            }),
-        }
-            .gap(12)
-            .cross_axis_alignment(Alignment::Center);
     auto count_label = rstd::format("{}", count);
     auto header =
         cx::Row {
@@ -392,7 +396,10 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
     });
     if (rules) content.push(rstd::move(rules).unwrap());
     content.push(rstd::move(flow));
-    content.push(rstd::move(match));
+    content.push(option_row(words::advance_on_video_end(), words::advance_on_video_end_hint(),
+                            choose_video_end, enabled));
+    content.push(option_row(words::sync(), sequential ? words::sequential_hint() : words::sync_hint(),
+                            choose_sync, enabled, sequential));
     content.push(rstd::move(header));
     content.push(rstd::move(divider));
     return cx::column(rstd::move(content)).style(NodeStyleBuilder {}.width(width).gap(12).build());
@@ -552,6 +559,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     });
     const auto editors      = cx::require(editor_state.get())->clone();
     const auto sync_key     = rstd::format("playlist-sync-{}", state->draft_generation);
+    const auto video_key    = rstd::format("playlist-video-end-{}", state->draft_generation);
     const auto order_key    = rstd::format("playlist-order-{}", state->draft_generation);
     const auto mode_key     = rstd::format("playlist-mode-{}", state->draft_generation);
     const auto smart_key    = rstd::format("playlist-smart-sort-{}", state->draft_generation);
@@ -559,6 +567,8 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     const auto reset_key    = rstd::format("playlist-smart-reset-{}", state->draft_generation);
     const auto selection =
         cx::state(cx::Key { sync_key.as_str() }, data->baseline.synchronized_selection);
+    const auto choose_video_end =
+        cx::state(cx::Key { video_key.as_str() }, data->baseline.advance_on_video_end);
     const auto order =
         cx::state(cx::Key { order_key.as_str() }, make_order(data->baseline.entry_ids.clone()));
     const auto choose = cx::state(cx::Key { mode_key.as_str() }, data->baseline.mode);
@@ -578,6 +588,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     auto smart_query = smart_order.get().with_rules(*rules_value.value);
     const auto mode         = choose.get();
     const auto sync         = selection.get();
+    const auto video_end    = choose_video_end.get();
     const auto ids          = order.get();
     const auto name         = cx::snapshot(editors->name.value());
     const auto hours        = cx::snapshot(editors->hours.value());
@@ -596,6 +607,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     const bool changed =
         ! valid || data->baseline.id == i64() || raw_seconds != data->baseline.interval_secs ||
         mode != data->baseline.mode || sync != data->baseline.synchronized_selection ||
+        video_end != data->baseline.advance_on_video_end ||
         name.value().text.text() != data->baseline.name.as_str() ||
         ! same_ids(*ids.ids, data->baseline.entry_ids) ||
         (data->baseline.smart && smart_query != *data->baseline.smart);
@@ -604,6 +616,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     mat::ClickAction reset { [editors = editors.clone(),
                               data    = data.clone(),
                               selection,
+                              choose_video_end,
                               order,
                               choose,
                               smart_order,
@@ -614,6 +627,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
         editors.get()->reset(data->baseline);
         (void)choose.set(data->baseline.mode);
         (void)selection.set(data->baseline.synchronized_selection);
+        (void)choose_video_end.set(data->baseline.advance_on_video_end);
         (void)order.set(make_order(data->baseline.entry_ids.clone(), version + u64(1)));
         if (data->baseline.smart) {
             (void)smart_order.set(SmartOrdering(data->baseline));
@@ -625,6 +639,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
                                     title = String::make(name.value().text.text()),
                                     mode,
                                     sync,
+                                    video_end,
                                     final_seconds,
                                     ids,
                                     smart  = smart_query.clone(),
@@ -635,6 +650,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
                  .mode                   = mode,
                  .interval_secs          = final_seconds,
                  .synchronized_selection = sync,
+                 .advance_on_video_end   = video_end,
                  .entry_ids              = ids.ids->clone(),
                  .smart = data->smart ? Some(smart.clone()) : None<PlaylistSmartSelection>() });
     } };
@@ -669,7 +685,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     cx::LazyContent content;
     // The form's anchors retire with its lazy item; its draft lives in the editor.
     cx::require(content.item(
-        [editors, mode, sync, enabled, count, choose, selection, width, window,
+        [editors, mode, enabled, count, choose, selection, choose_video_end, width, window,
                       fields = FormValidity { bool(hv), bool(mv), bool(sv) },
                       smart = data->baseline.smart.is_some(), smart_order, rule_draft,
                       filter_options, generation = state->draft_generation, reset_serial]
@@ -690,8 +706,8 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
                     }.gap(8));
                     sort = smart_sort(smart_order, enabled);
                 }
-                return form(editors, mode, sync, enabled, fields, count, choose, selection, width,
-                            rstd::move(rules), rstd::move(sort));
+                return form(editors, mode, enabled, fields, count, choose, selection, choose_video_end,
+                            width, rstd::move(rules), rstd::move(sort));
             },
         Some(cx::Key { "playlist-edit-form"_str })));
     cx::require(content.items(

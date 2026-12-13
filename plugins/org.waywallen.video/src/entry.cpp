@@ -21,6 +21,7 @@ import waywallen.bridge;
 import waywallen.plugin.audio_clock;
 import waywallen.plugin.frame_rate_limit;
 import waywallen.plugin.run_loop;
+import waywallen.video.playback_events;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -29,6 +30,7 @@ using LoopStep  = waywallen::plugin::LoopStep;
 using ExitCause = waywallen::plugin::ExitCause;
 using Instant   = rstd::time::Instant;
 using Duration  = rstd::time::Duration;
+using wavsen::video::NextFrame;
 
 namespace
 {
@@ -773,40 +775,46 @@ void sync_audio_state(wavsen::audio::AvPlayer* av_player, AudioRuntime& audio, b
     }
 }
 
-// --selftest: open a video, decode frames, run YuvToRgba against
-// throw-away VkImages we allocate ourselves. Validates that the GPU
-// pipeline (device, shader compile/load, descriptor set, queue submit)
-// works on this box before relying on the renderer in a real shell. No
-// IPC, no daemon — strictly local. Returns 0 on success.
 struct RetainedFrame {
     rstd::Option<wavsen::video::VkFrameLease>    vk;
     rstd::Option<wavsen::video::VaapiFrameLease> vaapi;
     wavsen::video::Nv12Frame                     sw;
     bool                                         valid {};
+
+    auto pts() const -> rstd::f64 {
+        if (vk) return vk->info().pts_seconds;
+        if (vaapi) return vaapi->view().pts_seconds;
+        return sw.pts_seconds;
+    }
 };
 
-bool read_retained_frame(wavsen::video::VideoDecoder& decoder, RetainedFrame& frame) {
+auto decode_frame(wavsen::video::VideoDecoder& decoder, RetainedFrame& frame)
+    -> rstd::Result<NextFrame, wavsen::video::Error> {
+    using wavsen::video::Error;
     using wavsen::video::FrameKind;
     switch (decoder.kind()) {
     case FrameKind::VulkanShared: {
         auto pulled = decoder.next_vk_frame();
-        if (pulled.is_err()) return false;
-        frame.vk           = rstd::move(pulled).unwrap().frame;
-        return frame.valid = frame.vk.is_some();
+        if (pulled.is_err()) return rstd::Err(rstd::move(pulled).unwrap_err());
+        auto value = rstd::move(pulled).unwrap();
+        if (value.status != NextFrame::Eof && ! value.frame)
+            return rstd::Err(Error("Vulkan decode returned no frame lease"_str));
+        frame.vk = rstd::move(value.frame);
+        return rstd::Ok(value.status);
     }
     case FrameKind::VaapiDrm: {
         auto pulled = decoder.next_vaapi_frame();
-        if (pulled.is_err()) return false;
-        frame.vaapi        = rstd::move(pulled).unwrap().frame;
-        return frame.valid = frame.vaapi.is_some();
+        if (pulled.is_err()) return rstd::Err(rstd::move(pulled).unwrap_err());
+        auto value = rstd::move(pulled).unwrap();
+        if (value.status != NextFrame::Eof && ! value.frame)
+            return rstd::Err(Error("VAAPI decode returned no surface lease"_str));
+        frame.vaapi = rstd::move(value.frame);
+        return rstd::Ok(value.status);
     }
-    case FrameKind::Sw: {
-        auto pulled        = decoder.next_frame(frame.sw);
-        return frame.valid = pulled.is_ok() && pulled.unwrap() != wavsen::video::NextFrame::Eof;
+    case FrameKind::Sw: return decoder.next_frame(frame.sw);
+    case FrameKind::VideoToolbox: break;
     }
-    case FrameKind::VideoToolbox: return false;
-    }
-    return false;
+    return rstd::Err(Error("VideoToolbox frames are unsupported by the Vulkan bridge"_str));
 }
 
 auto convert_retained(wavsen::video::YuvToRgba& yuv, const ww_pool_slot_t& slot,
@@ -869,9 +877,13 @@ bool apply_video_target(HostState& host, wavsen::video::VideoDecoder& decoder,
         }
         host.target_revision = config.revision;
         result.status        = 2;
-        if (! frame.valid && ! read_retained_frame(decoder, frame)) {
-            message = "decode initial frame failed";
-            return false;
+        if (! frame.valid) {
+            auto pulled = decode_frame(decoder, frame);
+            if (pulled.is_err() || pulled.unwrap() == NextFrame::Eof) {
+                message = "decode initial frame failed";
+                return false;
+            }
+            frame.valid = true;
         }
         if (yuv.drain_submissions(rstd::u64(1'000'000'000)).is_err() ||
             yuv.invalidate_targets().is_err()) {
@@ -948,6 +960,7 @@ bool apply_video_target(HostState& host, wavsen::video::VideoDecoder& decoder,
     return applied;
 }
 
+// Decode and convert into temporary VkImages without IPC.
 int run_selftest(const Options& opt) {
     if (opt.video_path.empty()) {
         rstd_error("waywallen-video-renderer: --selftest needs a video path");
@@ -1235,6 +1248,7 @@ int run(int argc, char** argv) {
     }
     // Video path arrives via CLI argv `--path` (already in
     // opt.video_path). Init carries only the resolved settings kv.
+    waywallen::video::PlaybackEvents playback(kv_get(init.settings, "waywallen.playback_events"));
     if (const char* v = kv_get(init.settings, "fps")) set_fps(host, v);
     if (const char* v = kv_get(init.settings, "loop_file")) {
         opt.loop_file = ! (std::strcmp(v, "no") == 0);
@@ -1501,6 +1515,8 @@ int run(int argc, char** argv) {
         rc != 0)
         die("ww_bridge_pool_advertise_caps failed: " + std::to_string(rc));
 
+    if (playback.enabled() && ww_bridge_send_playback_capabilities(host.sock) != 0)
+        die("send playback capabilities failed");
     publish_clear_color(host, host.scheme_color);
     publish_hwdec_tag(host, decoder->get()->kind());
     if (automatic && ww_bridge_send_render_target_capabilities(host.sock, &host.target_caps) != 0)
@@ -1525,7 +1541,7 @@ int run(int argc, char** argv) {
                 raw, static_cast<double>(host.playback_rate.load(std::memory_order_acquire))));
         });
     }
-    wavsen::video::Nv12Frame frame;
+    RetainedFrame            decoded;
     rstd::f64                prev_pts { -1.0 }; // for loop-boundary detection (PTS regression)
     rstd::f64                last_submitted_pts { -1.0 };
     rstd::f64                pause_resume_pts { -1.0 };
@@ -1544,13 +1560,16 @@ int run(int argc, char** argv) {
                 if (! negotiated && ! (automatic ? host.target_pending : host.neg_pending))
                     return LoopStep::wait();
                 if (host.target_pending) {
-                    auto config         = host.target_config;
+                    auto       config  = host.target_config;
+                    const bool initial = ! negotiated || ! retained.valid;
                     host.target_pending = false;
                     if (apply_video_target(host, **decoder, *yuv, retained, config)) {
                         submitted_since_negotiate = true;
-                        last_submitted_pts = retained.vk      ? retained.vk->info().pts_seconds
-                                             : retained.vaapi ? retained.vaapi->view().pts_seconds
-                                                              : retained.sw.pts_seconds;
+                        last_submitted_pts        = retained.pts();
+                        if (initial && playback.enabled()) {
+                            playback.submitted();
+                            (void)presenter.schedule_frame(last_submitted_pts);
+                        }
                     }
                     return LoopStep::again();
                 }
@@ -1682,6 +1701,8 @@ int run(int argc, char** argv) {
                             host.events->request_stop(ExitCause::Failure);
                             return LoopStep::again();
                         }
+                        playback.reopen();
+                        decoded  = RetainedFrame {};
                         decoder  = rstd::Some(std::move(re_res).unwrap());
                         retained = RetainedFrame {};
                         frame_rate_limit.reset();
@@ -1698,8 +1719,12 @@ int run(int argc, char** argv) {
                 }
             }
 
-            if (paused_now && submitted_since_negotiate) {
-                if (frame_request != 0) {
+            const double rate     = presenter.playback_rate().to_primitive();
+            const auto   deadline = playback.pending()
+                                        ? playback.update(Instant::now(), paused_now, rate)
+                                        : None<Instant>();
+            if (paused_now && (submitted_since_negotiate || playback.pending())) {
+                if (frame_request != 0 && submitted_since_negotiate) {
                     if (! republish_latest(host, frame_request)) {
                         host.events->request_stop(ExitCause::Failure);
                         return LoopStep::again();
@@ -1710,53 +1735,37 @@ int run(int argc, char** argv) {
                                                                   : None<Instant>());
             }
 
-            rstd::f64  frame_pts { -1.0 };
-            const auto fkind = decoder->get()->kind();
-            if (fkind == wavsen::video::FrameKind::VideoToolbox) {
-                rstd_error("waywallen-video-renderer: VideoToolbox frames are unsupported by the "
-                           "Vulkan bridge");
-                host.events->request_stop(ExitCause::Failure);
-                return LoopStep::again();
-            }
-            rstd::Option<wavsen::video::VkFrameLease>                    vulkan_frame;
-            rstd::Option<wavsen::video::VaapiFrameLease>                 vaapi_frame;
-            rstd::Result<wavsen::video::NextFrame, wavsen::video::Error> fs_res =
-                rstd::Ok(wavsen::video::NextFrame::Ok);
-            switch (fkind) {
-            case wavsen::video::FrameKind::VideoToolbox: break;
-            case wavsen::video::FrameKind::VulkanShared: {
-                auto pulled = decoder->get()->next_vk_frame();
-                if (pulled.is_err()) {
-                    fs_res = rstd::Err(rstd::move(pulled).unwrap_err());
-                } else {
-                    auto value   = rstd::move(pulled).unwrap();
-                    fs_res       = rstd::Ok(value.status);
-                    vulkan_frame = rstd::move(value.frame);
+            NextFrame fs;
+            if (playback.pending()) {
+                if (deadline) return LoopStep::wait_until(*deadline);
+                fs = playback.finish();
+                if (ww_bridge_send_playback_finished(
+                        host.sock, playback.sequence(), fs == NextFrame::Eof) != 0) {
+                    rstd_error("waywallen-video-renderer: send playback finished failed");
+                    host.events->request_stop(ExitCause::Failure);
+                    return LoopStep::again();
                 }
-                break;
-            }
-            case wavsen::video::FrameKind::VaapiDrm: {
-                auto pulled = decoder->get()->next_vaapi_frame();
+            } else {
+                auto pulled = decode_frame(**decoder, decoded);
                 if (pulled.is_err()) {
-                    fs_res = rstd::Err(rstd::move(pulled).unwrap_err());
-                } else {
-                    auto value  = rstd::move(pulled).unwrap();
-                    fs_res      = rstd::Ok(value.status);
-                    vaapi_frame = rstd::move(value.frame);
+                    rstd_error("waywallen-video-renderer: decode error (hwdec={}): {}",
+                               hwdec_label(hwaccel),
+                               std::move(pulled).unwrap_err().message.as_str());
+                    host.events->request_stop(ExitCause::Failure);
+                    return LoopStep::again();
                 }
-                break;
+                fs = std::move(pulled).unwrap();
+                if (playback.completes(fs)) {
+                    // A paused renderer may have submitted its only frame before resuming.
+                    if (resumed_now) (void)presenter.schedule_frame(last_submitted_pts);
+                    auto duration = decoder->get()->duration();
+                    auto end      = duration ? presenter.schedule_frame(*duration).deadline
+                                             : None<Instant>();
+                    playback.begin(fs, end, Instant::now(), rate);
+                    return LoopStep::again();
+                }
             }
-            case wavsen::video::FrameKind::Sw: fs_res = decoder->get()->next_frame(frame); break;
-            }
-            if (fs_res.is_err()) {
-                rstd_error("waywallen-video-renderer: decode error (hwdec={}): {}",
-                           hwdec_label(hwaccel),
-                           std::move(fs_res).unwrap_err().message.as_str());
-                host.events->request_stop(ExitCause::Failure);
-                return LoopStep::again();
-            }
-            const auto fs = std::move(fs_res).unwrap();
-            if (fs == wavsen::video::NextFrame::Eof) {
+            if (fs == NextFrame::Eof) {
                 if (frame_request != 0 && submitted_since_negotiate) {
                     if (! republish_latest(host, frame_request)) {
                         host.events->request_stop(ExitCause::Failure);
@@ -1767,27 +1776,12 @@ int run(int argc, char** argv) {
                 rstd_info("waywallen-video-renderer: clean EOF (loop=off); idling until shutdown");
                 return LoopStep::wait();
             }
-            const bool decoder_looped = fs == wavsen::video::NextFrame::Looped;
-            switch (fkind) {
-            case wavsen::video::FrameKind::VideoToolbox: break;
-            case wavsen::video::FrameKind::VulkanShared:
-                if (vulkan_frame.is_none()) {
-                    rstd_error("waywallen-video-renderer: Vulkan decode returned no frame lease");
-                    host.events->request_stop(ExitCause::Failure);
-                    return LoopStep::again();
-                }
-                frame_pts = vulkan_frame->info().pts_seconds;
-                break;
-            case wavsen::video::FrameKind::VaapiDrm:
-                if (vaapi_frame.is_none()) {
-                    rstd_error("waywallen-video-renderer: VAAPI decode returned no surface lease");
-                    host.events->request_stop(ExitCause::Failure);
-                    return LoopStep::again();
-                }
-                frame_pts = vaapi_frame->view().pts_seconds;
-                break;
-            case wavsen::video::FrameKind::Sw: frame_pts = frame.pts_seconds; break;
-            }
+            const auto fkind          = decoder->get()->kind();
+            const bool decoder_looped = fs == NextFrame::Looped;
+            const auto frame_pts      = decoded.pts();
+            auto       vulkan_frame   = decoded.vk.take();
+            auto       vaapi_frame    = decoded.vaapi.take();
+            auto&      frame          = decoded.sw;
 
             const bool pts_regressed = frame_pts >= rstd::f64() && prev_pts >= rstd::f64() &&
                                        frame_pts + rstd::f64(0.5) < prev_pts;
@@ -1978,6 +1972,7 @@ int run(int argc, char** argv) {
                 return LoopStep::again();
             }
             frame_rate_limit.submitted(frame_pts.to_primitive(), frame_fps, frame_rate);
+            playback.submitted();
             submitted_since_negotiate = true;
             if (automatic) {
                 if (fkind == wavsen::video::FrameKind::Sw) {

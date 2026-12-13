@@ -1,16 +1,19 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::{watch, Mutex};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 use super::cursor::PlaylistCursor;
 use super::port::{ApplyAssignment, ApplyPort, ApplyRequest, ApplySource, Target, TargetId};
 use crate::error::{Error, Result};
-use crate::playback::rotation::{make_handle, RotationConfig, RotationHandle};
 use crate::playback::Mode;
 use crate::wallframe::scheduler::DisplayId;
+
+mod rotation;
+use rotation::{run_playlist_rotator, Clock};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Definition {
@@ -18,8 +21,19 @@ pub struct Definition {
     pub mode: Mode,
     pub interval_secs: u32,
     pub synchronized_selection: bool,
+    pub advance_on_video_end: bool,
     pub items: Vec<String>,
     pub keep_empty: bool,
+}
+
+impl Definition {
+    fn synchronized(&self) -> bool {
+        self.mode == Mode::Sequential || self.synchronized_selection
+    }
+
+    fn shared_timing(&self) -> bool {
+        !self.advance_on_video_end || self.synchronized()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -41,6 +55,7 @@ pub struct DisplayStatus {
     pub count: u32,
     pub remaining_secs: u32,
     pub waiting: bool,
+    pub waiting_for_video_end: bool,
     pub error: String,
 }
 
@@ -59,6 +74,7 @@ impl RefreshTicket {
 struct SessionTarget {
     display_ids: Vec<DisplayId>,
     cursor: PlaylistCursor,
+    clock: Clock,
     current: Option<String>,
 }
 
@@ -66,6 +82,7 @@ struct SessionData {
     definition: Definition,
     seed: u64,
     synchronized_cursor: PlaylistCursor,
+    shared_clock: Clock,
     targets: BTreeMap<TargetId, SessionTarget>,
     error: String,
 }
@@ -75,16 +92,13 @@ impl SessionData {
         let synchronized_cursor =
             PlaylistCursor::new(definition.items.clone(), definition.mode, seed);
         Self {
+            shared_clock: Clock::new(&definition),
             definition,
             seed,
             synchronized_cursor,
             targets: BTreeMap::new(),
             error: String::new(),
         }
-    }
-
-    fn synchronized(&self) -> bool {
-        self.definition.mode == Mode::Sequential || self.definition.synchronized_selection
     }
 
     fn target_seed(&self, target_id: &TargetId) -> u64 {
@@ -150,7 +164,7 @@ impl SessionData {
             self.target_seed(&target.id),
         );
         let resume_id = Self::resume_for(&target, resume_by_display);
-        let current = if self.synchronized() {
+        let current = if self.definition.synchronized() {
             if self.synchronized_cursor.current.is_none() {
                 match resume_id {
                     Some(id) if self.synchronized_cursor.set_current(&id) => {}
@@ -185,6 +199,7 @@ impl SessionData {
                 display_ids: target.display_ids,
                 cursor,
                 current,
+                clock: Clock::new(&self.definition),
             },
         );
         (assignment, Vec::new())
@@ -203,11 +218,20 @@ impl SessionData {
     }
 
     fn step_assignments(&mut self, delta: i32) -> Vec<ApplyAssignment> {
+        self.reset_clocks();
+        self.step_matching(delta, |_| true)
+    }
+
+    fn step_matching(
+        &mut self,
+        delta: i32,
+        selected: impl Fn(&TargetId) -> bool,
+    ) -> Vec<ApplyAssignment> {
         if self.targets.is_empty() {
             return Vec::new();
         }
         let mut selections = Vec::new();
-        if self.synchronized() {
+        if self.definition.synchronized() {
             let Some(entry_id) = self.synchronized_cursor.next(delta) else {
                 return Vec::new();
             };
@@ -218,6 +242,9 @@ impl SessionData {
             }
         } else {
             for (target_id, target) in &mut self.targets {
+                if !selected(target_id) {
+                    continue;
+                }
                 if let Some(entry_id) = target.cursor.next(delta) {
                     target.current = Some(entry_id.clone());
                     selections.push((entry_id, target_id.clone()));
@@ -231,6 +258,7 @@ impl SessionData {
         if !self.synchronized_cursor.set_current(entry_id) {
             return Vec::new();
         }
+        self.reset_clocks();
         let mut selections = Vec::new();
         for (target_id, target) in &mut self.targets {
             target.cursor.set_current(entry_id);
@@ -241,6 +269,10 @@ impl SessionData {
     }
 
     fn reconfigure(&mut self, definition: Definition) -> Vec<ApplyAssignment> {
+        let interval_changed = self.definition.interval_secs != definition.interval_secs;
+        let reset_clocks = self.definition.advance_on_video_end != definition.advance_on_video_end
+            || self.definition.items.is_empty() != definition.items.is_empty()
+            || self.definition.shared_timing() != definition.shared_timing();
         let previous_shared = self.synchronized_cursor.current.clone().or_else(|| {
             self.targets
                 .values()
@@ -264,6 +296,7 @@ impl SessionData {
                 .as_deref()
                 .is_some_and(|entry_id| cursor.set_current(entry_id));
             if !current_valid {
+                target.clock = Clock::new(&definition);
                 target.current = cursor.first();
                 invalid_targets.push(target_id.clone());
             }
@@ -271,8 +304,14 @@ impl SessionData {
         }
         self.definition = definition;
         self.synchronized_cursor = synchronized_cursor;
+        let replace_shared = !shared_valid || !invalid_targets.is_empty();
+        if reset_clocks || (self.definition.shared_timing() && replace_shared) {
+            self.reset_clocks();
+        } else if interval_changed {
+            self.reschedule_intervals();
+        }
         let mut selections = Vec::new();
-        if self.synchronized() && (!shared_valid || !invalid_targets.is_empty()) {
+        if self.definition.synchronized() && replace_shared {
             if let Some(entry_id) = self.synchronized_cursor.current.clone() {
                 for (target_id, target) in &mut self.targets {
                     target.current = Some(entry_id.clone());
@@ -280,7 +319,7 @@ impl SessionData {
                     selections.push((entry_id.clone(), target_id.clone()));
                 }
             }
-        } else if !self.synchronized() {
+        } else if !self.definition.synchronized() {
             for target_id in invalid_targets {
                 if let Some(target) = self.targets.get(&target_id) {
                     if let Some(entry_id) = &target.current {
@@ -327,8 +366,7 @@ fn merge_assignments(assignments: Vec<ApplyAssignment>) -> Vec<ApplyAssignment> 
 
 struct PlaylistSession {
     data: Arc<Mutex<SessionData>>,
-    handle: RotationHandle,
-    deadline: Arc<std::sync::Mutex<Option<Instant>>>,
+    changed: watch::Sender<()>,
     task: JoinHandle<()>,
 }
 
@@ -339,26 +377,17 @@ impl PlaylistSession {
             .map(|duration| duration.as_nanos() as u64)
             .unwrap_or(1)
             .max(1);
-        let interval_secs = if definition.items.is_empty() {
-            0
-        } else {
-            definition.interval_secs
-        };
         let data = Arc::new(Mutex::new(SessionData::new(definition, seed)));
-        let (handle, receiver) = make_handle();
-        handle.set_interval(interval_secs);
-        let deadline = Arc::new(std::sync::Mutex::new(None));
+        let (changed, receiver) = watch::channel(());
         let task = tokio::spawn(run_playlist_rotator(
             data.clone(),
-            deadline.clone(),
             apply,
             receiver,
             shutdown,
         ));
         Self {
             data,
-            handle,
-            deadline,
+            changed,
             task,
         }
     }
@@ -419,6 +448,7 @@ impl Engine {
         let empty = {
             let mut data = session.data.lock().await;
             data.remove_display(&target_id, display_id);
+            session.changed.send_replace(());
             data.targets.is_empty()
         };
         if empty {
@@ -498,10 +528,10 @@ impl Engine {
             }
         };
 
-        let (mut assignments, stale_displays, definition_changed, interval_changed) = {
+        let (mut assignments, stale_displays) = {
             let mut data = session.data.lock().await;
-            let old_definition = data.definition.clone();
-            let mut assignments = if created || old_definition == definition {
+            let definition_changed = !created && data.definition != definition;
+            let mut assignments = if !definition_changed {
                 Vec::new()
             } else {
                 data.reconfigure(definition.clone())
@@ -514,12 +544,10 @@ impl Engine {
                 stale_displays.extend(stale);
             }
             assignments.extend(group_assignments(selections));
-            (
-                assignments,
-                stale_displays,
-                old_definition != definition,
-                old_definition.interval_secs != definition.interval_secs,
-            )
+            if definition_changed && !definition.advance_on_video_end {
+                data.reset_clocks();
+            }
+            (assignments, stale_displays)
         };
         assignments = merge_assignments(assignments);
 
@@ -542,16 +570,7 @@ impl Engine {
                 }
             }
         }
-        if !created {
-            session.handle.set_interval(if definition.items.is_empty() {
-                0
-            } else {
-                definition.interval_secs
-            });
-            if definition_changed && !interval_changed {
-                session.handle.kick();
-            }
-        }
+        session.changed.send_replace(());
         let incoming_displays = desired.keys().copied().collect::<Vec<_>>();
         drop(operation);
 
@@ -649,6 +668,7 @@ impl Engine {
                     .insert(*display_id, (playlist_id, target.id.clone()));
             }
         }
+        session.changed.send_replace(());
         drop(operation);
         apply
             .apply(ApplyRequest {
@@ -683,7 +703,7 @@ impl Engine {
         if assignments.is_empty() {
             return Ok(());
         }
-        session.handle.kick();
+        session.changed.send_replace(());
         drop(operation);
         apply
             .apply(ApplyRequest {
@@ -711,7 +731,7 @@ impl Engine {
         let mut assignments = Vec::new();
         for session in &sessions {
             assignments.extend(session.data.lock().await.step_assignments(delta));
-            session.handle.kick();
+            session.changed.send_replace(());
         }
         let assignments = merge_assignments(assignments);
         drop(operation);
@@ -740,16 +760,19 @@ impl Engine {
         let now = Instant::now();
         let mut statuses = Vec::new();
         for session in sessions {
-            let remaining_secs = session
-                .deadline
-                .lock()
-                .unwrap()
-                .map(|deadline| deadline.saturating_duration_since(now).as_secs() as u32)
-                .unwrap_or(0);
             let data = session.data.lock().await;
             let interval_secs = data.definition.interval_secs;
-            let synchronized = data.synchronized();
+            let synchronized = data.definition.synchronized();
             for target in data.targets.values() {
+                let clock = if data.definition.shared_timing() {
+                    &data.shared_clock
+                } else {
+                    &target.clock
+                };
+                let remaining_secs = clock
+                    .deadline()
+                    .map(|deadline| deadline.saturating_duration_since(now).as_secs() as u32)
+                    .unwrap_or(0);
                 let position = if synchronized {
                     data.synchronized_cursor.pos as u32
                 } else {
@@ -765,6 +788,7 @@ impl Engine {
                         position,
                         count: data.definition.items.len() as u32,
                         remaining_secs,
+                        waiting_for_video_end: clock.waiting_for_video_end(),
                         waiting: data.definition.keep_empty && data.definition.items.is_empty(),
                         error: data.error.clone(),
                     });
@@ -783,6 +807,9 @@ impl Engine {
         let _operation = self.operations.lock().await;
         let mut state = self.state.lock().await;
         state.by_display.clear();
+        for session in state.by_playlist.values() {
+            session.task.abort();
+        }
         state.by_playlist.clear();
     }
 
@@ -792,6 +819,7 @@ impl Engine {
         let Some(session) = session else {
             return Vec::new();
         };
+        session.task.abort();
         let display_ids = session.data.lock().await.display_ids();
         self.state
             .lock()
@@ -890,6 +918,7 @@ impl Engine {
             }
         }
         if definition.items.is_empty() && !definition.keep_empty {
+            session.task.abort();
             let display_ids = session.data.lock().await.display_ids();
             {
                 let mut state = self.state.lock().await;
@@ -905,15 +934,8 @@ impl Engine {
         if old_definition == definition {
             return Ok(Vec::new());
         }
-        let assignments = session.data.lock().await.reconfigure(definition.clone());
-        session.handle.set_interval(if definition.items.is_empty() {
-            0
-        } else {
-            definition.interval_secs
-        });
-        if !assignments.is_empty() && old_definition.interval_secs == definition.interval_secs {
-            session.handle.kick();
-        }
+        let assignments = session.data.lock().await.reconfigure(definition);
+        session.changed.send_replace(());
         drop(operation);
         apply
             .apply(ApplyRequest {
@@ -935,75 +957,20 @@ impl Engine {
             .cloned()
         {
             let mut data = session.data.lock().await;
-            data.definition.interval_secs = interval_secs;
-            session
-                .handle
-                .set_interval(if data.definition.items.is_empty() {
-                    0
-                } else {
-                    interval_secs
-                });
-        }
-    }
-}
-
-async fn run_playlist_rotator(
-    data: Arc<Mutex<SessionData>>,
-    deadline: Arc<std::sync::Mutex<Option<Instant>>>,
-    apply: ApplyPort,
-    mut config: watch::Receiver<RotationConfig>,
-    mut shutdown: watch::Receiver<bool>,
-) {
-    let mut scheduled_deadline = None;
-    loop {
-        let current = *config.borrow();
-        if current.interval_secs == 0 {
-            scheduled_deadline = None;
-            *deadline.lock().unwrap() = None;
-            tokio::select! {
-                _ = config.changed() => continue,
-                changed = shutdown.changed() => if changed.is_err() || *shutdown.borrow() { break },
-            }
-        } else {
-            let duration = Duration::from_secs(current.interval_secs as u64);
-            let due = scheduled_deadline.unwrap_or_else(|| Instant::now() + duration);
-            *deadline.lock().unwrap() = Some(due);
-            tokio::select! {
-                _ = tokio::time::sleep(due.saturating_duration_since(Instant::now())) => {
-                    if config.borrow().interval_secs == 0 { continue; }
-                    scheduled_deadline = due.checked_add(duration);
-                    *deadline.lock().unwrap() = scheduled_deadline;
-                    let assignments = data.lock().await.step_assignments(1);
-                    if assignments.is_empty() { continue; }
-                    if let Err(error) = apply.apply(ApplyRequest {
-                        source: ApplySource::Rotation,
-                        assignments,
-                        first_frame_timeout: None,
-                    }).await {
-                        log::warn!("playlist rotator apply failed: {error:#}");
-                    }
-                    if let Some(mut next) = scheduled_deadline {
-                        while next <= Instant::now() {
-                            next = next.checked_add(duration).unwrap_or_else(|| Instant::now() + duration);
-                        }
-                        scheduled_deadline = Some(next);
-                        *deadline.lock().unwrap() = scheduled_deadline;
-                    }
-                }
-                _ = config.changed() => {
-                    scheduled_deadline = None;
-                    continue;
-                },
-                changed = shutdown.changed() => if changed.is_err() || *shutdown.borrow() { break },
+            if data.definition.interval_secs != interval_secs {
+                data.definition.interval_secs = interval_secs;
+                data.reschedule_intervals();
+                session.changed.send_replace(());
             }
         }
     }
-    *deadline.lock().unwrap() = None;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod video_tests;
 
     fn definition(id: i64, synchronized_selection: bool) -> Definition {
         Definition {
@@ -1011,6 +978,7 @@ mod tests {
             mode: Mode::Shuffle,
             interval_secs: 0,
             synchronized_selection,
+            advance_on_video_end: false,
             items: vec!["a".into(), "b".into(), "c".into()],
             keep_empty: false,
         }
@@ -1276,6 +1244,7 @@ mod tests {
                         mode: Mode::Sequential,
                         interval_secs: 0,
                         synchronized_selection: true,
+                        advance_on_video_end: false,
                         items: vec!["42".into()],
                         keep_empty: false,
                     },

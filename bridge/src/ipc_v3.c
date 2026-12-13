@@ -3030,3 +3030,63 @@ uint32_t ww_evt_render_target_result_expected_fds(const ww_evt_render_target_res
     return 0;
 }
 
+int ww_evt_playback_capabilities_encode(const ww_evt_playback_capabilities_t *m, ww_buf_t *out) {
+    (void)m; (void)out;
+    return WW_OK;
+}
+
+int ww_evt_playback_capabilities_decode(const uint8_t *buf, size_t len, ww_evt_playback_capabilities_t *out) {
+    memset(out, 0, sizeof(*out));
+    ww_rd_t r = { buf, 0, len };
+    (void)r;
+    if (r.pos != r.len) {
+        /* empty message; no allocations to release */
+        return WW_ERR_TRAILING;
+    }
+    return WW_OK;
+}
+
+void ww_evt_playback_capabilities_free(ww_evt_playback_capabilities_t *m) {
+    (void)m;
+}
+
+uint32_t ww_evt_playback_capabilities_expected_fds(const ww_evt_playback_capabilities_t *m) {
+    (void)m;
+    return 0;
+}
+
+int ww_evt_playback_finished_encode(const ww_evt_playback_finished_t *m, ww_buf_t *out) {
+    int rc;
+    (void)m;
+    if ((rc = w_u64(out, m->sequence))) return rc;
+    if ((rc = w_u32(out, m->terminal))) return rc;
+    return WW_OK;
+}
+
+int ww_evt_playback_finished_decode(const uint8_t *buf, size_t len, ww_evt_playback_finished_t *out) {
+    memset(out, 0, sizeof(*out));
+    ww_rd_t r = { buf, 0, len };
+    int rc;
+    if ((rc = rd_u64(&r, &out->sequence))) goto fail;
+    if ((rc = rd_u32(&r, &out->terminal))) goto fail;
+    if (r.pos != r.len) {
+        int rc2 = WW_ERR_TRAILING;
+        (void)rc2;
+        ww_evt_playback_finished_free(out);
+        return WW_ERR_TRAILING;
+    }
+    return WW_OK;
+fail:
+    ww_evt_playback_finished_free(out);
+    return rc;
+}
+
+void ww_evt_playback_finished_free(ww_evt_playback_finished_t *m) {
+    (void)m;
+}
+
+uint32_t ww_evt_playback_finished_expected_fds(const ww_evt_playback_finished_t *m) {
+    (void)m;
+    return 0;
+}
+

@@ -46,6 +46,8 @@ fn publishes_after_apply(source: PlaylistApplySource, apply_failed: bool) -> boo
 }
 
 fn apply_port(app: &Arc<DaemonContext>, activation_source: ApplySource) -> ApplyPort {
+    let router = app.router.clone();
+    let events = app.clone();
     let app = app.clone();
     ApplyPort::new(move |request: ApplyRequest| {
         let app = app.clone();
@@ -106,6 +108,14 @@ fn apply_port(app: &Arc<DaemonContext>, activation_source: ApplySource) -> Apply
             Ok(())
         }
     })
+    .with_playback(
+        router.subscribe_playback(),
+        move |ids| {
+            let router = router.clone();
+            async move { router.video_playback(&ids).await }
+        },
+        move || publish_changed(&events),
+    )
 }
 
 async fn playlist_targets(
@@ -147,6 +157,7 @@ fn definition_from_detail(detail: repository::Detail) -> Definition {
         id: playlist.id,
         mode: playlist.mode,
         interval_secs: playlist.interval_secs,
+        advance_on_video_end: playlist.advance_on_video_end,
         synchronized_selection: playlist.synchronized_selection,
         keep_empty: playlist.source.is_smart(),
         items: detail
