@@ -49,6 +49,13 @@ enum class FilterOrientation
     Unknown
 };
 
+inline constexpr FilterOrientation filter_orientations[] = {
+    FilterOrientation::Landscape, FilterOrientation::Portrait,
+    FilterOrientation::Square, FilterOrientation::Unknown,
+};
+
+auto orientation_code(FilterOrientation value) -> i32;
+
 struct FilterAspectRatio {
     u32 width, height;
 
@@ -295,7 +302,7 @@ auto encode_rule(const FilterRule& row) -> Box<pb::M_WallpaperFilterRule> {
     }
     case Kind::Orientation: {
         auto value         = Box<pb::M_WallpaperOrientationFilter>::make();
-        value->f_value     = write_code(row.orientation, orientations).unwrap();
+        value->f_value     = orientation_code(row.orientation);
         value->f_exclude   = row.condition == FilterCondition::IsNot;
         wire->o_payload    = Some(Payload::make_orientation_filter(rstd::move(value)));
         break;
@@ -320,6 +327,10 @@ auto encode_rule(const FilterRule& row) -> Box<pb::M_WallpaperFilterRule> {
     return wire;
 }
 } // namespace
+
+auto orientation_code(FilterOrientation value) -> i32 {
+    return write_code(value, orientations).unwrap();
+}
 
 void FilterRule::set_aspect_ratio(String input) {
     ratio_text_ = rstd::move(input);

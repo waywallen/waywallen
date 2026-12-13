@@ -808,6 +808,10 @@ auto run_window(WindowOptions options) -> int {
                                   [filters](QuickFilter field, ref<str> value) mutable {
                                       filters.get()->toggle_quick_skip(field, value);
                                   } },
+                              .toggle_orientation = cx::Action<void(FilterOrientation)> {
+                                  [filters](FilterOrientation value) mutable {
+                                      filters.get()->toggle_orientation(value);
+                                  } },
                               .set_tags = cx::Action<void(Vec<String>)> { [filters](Vec<String> tags) mutable {
                                   filters.get()->set_quick_list(QuickFilter::Tags, rstd::move(tags));
                               } },

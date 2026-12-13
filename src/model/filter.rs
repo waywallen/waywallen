@@ -526,6 +526,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quick_orientation_keeps_unknown_independent_and_intersects_groups() {
+        use WallpaperOrientation::*;
+        let db = dimensions(&[
+            ("a", Some(32), Some(18)),
+            ("b", Some(18), Some(32)),
+            ("c", Some(32), Some(32)),
+            ("d", None, None),
+            ("other", Some(32), Some(18)),
+        ])
+        .await;
+        let orientations = [Landscape, Portrait, Square, Unknown];
+        for mask in 0..16 {
+            let mut settings = crate::settings::GlobalSettings::default();
+            settings.wallpaper_skip_orientations = orientations
+                .iter()
+                .copied()
+                .filter(|value| mask & (1 << (value.code() - 1)) != 0)
+                .collect();
+            let (mut filters, mut logics) = settings.wallpaper_queue_filter();
+            let matches = |filters: &[FilterRule], logics: &[FilterLogic]| {
+                let mut query = item::Entity::find();
+                if let Some(condition) = wallpaper_filters_to_condition(filters, logics) {
+                    query = query.filter(condition);
+                }
+                query.order_by_asc(item::Column::Path)
+            };
+            let names =
+                |rows: Vec<item::Model>| rows.into_iter().map(|row| row.path).collect::<Vec<_>>();
+            let mut expected: Vec<_> = ["a", "b", "c", "d", "other"]
+                .into_iter()
+                .zip([Landscape, Portrait, Square, Unknown, Landscape])
+                .filter_map(|(name, value)| {
+                    (!settings.wallpaper_skip_orientations.contains(&value)).then_some(name)
+                })
+                .collect();
+            assert_eq!(
+                names(matches(&filters, &logics).all(&db).await.unwrap()),
+                expected
+            );
+            filters.clear();
+            logics.clear();
+            filters.push(FilterRule {
+                group: 0,
+                predicate: FilterPredicate::Name {
+                    value: "other".into(),
+                    condition: StringMatch::IsNot,
+                },
+            });
+            WallpaperOrientation::apply_exclusions(
+                &settings.wallpaper_skip_orientations,
+                &mut filters,
+                &mut logics,
+            );
+            expected.retain(|&name| name != "other");
+            assert_eq!(
+                names(matches(&filters, &logics).all(&db).await.unwrap()),
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn wallpaper_ratio_comparisons_include_both_tolerance_boundaries() {
         use IntMatch::*;
         let db = dimensions(&[

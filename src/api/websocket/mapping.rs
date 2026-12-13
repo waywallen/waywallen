@@ -1,11 +1,14 @@
 use super::*;
+use crate::catalog::query::{
+    AspectRatio, FilterPredicate, FilterRule, IntMatch, StringMatch, WallpaperOrientation,
+};
 
 pub(super) fn selection_from_request(
     r: &pb::WallpaperListRequest,
 ) -> crate::error::Result<crate::catalog::query::WallpaperSelection> {
     use crate::catalog::query::{HiddenFilter, WallpaperSelection};
     let invalid = || Error::InvalidArgument("invalid wallpaper selection".into());
-    let selection = WallpaperSelection {
+    let mut selection = WallpaperSelection {
         filters: filter_rules_from_pb(&r.filters)?,
         logics: r
             .filter_logics
@@ -41,7 +44,28 @@ pub(super) fn selection_from_request(
             .unwrap_or_default(),
     };
     selection.validate()?;
+    if let Some(exclusions) = &r.orientation_exclusions {
+        WallpaperOrientation::apply_exclusions(
+            &orientation_exclusions_from_pb(exclusions)?,
+            &mut selection.filters,
+            &mut selection.logics,
+        );
+    }
     Ok(selection)
+}
+
+pub(super) fn orientation_exclusions_from_pb(
+    exclusions: &pb::WallpaperOrientationExclusions,
+) -> crate::error::Result<Vec<WallpaperOrientation>> {
+    let mut values = Vec::new();
+    for &code in &exclusions.values {
+        let value = WallpaperOrientation::from_code(code)
+            .ok_or_else(|| Error::InvalidArgument("invalid wallpaper orientation".into()))?;
+        if !values.contains(&value) {
+            values.push(value);
+        }
+    }
+    Ok(values)
 }
 
 pub(super) fn library_visibility_from_pb(
@@ -156,9 +180,6 @@ pub(super) fn filter_rules_from_pb(
 pub(super) fn filter_rule_from_pb(
     rule: &pb::WallpaperFilterRule,
 ) -> Option<crate::catalog::FilterRule> {
-    use crate::catalog::query::{
-        AspectRatio, FilterPredicate, FilterRule, IntMatch, StringMatch, WallpaperOrientation,
-    };
     use pb::wallpaper_filter_rule::Payload;
 
     let string = |filter: &pb::WallpaperStringFilter| {
@@ -296,7 +317,6 @@ pub(super) fn sort_rule_from_pb(rule: &pb::WallpaperSortRule) -> Option<crate::c
 }
 
 pub(super) fn filter_rule_to_pb(rule: &crate::catalog::FilterRule) -> pb::WallpaperFilterRule {
-    use crate::catalog::query::{FilterPredicate, IntMatch, StringMatch};
     let string_code = |condition| match condition {
         StringMatch::Is => 1,
         StringMatch::IsNot => 2,
@@ -1148,6 +1168,13 @@ pub(super) fn global_to_pb(g: &crate::settings::GlobalSettings) -> pb::GlobalSet
         audio_capture_enabled: g.audio_capture_enabled,
         pointer_forwarding_enabled: g.pointer_forwarding_enabled,
         wallpaper_skip_types: g.wallpaper_skip_types.clone(),
+        wallpaper_orientation_exclusions: Some(pb::WallpaperOrientationExclusions {
+            values: g
+                .wallpaper_skip_orientations
+                .iter()
+                .map(|value| value.code())
+                .collect(),
+        }),
         wallpaper_filter_tags: g.wallpaper_filter_tags.clone(),
         wallpaper_skip_content_ratings: g.wallpaper_skip_content_ratings.clone(),
         wallpaper_hidden_filter: wallpaper_hidden_filter_to_pb(g.wallpaper_hidden_filter) as i32,

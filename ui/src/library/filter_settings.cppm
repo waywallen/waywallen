@@ -35,6 +35,12 @@ auto read_request() -> control::M_Request {
         Box<control::M_SettingsGetRequest>::make()));
     return request;
 }
+
+auto orientation_exclusions(const Vec<i32>& skipped) -> Box<control::M_WallpaperOrientationExclusions> {
+    auto wire = Box<control::M_WallpaperOrientationExclusions>::make();
+    wire->f_values = skipped.clone();
+    return wire;
+}
 } // namespace
 
 export enum class BrowserSortKey
@@ -69,13 +75,20 @@ export struct BrowserFilterSnapshot {
     }
 
     auto has_other_filters() const -> bool {
-        return !rules.rules().is_empty() || !skip_types_.is_empty() || !tags_.is_empty() ||
-               !skip_ratings_.is_empty() || hidden_filter_ != i32();
+        return !rules.rules().is_empty() || !skip_types_.is_empty() || !skip_orientations_.is_empty() ||
+               !tags_.is_empty() || !skip_ratings_.is_empty() || hidden_filter_ != i32();
     }
 
     auto hidden_libraries() const -> slice<i64> { return hidden_libraries_.as_slice(); }
 
     auto quick_values(QuickFilter field) const -> slice<String> { return quick_list(field).as_slice(); }
+
+    auto shows_orientation(FilterOrientation value) const -> bool {
+        const auto code = orientation_code(value);
+        for (auto skipped : skip_orientations_)
+            if (skipped == code) return false;
+        return true;
+    }
 
     auto visibility() const -> BrowserVisibility {
         switch (hidden_filter_.to_primitive()) {
@@ -94,6 +107,7 @@ export struct BrowserFilterSnapshot {
     auto matches_query(const BrowserFilterSnapshot& other) const -> bool {
         return loaded == other.loaded && rules == other.rules && same(sorts_, other.sorts_) &&
                same(skip_types_, other.skip_types_) && same(tags_, other.tags_) &&
+               same(skip_orientations_, other.skip_orientations_) &&
                same(skip_ratings_, other.skip_ratings_) &&
                same(hidden_libraries_, other.hidden_libraries_) &&
                has_library_visibility_ == other.has_library_visibility_ &&
@@ -112,11 +126,12 @@ export struct BrowserFilterSnapshot {
         } else {
             for (const auto& sort : sorts_) request.f_sorts.push(sort.to_wire());
         }
-        request.f_skip_types           = skip_types_.clone();
-        request.f_filter_tags          = tags_.clone();
-        request.f_skip_content_ratings = skip_ratings_.clone();
-        request.f_hidden_filter        = hidden_filter_;
-        request.f_library_visibility   = None();
+        request.f_skip_types             = skip_types_.clone();
+        request.f_orientation_exclusions = Some(orientation_exclusions(skip_orientations_));
+        request.f_filter_tags            = tags_.clone();
+        request.f_skip_content_ratings   = skip_ratings_.clone();
+        request.f_hidden_filter          = hidden_filter_;
+        request.f_library_visibility     = None();
         if (has_library_visibility_) {
             auto visibility                  = Box<control::M_WallpaperLibraryVisibility>::make();
             visibility->f_hidden_library_ids = hidden_libraries_.clone();
@@ -176,6 +191,7 @@ private:
 
     Vec<WireSort> sorts_;
     Vec<String>   skip_types_;
+    Vec<i32>      skip_orientations_;
     Vec<String>   tags_;
     Vec<String>   skip_ratings_;
     Vec<i64>      hidden_libraries_;
@@ -202,6 +218,8 @@ private:
         for (const auto& sort : global.f_wallpaper_sorts)
             sorts_.push(WireSort { sort->f_key, sort->f_direction });
         skip_types_             = global.f_wallpaper_skip_types.clone();
+        skip_orientations_      = global.f_wallpaper_orientation_exclusions
+            ? (*global.f_wallpaper_orientation_exclusions)->f_values.clone() : Vec<i32> {};
         tags_                   = global.f_wallpaper_filter_tags.clone();
         skip_ratings_           = global.f_wallpaper_skip_content_ratings.clone();
         hidden_filter_          = global.f_wallpaper_hidden_filter;
@@ -222,6 +240,7 @@ private:
         out.error                   = error.clone();
         out.sorts_                  = sorts_.clone();
         out.skip_types_             = skip_types_.clone();
+        out.skip_orientations_      = skip_orientations_.clone();
         out.tags_                   = tags_.clone();
         out.skip_ratings_           = skip_ratings_.clone();
         out.hidden_libraries_       = hidden_libraries_.clone();
@@ -250,6 +269,7 @@ export class FilterSettings {
         Sort,
         LibraryVisibility,
         QuickList,
+        Orientations,
         Visibility
     };
 
@@ -273,6 +293,10 @@ export class FilterSettings {
         Vec<String> expected, replacement;
     };
 
+    struct OrientationEdit {
+        Vec<i32> expected, replacement;
+    };
+
     struct VisibilityEdit {
         i32 expected, replacement;
     };
@@ -281,6 +305,7 @@ export class FilterSettings {
                                   rstd::choice_case<Edit::Sort, SortEdit>,
                                   rstd::choice_case<Edit::LibraryVisibility, LibraryVisibilityEdit>,
                                   rstd::choice_case<Edit::QuickList, QuickListEdit>,
+                                  rstd::choice_case<Edit::Orientations, OrientationEdit>,
                                   rstd::choice_case<Edit::Visibility, VisibilityEdit>>;
 
     struct Pending {
@@ -380,6 +405,13 @@ export class FilterSettings {
             case QuickFilter::Tags: global.f_wallpaper_filter_tags = edit.replacement.clone(); break;
             case QuickFilter::ContentRating: global.f_wallpaper_skip_content_ratings = edit.replacement.clone(); break;
             }
+        } else if (mutation_->is<Edit::Orientations>()) {
+            const auto& edit = mutation_->as<Edit::Orientations>();
+            if (!same(view_.skip_orientations_, edit.expected)) {
+                finish("Quick filters changed in another window. Review them before trying again."_Str);
+                return;
+            }
+            global.f_wallpaper_orientation_exclusions = Some(orientation_exclusions(edit.replacement));
         } else if (mutation_->is<Edit::Visibility>()) {
             const auto& edit = mutation_->as<Edit::Visibility>();
             if (view_.hidden_filter_ != edit.expected) {
@@ -425,6 +457,8 @@ export class FilterSettings {
             const auto& edit = mutation_->as<Edit::QuickList>();
             return same(view_.quick_list(edit.field), edit.replacement);
         }
+        if (mutation_->is<Edit::Orientations>())
+            return same(view_.skip_orientations_, mutation_->as<Edit::Orientations>().replacement);
         if (mutation_->is<Edit::Visibility>())
             return view_.hidden_filter_ == mutation_->as<Edit::Visibility>().replacement;
         return view_.rules == mutation_->as<Edit::Filters>().replacement;
@@ -559,6 +593,17 @@ public:
         selection.retain([value](const String& item) { return item.as_str() != value; });
         if (selection.len() == count) selection.push(String::make(value));
         set_quick_list(field, rstd::move(selection));
+    }
+
+    void toggle_orientation(FilterOrientation value) {
+        if (closed_ || !session_ || pending_ || !view_.loaded) return;
+        auto skipped = view_.skip_orientations_.clone();
+        if (view_.shows_orientation(value))
+            skipped.push(orientation_code(value));
+        else
+            skipped.retain([code = orientation_code(value)](i32 item) { return item != code; });
+        begin_mutation(Mutation::with<Edit::Orientations>(
+            OrientationEdit { view_.skip_orientations_.clone(), rstd::move(skipped) }));
     }
 
     void set_visibility(BrowserVisibility visibility) {

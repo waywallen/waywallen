@@ -620,6 +620,10 @@ message WallpaperLibraryVisibility {
   repeated int64 hidden_library_ids = 1;
 }
 
+message WallpaperOrientationExclusions {
+  repeated WallpaperOrientation values = 1;
+}
+
 message WallpaperListRequest {
   string wp_type = 1; // empty = all
   // Page-based pagination. page is 0-indexed; page_size = 0 means "no
@@ -648,6 +652,7 @@ message WallpaperListRequest {
   reserved 13;
   reserved "library_selection";
   WallpaperLibraryVisibility library_visibility = 14;
+  WallpaperOrientationExclusions orientation_exclusions = 15;
 }
 
 // Library-browser filter for the per-item `hidden` flag.
@@ -1931,6 +1936,9 @@ message GlobalSettings {
   // (above the structured filter rules). Persisted so the selection
   // survives restarts.
   repeated string wallpaper_skip_types = 13;
+
+  // Omit to preserve the saved selection. An empty message shows all orientations.
+  WallpaperOrientationExclusions wallpaper_orientation_exclusions = 33;
 
   // Quick tag filter (independent of the rules): show only wallpapers
   // having any of these tags. Empty = all. Persisted across restarts.

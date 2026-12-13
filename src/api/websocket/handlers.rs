@@ -2182,6 +2182,12 @@ pub(super) async fn dispatch_inner(
                     .as_ref()
                     .and_then(|g| g.wallpaper_library_visibility.as_ref()),
             )?;
+            let orientation_exclusions = r
+                .global
+                .as_ref()
+                .and_then(|g| g.wallpaper_orientation_exclusions.as_ref())
+                .map(orientation_exclusions_from_pb)
+                .transpose()?;
             if let Some(output) = r
                 .global
                 .as_ref()
@@ -2217,6 +2223,9 @@ pub(super) async fn dispatch_inner(
                         WallpaperFilterState::from_catalog(&new_filters, &filter_logics);
                     s.global.wallpaper_sorts = WallpaperSortRuleState::vec_from_catalog(&sorts);
                     s.global.wallpaper_skip_types = g.wallpaper_skip_types.clone();
+                    if let Some(excluded) = orientation_exclusions {
+                        s.global.wallpaper_skip_orientations = excluded;
+                    }
                     s.global.wallpaper_filter_tags = g.wallpaper_filter_tags.clone();
                     s.global.wallpaper_skip_content_ratings =
                         g.wallpaper_skip_content_ratings.clone();
@@ -2293,7 +2302,10 @@ pub(super) async fn dispatch_inner(
                     .await;
             }
             let new_filter = current_settings.global.wallpaper_filter.clone();
-            if new_filter != previous_filter {
+            if new_filter != previous_filter
+                || current_settings.global.wallpaper_skip_orientations
+                    != previous_settings.global.wallpaper_skip_orientations
+            {
                 log::debug!(
                     "wallpaper filter updated: old={:?}, new={:?}",
                     previous_filter,

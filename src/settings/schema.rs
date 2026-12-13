@@ -1,4 +1,8 @@
 use super::*;
+use crate::catalog::query::{
+    AspectRatio, FilterLogic, FilterPredicate, FilterRule, IntMatch, LogicOperator, StringMatch,
+    WallpaperOrientation,
+};
 
 fn is_false(value: &bool) -> bool {
     !*value
@@ -571,6 +575,9 @@ pub struct GlobalSettings {
     #[serde(default)]
     pub wallpaper_skip_types: Vec<String>,
 
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wallpaper_skip_orientations: Vec<WallpaperOrientation>,
+
     /// Quick tag filter: show only wallpapers having any of these tags.
     /// Empty = no constraint.
     #[serde(default)]
@@ -626,6 +633,7 @@ impl Default for GlobalSettings {
             wallpaper_filter: WallpaperFilterState::default(),
             wallpaper_sorts: Vec::new(),
             wallpaper_skip_types: Vec::new(),
+            wallpaper_skip_orientations: Vec::new(),
             wallpaper_filter_tags: Vec::new(),
             wallpaper_skip_content_ratings: Vec::new(),
             wallpaper_hidden_filter: WallpaperHiddenFilter::Exclude,
@@ -652,14 +660,8 @@ impl GlobalSettings {
 
     /// Filter rules and logic for the queue.
     /// Quick skip toggles are folded into the rule list.
-    pub fn wallpaper_queue_filter(
-        &self,
-    ) -> (
-        Vec<crate::catalog::FilterRule>,
-        Vec<crate::catalog::FilterLogic>,
-    ) {
-        use crate::catalog::query::{FilterPredicate, FilterRule, StringMatch};
-        let (mut filters, logics) = self.wallpaper_filter.to_catalog();
+    pub fn wallpaper_queue_filter(&self) -> (Vec<FilterRule>, Vec<FilterLogic>) {
+        let (mut filters, mut logics) = self.wallpaper_filter.to_catalog();
         let mut next_group = filters
             .iter()
             .map(|f| f.group)
@@ -696,6 +698,11 @@ impl GlobalSettings {
             });
             next_group += 1;
         }
+        WallpaperOrientation::apply_exclusions(
+            &self.wallpaper_skip_orientations,
+            &mut filters,
+            &mut logics,
+        );
         (filters, logics)
     }
 }
@@ -833,10 +840,6 @@ impl WallpaperFilterState {
         Vec<crate::catalog::FilterRule>,
         Vec<crate::catalog::FilterLogic>,
     ) {
-        use crate::catalog::query::{
-            AspectRatio, FilterLogic, FilterPredicate, FilterRule, IntMatch, LogicOperator,
-            StringMatch, WallpaperOrientation,
-        };
         let rules = self
             .filters
             .iter()
@@ -944,7 +947,6 @@ impl WallpaperFilterState {
         rules: &[crate::catalog::FilterRule],
         logics: &[crate::catalog::FilterLogic],
     ) -> Self {
-        use crate::catalog::query::{FilterPredicate, IntMatch, LogicOperator, StringMatch};
         let string_code = |condition| match condition {
             StringMatch::Is => 1,
             StringMatch::IsNot => 2,

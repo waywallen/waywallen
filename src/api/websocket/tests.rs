@@ -447,6 +447,37 @@ fn ratio_rule(width: u32, height: u32, condition: i32) -> pb::WallpaperFilterRul
 }
 
 #[test]
+fn quick_orientation_settings_and_list_use_the_same_exclusions() {
+    let mut settings = crate::settings::GlobalSettings::default();
+    assert!(settings.wallpaper_skip_orientations.is_empty());
+    let portrait = pb::WallpaperOrientation::Portrait as i32;
+    let square = pb::WallpaperOrientation::Square as i32;
+    let exclusions = pb::WallpaperOrientationExclusions {
+        values: vec![portrait, square, portrait],
+    };
+    settings.wallpaper_skip_orientations = orientation_exclusions_from_pb(&exclusions).unwrap();
+    let saved = toml::to_string(&settings).unwrap();
+    let loaded = toml::from_str::<crate::settings::GlobalSettings>(&saved).unwrap();
+    let wire = global_to_pb(&loaded);
+    assert!(wire.wallpaper_filters.is_empty());
+    let mut request = pb::WallpaperListRequest {
+        orientation_exclusions: wire.wallpaper_orientation_exclusions,
+        ..Default::default()
+    };
+    assert_eq!(
+        request.orientation_exclusions.as_ref().unwrap().values,
+        [portrait, square]
+    );
+    let selection = selection_from_request(&request).unwrap();
+    assert_eq!(
+        (selection.filters, selection.logics),
+        loaded.wallpaper_queue_filter()
+    );
+    request.orientation_exclusions.as_mut().unwrap().values = vec![0];
+    assert!(selection_from_request(&request).is_err());
+}
+
+#[test]
 fn wallpaper_ratio_smart_selection_round_trip() {
     use crate::model::playlist_source::PlaylistSource;
     use pb::WallpaperOrientation as Orientation;

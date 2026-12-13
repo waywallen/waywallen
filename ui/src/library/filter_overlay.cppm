@@ -30,9 +30,35 @@ struct FilterOverlayInputs {
     cx::Action<void()>                            retry;
     cx::Action<void()>                            refresh_options;
     cx::Action<void(QuickFilter, ref<str>)>        toggle_skip;
+    cx::Action<void(FilterOrientation)>           toggle_orientation;
     cx::Action<void(Vec<String>)>                  set_tags;
     cx::Action<void(BrowserVisibility)>           set_visibility;
 };
+
+[[vui::compose]]
+auto quick_choice_chips(QuickFilter field, const FilterOverlayInputs& inputs,
+                        const BrowserFilterSnapshot& browser, const FilterEditorOptions& options,
+                        const FilterLabels& labels, bool enabled) -> Vec<cx::Element> {
+    const bool types = field == QuickFilter::Type;
+    const auto& choices = types ? options.wallpaper_types : options.content_ratings;
+    const auto scope = cx::group(cx::Key { vui::Serial(static_cast<int>(field)) });
+    const auto selected = browser.quick_values(field);
+    Vec<cx::Element> chips;
+    for (const auto& choice : choices) {
+        const auto key = cx::Key { choice.as_str() };
+        const auto chip = cx::group(key);
+        chips.push(mat::filter_chip({
+            .label = types ? labels.type(choice.as_str()) : labels.value(choice.as_str()),
+            .selected = !filter_contains(selected, choice.as_str()),
+            .on_click = mat::ClickAction { [field, toggle = inputs.toggle_skip, value = choice.clone()] {
+                toggle(field, value.as_str());
+            } },
+            .enabled = enabled,
+            .show_selection_indicator = true,
+        }).key(key));
+    }
+    return chips;
+}
 
 [[vui::compose]]
 auto quick_filters(const FilterOverlayInputs& inputs, FilterLabelsView labels, cx::State<bool> tags_open)
@@ -47,47 +73,44 @@ auto quick_filters(const FilterOverlayInputs& inputs, FilterLabelsView labels, c
             .color(theme.colors.on_surface);
     };
     Vec<cx::Element> rows;
-    for (const auto field : { QuickFilter::Type, QuickFilter::Tags, QuickFilter::ContentRating }) {
-        const auto scope = cx::group(cx::Key { vui::Serial(static_cast<int>(field)) });
-        const auto selected = browser->quick_values(field);
-        if (field == QuickFilter::Tags) {
-            if (options->tags.is_empty() && selected.is_empty()) continue;
-            const auto edit = mat::ClickAction { [tags_open] {
-                (void)tags_open.set(true);
-            } };
-            auto title = cx::Row { caption(tr::field_tags()).weight(1).align_y(Alignment::Center),
-                                   filter_icon(tr::edit_tags(), icons::edit(), edit, enabled) };
-            Vec<String> tags;
-            for (const auto& value : selected) tags.push(value.clone());
-            rows.push(cx::Column { rstd::move(title),
-                filter_tag_chips(rstd::move(tags), labels, edit, enabled, false) }.gap(4));
-            continue;
-        }
-        const bool types = field == QuickFilter::Type;
-        const auto& choices = types ? options->wallpaper_types : options->content_ratings;
-        if (choices.is_empty()) continue;
-        Vec<cx::Element> chips;
-        for (const auto& choice : choices) {
-            const auto key = cx::Key { choice.as_str() };
-            const auto chip = cx::group(key);
-            auto label = types ? labels->type(choice.as_str()) : labels->value(choice.as_str());
-            chips.push(
-                mat::filter_chip({
-                                     .label    = rstd::move(label),
-                                     .selected = ! filter_contains(selected, choice.as_str()),
-                                     .on_click = mat::ClickAction { [field,
-                                                                     toggle = inputs.toggle_skip,
-                                                                     value  = choice.clone()] {
-                                         toggle(field, value.as_str());
-                                     } },
-                                     .enabled  = enabled,
-                                     .show_selection_indicator = true,
-                                 })
-                    .key(key));
-        }
-        rows.push(cx::Column { caption(types ? tr::types() : tr::field_content_rating()),
+    const auto chip_row = [&](String title, Vec<cx::Element> chips) {
+        rows.push(cx::Column { caption(rstd::move(title)),
             cx::flow_row(rstd::move(chips), { .column_spacing = 8, .row_spacing = 4 }) }.gap(4));
+    };
+    if (!options->wallpaper_types.is_empty())
+        chip_row(tr::types(), quick_choice_chips(QuickFilter::Type, inputs, *browser, *options, *labels, enabled));
+    {
+        const auto scope = cx::group(cx::Key { "orientation"_str });
+        Vec<cx::Element> chips;
+        for (auto value : filter_orientations) {
+            const auto key = cx::Key { vui::Serial(static_cast<int>(value)) };
+            const auto chip = cx::group(key);
+            chips.push(mat::filter_chip({
+                .label = labels->orientation(value),
+                .selected = browser->shows_orientation(value),
+                .on_click = mat::ClickAction { [toggle = inputs.toggle_orientation, value] {
+                    toggle(value);
+                } },
+                .enabled = enabled,
+                .show_selection_indicator = true,
+            }).key(key));
+        }
+        chip_row(tr::field_orientation(), rstd::move(chips));
     }
+    const auto selected = browser->quick_values(QuickFilter::Tags);
+    if (!options->tags.is_empty() || !selected.is_empty()) {
+        const auto scope = cx::group(cx::Key { "tags"_str });
+        const auto edit = mat::ClickAction { [tags_open] { (void)tags_open.set(true); } };
+        auto title = cx::Row { caption(tr::field_tags()).weight(1).align_y(Alignment::Center),
+                               filter_icon(tr::edit_tags(), icons::edit(), edit, enabled) };
+        Vec<String> tags;
+        for (const auto& value : selected) tags.push(value.clone());
+        rows.push(cx::Column { rstd::move(title),
+            filter_tag_chips(rstd::move(tags), labels, edit, enabled, false) }.gap(4));
+    }
+    if (!options->content_ratings.is_empty())
+        chip_row(tr::field_content_rating(),
+                 quick_choice_chips(QuickFilter::ContentRating, inputs, *browser, *options, *labels, enabled));
     const auto state = browser->visibility();
     Vec<mat::SegmentedButtonItem> visibility;
     visibility.push({ .key = cx::Key { "visible"_str }, .label = tr::not_hidden(),

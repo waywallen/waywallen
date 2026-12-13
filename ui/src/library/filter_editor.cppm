@@ -145,19 +145,9 @@ auto conditions(FilterField field) -> slice<FilterCondition> {
     }
 }
 
-auto orientation_label(const tr::Messages& messages, FilterOrientation value) -> String {
-    switch (value) {
-    case FilterOrientation::Landscape: return messages.orientation_landscape();
-    case FilterOrientation::Portrait: return messages.orientation_portrait();
-    case FilterOrientation::Square: return messages.orientation_square();
-    case FilterOrientation::Unknown: return messages.orientation_unknown();
-    }
-    return messages.field_orientation();
-}
-
 auto choice_label(const FilterRule& row, const FilterLabels& labels) -> String {
     if (row.field == FilterField::Orientation)
-        return orientation_label(labels.messages, row.orientation);
+        return labels.orientation(row.orientation);
     if (row.field == FilterField::WallpaperType)
         return row.text.is_empty() ? labels.messages.select_type() : labels.type(row.text.as_str());
     return row.text.is_empty() ? labels.messages.select_rating() : labels.value(row.text.as_str());
@@ -205,9 +195,8 @@ auto menu_items(const FilterRule& rule, MenuKind menu, const FilterEditorOptions
                          i64(static_cast<int>(value)),
                          rule.condition == value });
     } else if (rule.field == F::Orientation) {
-        using O = FilterOrientation;
-        for (auto value : { O::Landscape, O::Portrait, O::Square, O::Unknown })
-            items.push({ orientation_label(labels.messages, value),
+        for (auto value : filter_orientations)
+            items.push({ labels.orientation(value),
                          {},
                          i64(static_cast<int>(value)),
                          rule.orientation == value });

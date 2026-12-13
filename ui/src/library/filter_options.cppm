@@ -2,6 +2,7 @@ export module waywallen.vui_ui:library.filter_options;
 import :backend.renderer_plugins;
 import :backend.transport;
 import :library.detail_labels;
+import :library.filter_rules;
 import :l10n.filters;
 import rstd;
 import vui;
@@ -45,6 +46,16 @@ export struct FilterLabels {
 
     auto value(ref<str> raw) const -> String {
         return values ? values->value(raw) : String::make(raw);
+    }
+
+    auto orientation(FilterOrientation value) const -> String {
+        switch (value) {
+        case FilterOrientation::Landscape: return messages.orientation_landscape();
+        case FilterOrientation::Portrait: return messages.orientation_portrait();
+        case FilterOrientation::Square: return messages.orientation_square();
+        case FilterOrientation::Unknown: return messages.orientation_unknown();
+        }
+        rstd::unreachable();
     }
 
     auto type(ref<str> raw) const -> String {

@@ -69,6 +69,44 @@ impl WallpaperOrientation {
     pub fn code(self) -> i32 {
         self as i32
     }
+
+    pub fn apply_exclusions(
+        excluded: &[Self],
+        filters: &mut Vec<FilterRule>,
+        logics: &mut Vec<FilterLogic>,
+    ) {
+        if excluded.is_empty() {
+            return;
+        }
+        let used: std::collections::HashSet<_> = filters.iter().map(|rule| rule.group).collect();
+        let mut available = (0..).filter(|group| !used.contains(group));
+        let group = available.next().unwrap();
+        for &value in excluded {
+            filters.push(FilterRule {
+                group,
+                predicate: FilterPredicate::Orientation {
+                    value,
+                    exclude: true,
+                },
+            });
+        }
+        // Negative orientation rules match known sizes only. Keep unknown sizes independently selectable.
+        if !excluded.contains(&Self::Unknown) {
+            let unknown = available.next().unwrap();
+            filters.push(FilterRule {
+                group: unknown,
+                predicate: FilterPredicate::Orientation {
+                    value: Self::Unknown,
+                    exclude: false,
+                },
+            });
+            logics.push(FilterLogic {
+                operator: LogicOperator::Or,
+                group_a: group,
+                group_b: unknown,
+            });
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
