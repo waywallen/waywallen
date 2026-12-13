@@ -11,6 +11,7 @@ licache = { version = "0.1.0" }
 licrypto = { version = "0.2.2" }
 lifetchto = { version = "0.1.3", features = ["http"] }
 lihttpto = { version = "0.1.2" }
+liimage = { version = "0.1.0", features = ["libjxl"] }
 liunicode = { version = "0.1.2" }
 ncrequest = { version = "0.2.4", features = ["native-tls"] }
 rstd-argparse = { workspace = true }
