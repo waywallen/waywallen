@@ -977,6 +977,39 @@ pub(super) async fn dispatch_inner(
             })
         }
 
+        Req::PlaybackStreamList(_) => {
+            let ownership = state
+                .renderer_manager
+                .subscribe_process_ownership()
+                .borrow()
+                .clone();
+            let listed = tokio::task::spawn_blocking(move || {
+                crate::system::audio::list_external_playback_streams(&ownership)
+            })
+            .await
+            .map_err(|e| Error::Internal(anyhow::anyhow!("playback stream list join: {e}")))?;
+            Res::PlaybackStreamList(match listed {
+                Ok(streams) => pb::PlaybackStreamListResponse {
+                    streams: streams
+                        .into_iter()
+                        .map(|stream| pb::PlaybackStream {
+                            application_id: stream.application_id,
+                            application_name: stream.application_name,
+                            process_binary: stream.process_binary,
+                            node_name: stream.node_name,
+                            media_name: stream.media_name,
+                        })
+                        .collect(),
+                    available: true,
+                    error: String::new(),
+                },
+                Err(error) => pb::PlaybackStreamListResponse {
+                    error: error.to_string(),
+                    ..Default::default()
+                },
+            })
+        }
+
         Req::PluginInstall(r) => {
             let result =
                 crate::application::install_plugin_archive(state, r.zip_path.clone()).await?;
@@ -2138,6 +2171,12 @@ pub(super) async fn dispatch_inner(
                 .and_then(|g| g.auto_replay.as_ref())
                 .map(auto_replay_from_pb)
                 .transpose()?;
+            let new_playback_exclusions = r
+                .global
+                .as_ref()
+                .and_then(|g| g.playback_exclusions.as_ref())
+                .map(playback_exclusions_from_pb)
+                .transpose()?;
             let new_library_ids = library_visibility_from_pb(
                 r.global
                     .as_ref()
@@ -2218,6 +2257,9 @@ pub(super) async fn dispatch_inner(
                         g.audio_fade_ms.min(crate::settings::MAX_AUDIO_FADE_MS);
                     if let Some(mute_when_other_audio) = g.mute_when_other_audio {
                         s.global.mute_when_other_audio = mute_when_other_audio;
+                    }
+                    if let Some(rules) = new_playback_exclusions {
+                        s.global.playback_exclusions = rules;
                     }
                     s.global.audio_capture_enabled = g.audio_capture_enabled;
                     s.global.pointer_forwarding_enabled = g.pointer_forwarding_enabled;

@@ -535,6 +535,8 @@ pub struct GlobalSettings {
     pub audio_fade_ms: u32,
     /// Mute renderer audio while another PulseAudio playback stream is active.
     pub mute_when_other_audio: bool,
+    #[serde(skip_serializing_if = "PlaybackExclusions::is_empty")]
+    pub playback_exclusions: PlaybackExclusions,
     /// Allow audio-response wallpapers to capture the system output spectrum.
     pub audio_capture_enabled: bool,
     pub renderer: GlobalRendererSettings,
@@ -613,6 +615,7 @@ impl Default for GlobalSettings {
             rotation_secs: 0,
             audio_fade_ms: DEFAULT_AUDIO_FADE_MS,
             mute_when_other_audio: false,
+            playback_exclusions: PlaybackExclusions::default(),
             audio_capture_enabled: true,
             renderer: GlobalRendererSettings::default(),
             manual_muted: false,

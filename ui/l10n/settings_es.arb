@@ -75,6 +75,7 @@
   "pref_resume_delay": "Retraso de reanudación",
   "pref_ms": "ms",
   "pref_excluded_windows": "Ventanas excluidas",
+  "pref_excluded_playback_streams": "Flujos de reproducción excluidos",
   "pref_behavior": "Comportamiento",
   "pref_auto_expand_sidebar": "Expandir la barra lateral automáticamente",
   "pref_auto_expand_hint": "Expande o contrae la barra lateral según el tamaño de la ventana.",

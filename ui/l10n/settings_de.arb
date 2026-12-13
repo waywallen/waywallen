@@ -75,6 +75,7 @@
   "pref_resume_delay": "Verzögerung beim Fortsetzen",
   "pref_ms": "ms",
   "pref_excluded_windows": "Ausgenommene Fenster",
+  "pref_excluded_playback_streams": "Ausgenommene Wiedergabestreams",
   "pref_behavior": "Verhalten",
   "pref_auto_expand_sidebar": "Seitenleiste automatisch ausklappen",
   "pref_auto_expand_hint": "Die Seitenleiste je nach Fenstergröße aus- oder einklappen.",

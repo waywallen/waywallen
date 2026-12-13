@@ -31,11 +31,11 @@ unsafe extern "C" {
         error_capacity: usize,
     ) -> *mut c_void;
     fn ww_pulse_playback_observer_close(observer: *mut c_void);
-    fn ww_pulse_playback_observer_snapshot(
+    fn ww_pulse_playback_list_clear(list: *mut RawPlaybackList);
+    fn ww_pulse_playback_observer_take_snapshot(
         observer: *mut c_void,
-        streams: *mut PulsePlaybackStream,
-        capacity: usize,
-    ) -> usize;
+        streams: *mut RawPlaybackList,
+    ) -> c_int;
     fn ww_pulse_playback_observer_failed(
         observer: *mut c_void,
         error: *mut c_char,
@@ -50,9 +50,7 @@ unsafe extern "C" {
         error_capacity: usize,
     ) -> c_int;
     fn ww_pulse_list_playback_streams(
-        streams: *mut PulsePlaybackStream,
-        capacity: usize,
-        total: *mut usize,
+        streams: *mut RawPlaybackList,
         error_code: *mut c_int,
         error: *mut c_char,
         error_capacity: usize,
@@ -86,13 +84,87 @@ pub struct PulseSink {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct RawPlaybackStream {
+    index: u32,
+    process_id: i32,
+    corked: c_int,
+    muted: c_int,
+    has_nonzero_volume: c_int,
+    application_id: *const c_char,
+    application_name: *const c_char,
+    process_binary: *const c_char,
+    node_name: *const c_char,
+    media_name: *const c_char,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct RawPlaybackList {
+    streams: *mut RawPlaybackStream,
+    count: usize,
+    capacity: usize,
+}
+
+impl Drop for RawPlaybackList {
+    fn drop(&mut self) {
+        unsafe { ww_pulse_playback_list_clear(self) };
+    }
+}
+
+impl RawPlaybackList {
+    fn into_streams(self) -> Vec<PulsePlaybackStream> {
+        if self.count == 0 {
+            return Vec::new();
+        }
+        // The adapter transfers the complete list and its NUL-terminated strings.
+        let streams = unsafe { std::slice::from_raw_parts(self.streams, self.count) };
+        let property = |value: *const c_char| {
+            if value.is_null() {
+                String::new()
+            } else {
+                unsafe { CStr::from_ptr(value) }
+                    .to_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            }
+        };
+        streams
+            .iter()
+            .map(|stream| PulsePlaybackStream {
+                index: stream.index,
+                process_id: stream.process_id,
+                corked: stream.corked,
+                muted: stream.muted,
+                has_nonzero_volume: stream.has_nonzero_volume,
+                info: PlaybackStreamInfo {
+                    application_id: property(stream.application_id),
+                    application_name: property(stream.application_name),
+                    process_binary: property(stream.process_binary),
+                    node_name: property(stream.node_name),
+                    media_name: property(stream.media_name),
+                },
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PlaybackStreamInfo {
+    pub application_id: String,
+    pub application_name: String,
+    pub process_binary: String,
+    pub node_name: String,
+    pub media_name: String,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct PulsePlaybackStream {
     pub index: u32,
     pub process_id: i32,
     pub corked: c_int,
     pub muted: c_int,
     pub has_nonzero_volume: c_int,
+    pub info: PlaybackStreamInfo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +301,7 @@ impl Drop for PulseCapture {
 
 pub struct PulsePlaybackObserver {
     handle: NonNull<c_void>,
+    streams: Vec<PulsePlaybackStream>,
 }
 
 // The opaque handle is polled and destroyed by one audio worker. PulseAudio
@@ -247,26 +320,21 @@ impl PulsePlaybackObserver {
                 message: c_message(&error),
             });
         };
-        Ok(Self { handle })
+        Ok(Self {
+            handle,
+            streams: Vec::new(),
+        })
     }
 
-    pub fn snapshot(&self) -> Result<Vec<PulsePlaybackStream>, CaptureError> {
+    pub fn snapshot(&mut self) -> Result<&[PulsePlaybackStream], CaptureError> {
         self.status()?;
-        let mut streams = Vec::new();
-        loop {
-            let count = unsafe {
-                ww_pulse_playback_observer_snapshot(
-                    self.handle.as_ptr(),
-                    streams.as_mut_ptr(),
-                    streams.capacity(),
-                )
-            };
-            if count <= streams.capacity() {
-                unsafe { streams.set_len(count) };
-                return Ok(streams);
-            }
-            streams.reserve(count - streams.capacity());
+        let mut list = RawPlaybackList::default();
+        let updated =
+            unsafe { ww_pulse_playback_observer_take_snapshot(self.handle.as_ptr(), &mut list) };
+        if updated != 0 {
+            self.streams = list.into_streams();
         }
+        Ok(&self.streams)
     }
 
     fn status(&self) -> Result<(), CaptureError> {
@@ -337,35 +405,19 @@ pub fn list_sinks() -> Result<Vec<PulseSink>, CaptureError> {
 ///
 /// Opens a short-lived connection, so call it from a blocking context.
 pub fn list_playback_streams() -> Result<Vec<PulsePlaybackStream>, CaptureError> {
-    let mut capacity = 32;
-    loop {
-        let mut streams: Vec<PulsePlaybackStream> = Vec::with_capacity(capacity);
-        let mut total = 0usize;
-        let mut code = 0;
-        let mut error = [0 as c_char; ERROR_CAPACITY];
-        let rc = unsafe {
-            ww_pulse_list_playback_streams(
-                streams.as_mut_ptr(),
-                capacity,
-                &mut total,
-                &mut code,
-                error.as_mut_ptr(),
-                error.len(),
-            )
-        };
-        if rc != 0 {
-            return Err(CaptureError {
-                kind: error_kind(code),
-                message: c_message(&error),
-            });
-        }
-        if total > capacity {
-            capacity = total;
-            continue;
-        }
-        unsafe { streams.set_len(total) };
-        return Ok(streams);
+    let mut list = RawPlaybackList::default();
+    let mut code = 0;
+    let mut error = [0 as c_char; ERROR_CAPACITY];
+    let rc = unsafe {
+        ww_pulse_list_playback_streams(&mut list, &mut code, error.as_mut_ptr(), error.len())
+    };
+    if rc != 0 {
+        return Err(CaptureError {
+            kind: error_kind(code),
+            message: c_message(&error),
+        });
     }
+    Ok(list.into_streams())
 }
 
 /// Moves playback streams (by index) to `sink`, or to the current default

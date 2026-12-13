@@ -75,6 +75,7 @@
   "pref_resume_delay": "恢复延迟",
   "pref_ms": "毫秒",
   "pref_excluded_windows": "排除的窗口",
+  "pref_excluded_playback_streams": "排除的播放流",
   "pref_behavior": "行为",
   "pref_auto_expand_sidebar": "自动展开侧边栏",
   "pref_auto_expand_hint": "根据窗口大小展开或收起侧边栏。",

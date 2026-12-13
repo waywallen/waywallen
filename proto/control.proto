@@ -113,6 +113,7 @@ message Request {
     AudioOutputListRequest      audio_output_list = 99;
     WallpaperPresetRequest      wallpaper_preset = 100;
     RemoteWallpaperLookupRequest remote_wallpaper_lookup = 101;
+    PlaybackStreamListRequest playback_stream_list = 102;
   }
 }
 
@@ -213,6 +214,7 @@ message Response {
     AudioOutputListResponse      audio_output_list = 99;
     WallpaperPresetResponse      wallpaper_preset = 100;
     RemoteWallpaperLookupResponse remote_wallpaper_lookup = 101;
+    PlaybackStreamListResponse playback_stream_list = 102;
   }
 }
 
@@ -1955,6 +1957,9 @@ message GlobalSettings {
   // stream is visible through PulseAudio/PipeWire-Pulse.
   optional bool mute_when_other_audio = 21;
 
+  // Only affects automatic muting. Omit to preserve rules, send empty to clear.
+  PlaybackExclusions playback_exclusions = 32;
+
   // Allow audio-response wallpapers to capture the system output spectrum.
   bool audio_capture_enabled = 22;
 
@@ -2304,6 +2309,42 @@ message AudioOutputListResponse {
   repeated AudioOutput outputs = 1;
   // False when no sound server could be reached; `outputs` is then empty and
   // `error` says why.
+  bool available = 2;
+  string error = 3;
+}
+
+enum PlaybackField {
+  PLAYBACK_FIELD_UNSPECIFIED = 0;
+  PLAYBACK_FIELD_APPLICATION_ID = 1;
+  PLAYBACK_FIELD_APPLICATION_NAME = 2;
+  PLAYBACK_FIELD_PROCESS_BINARY = 3;
+  PLAYBACK_FIELD_NODE_NAME = 4;
+  PLAYBACK_FIELD_MEDIA_NAME = 5;
+}
+
+message PlaybackExclusion {
+  PlaybackField field = 1;
+  string value = 2;
+  // A literal match unless enabled. Patterns recognize only '*' and '?'.
+  bool pattern = 3;
+}
+
+message PlaybackExclusions {
+  repeated PlaybackExclusion rules = 1;
+}
+
+// A snapshot for selecting an exact rule. Missing properties are empty.
+message PlaybackStream {
+  string application_id = 1;
+  string application_name = 2;
+  string process_binary = 3;
+  string node_name = 4;
+  string media_name = 5;
+}
+
+message PlaybackStreamListRequest {}
+message PlaybackStreamListResponse {
+  repeated PlaybackStream streams = 1;
   bool available = 2;
   string error = 3;
 }

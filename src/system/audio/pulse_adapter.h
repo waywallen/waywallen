@@ -1,6 +1,7 @@
 #ifndef WAYWALLEN_PULSE_ADAPTER_H
 #define WAYWALLEN_PULSE_ADAPTER_H
 
+#include <pulse/introspect.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -17,7 +18,22 @@ typedef struct ww_pulse_playback_stream {
     int      corked;
     int      muted;
     int      has_nonzero_volume;
+    char*    application_id;
+    char*    application_name;
+    char*    process_binary;
+    char*    node_name;
+    char*    media_name;
 } ww_pulse_playback_stream_t;
+
+typedef struct ww_pulse_playback_list {
+    ww_pulse_playback_stream_t* streams;
+    size_t                      count;
+    size_t                      capacity;
+} ww_pulse_playback_list_t;
+
+int  ww_pulse_playback_list_append(ww_pulse_playback_list_t* list, const pa_sink_input_info* info,
+                                   __typeof__(&pa_proplist_gets) gets);
+void ww_pulse_playback_list_clear(ww_pulse_playback_list_t* list);
 
 enum ww_pulse_error
 {
@@ -46,9 +62,10 @@ ww_pulse_playback_observer_t* ww_pulse_playback_observer_open(int* error_code, c
                                                               size_t error_capacity);
 void ww_pulse_playback_observer_close(ww_pulse_playback_observer_t* observer);
 
-/* Returns the total stream count. Up to `capacity` records are copied. */
-size_t ww_pulse_playback_observer_snapshot(ww_pulse_playback_observer_t* observer,
-                                           ww_pulse_playback_stream_t* streams, size_t capacity);
+/* Transfers the latest complete list to an empty destination. An empty
+ * update (1) is distinct from no change (0). The caller clears the list. */
+int ww_pulse_playback_observer_take_snapshot(ww_pulse_playback_observer_t* observer,
+                                             ww_pulse_playback_list_t* streams);
 int    ww_pulse_playback_observer_failed(ww_pulse_playback_observer_t* observer, char* error,
                                          size_t error_capacity);
 

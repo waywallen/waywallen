@@ -75,6 +75,7 @@
   "pref_resume_delay": "Délai de reprise",
   "pref_ms": "ms",
   "pref_excluded_windows": "Fenêtres exclues",
+  "pref_excluded_playback_streams": "Flux de lecture exclus",
   "pref_behavior": "Comportement",
   "pref_auto_expand_sidebar": "Déplier automatiquement la barre latérale",
   "pref_auto_expand_hint": "Déplie ou replie la barre latérale selon la taille de la fenêtre.",

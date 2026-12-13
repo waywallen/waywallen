@@ -13,6 +13,7 @@ use crate::wallframe::display::layout::{Align, FillMode, Flip, Location, Rotatio
 use crate::wallframe::display::placement::{CanvasRect, CanvasSize};
 
 mod paths;
+mod playback_exclusions;
 mod schema;
 mod store;
 
@@ -21,6 +22,7 @@ pub use paths::{
     cache_dir, data_dir, default_config_path, default_db_path, mpris_art_cache_dir,
     plugin_state_dir, remote_content_dir, sanitize_path_segment,
 };
+pub use playback_exclusions::*;
 pub use schema::*;
 pub use store::*;
 

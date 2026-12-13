@@ -43,7 +43,7 @@ export struct SettingsOverlayInputs {
     cx::Action<void(AppearancePreferences)> save;
     vui::state::Value<SettingsSnapshot::Ptr> global;
     cx::Action<void(SettingsEdit)> edit;
-    cx::Action<void()> refresh, flush;
+    cx::Action<void()> refresh, flush, refresh_playback_streams;
     cx::Action<void(bool)> set_autostart;
     cx::Action<void(ref<str>)> open_log;
     vui::state::Value<TargetSnapshot::Ptr> exclusion_targets;
@@ -62,6 +62,7 @@ namespace {
 namespace tr = l10n::settings;
 using Role = mat::TypographyRole;
 using Label = String (tr::Messages::*)() const;
+enum class SettingsPage { Main, Windows, Playback };
 
 struct RowSurface {
     using Node = RowSurface;
@@ -105,19 +106,21 @@ auto gap(Scalar w, Scalar h) -> cx::Element {
     return cx::Stack{}.style(NodeStyleBuilder{}.width(w).height(h).hit_self(false).build());
 }
 
-void section(Vec<cx::Element>& target, String title, Vec<cx::Element> content, const mat::Theme& theme) {
+void section(Vec<cx::Element>& target, String title, Vec<cx::Element> content, const mat::Theme& theme,
+             Option<cx::Element> link = {}) {
     target.push(cx::Column{gap(0, 16), cx::Row{gap(4, 0),
         label(rstd::move(title), Role::TitleSmall, theme, theme.colors.on_surface_variant)}, gap(0, 6)}
         .layout({.horizontal = Alignment::Stretch}));
     for (usize index; index < content.len(); ++index) {
         const Scalar first = index == usize(0) ? 16 : 0;
-        const Scalar last = index + usize(1) == content.len() ? 16 : 0;
+        const Scalar last = !link && index + usize(1) == content.len() ? 16 : 0;
         auto child = rstd::move(content[index]);
         target.push(cx::Column{gap(0, 8), cx::Row{gap(16, 0), rstd::move(child).weight(1), gap(16, 0)}
                 .layout({.horizontal = Alignment::Stretch}), gap(0, 8)}.layout({.horizontal = Alignment::Stretch})
             .behavior(RowSurface{theme.colors.surface_container,
                 {first, first, last, last}}));
     }
+    if (link) target.push(rstd::move(link).unwrap());
 }
 
 template<class T>
@@ -392,7 +395,7 @@ template<class View>
 
 [[vui::compose]] auto settings_body(const SettingsOverlayInputs& inputs, const AppearancePreferences& prefs,
                                     SettingsSnapshot::Ptr settings, const mat::Theme& theme, Scalar width,
-                                    mat::ClickAction open_exclusions) -> cx::Element {
+                                    cx::State<SettingsPage> page) -> cx::Element {
     const auto& global = settings->values;
     const bool ready = settings->loaded;
     const auto slider_width = min(Scalar(186), width * Scalar(.40));
@@ -457,15 +460,10 @@ template<class View>
     }
     replay_rows.push(slider_row(tr::pref_resume_delay(), tr::pref_ms(), global.resume_delay, 0, 2000, 50,
                                inputs, SettingField::ResumeDelay, ready, slider_width, theme));
-    replay_rows.push(mat::list_item({
-        .headline = tr::pref_excluded_windows(),
-        .on_click = open_exclusions,
-        .enabled  = ready,
-        .trailing = Some(mat::ListItemSlot { [](const mat::ListItemScope& scope) {
-            return icons::render(icons::chevron_right(), 24, scope.color);
-        } }),
-    }));
-    section(rows, tr::pref_auto_replay(), rstd::move(replay_rows), theme);
+    section(rows, tr::pref_auto_replay(), rstd::move(replay_rows), theme,
+        Some(exclusion_link(tr::pref_excluded_windows(), ready, mat::ClickAction{[page] {
+            (void)page.set(SettingsPage::Windows);
+        }}, theme)));
 
     auto login_label = caption(tr::pref_start_at_login(), theme);
     if (!settings->autostart_unavailable.is_empty()) {
@@ -575,7 +573,11 @@ template<class View>
         toggle(tr::pref_mute_for_other_active_playback_streams(), global.mute_other_audio, ready,
                toggle_edit(inputs, SettingField::MuteOtherAudio), theme),
         slider_row(tr::pref_mute_fade(), tr::pref_ms(), global.audio_fade, 0, 2000, 100, inputs, SettingField::AudioFade, ready, slider_width, theme),
-    }), theme);
+    }), theme, Some(exclusion_link(tr::pref_excluded_playback_streams(), ready && settings->playback_exclusions_supported,
+        mat::ClickAction{[page, refresh = inputs.refresh_playback_streams] {
+            (void)page.set(SettingsPage::Playback);
+            refresh();
+        }}, theme)));
 
     constexpr Label modes[] { &tr::Messages::pref_sequential,
                               &tr::Messages::pref_shuffle,
@@ -630,14 +632,17 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
     const auto theme = mat::current_theme();
     const auto compact = viewport.width < mat::adaptive::MediumWidthLowerBound;
     const auto reset_open = cx::state(false);
-    const auto exclusions_open = cx::state(false);
-    const auto excluded = exclusions_open.get();
-    const auto page_key = cx::Key{excluded ? "excluded-windows-scroll"_str : "settings-scroll"_str};
+    const auto navigation = cx::state(SettingsPage::Main);
+    const auto current = navigation.get();
+    const auto page_key = cx::Key{current == SettingsPage::Windows ? "excluded-windows-scroll"_str :
+                                  current == SettingsPage::Playback ? "excluded-playback-streams-scroll"_str :
+                                  "settings-scroll"_str};
     const auto scrolled = cx::state(page_key, false);
-    const auto title = excluded ? tr::pref_excluded_windows() : tr::settings();
-    const auto request_back = mat::ClickAction{[close, inputs, excluded, exclusions_open] {
+    const auto title = current == SettingsPage::Windows ? tr::pref_excluded_windows() :
+                       current == SettingsPage::Playback ? tr::pref_excluded_playback_streams() : tr::settings();
+    const auto request_back = mat::ClickAction{[close, inputs, current, navigation] {
         inputs.flush();
-        if (excluded) (void)exclusions_open.set(false);
+        if (current != SettingsPage::Main) (void)navigation.set(SettingsPage::Main);
         else close();
     }};
     mat::TopAppBarArgs bar { .title      = title.clone(),
@@ -653,7 +658,7 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
     const auto settings = cx::read(inputs.global);
     auto error = cx::read(inputs.error);
     if (error.is_empty()) error = settings->error.clone();
-    if (!excluded)
+    if (current == SettingsPage::Main)
         bar.actions = Some(mat::ButtonSlot {
             [reset_open, enabled = settings->loaded](const mat::ButtonContentScope&) {
                 return mat::icon_button({
@@ -675,8 +680,8 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
                                   theme,
                                   compact,
                                   viewport,
-                                  excluded,
-                                  exclusions_open,
+                                  current,
+                                  navigation,
                                   error = rstd::move(error),
                                   page_key,
                                   scrolled] [[vui::compose]] {
@@ -686,11 +691,13 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
                 return mat::TopAppBarScrollState{};
             }).get());
             cx::Element content;
-            if (excluded) {
-                content = window_exclusions_content(inputs.global, inputs.exclusion_targets, inputs.edit);
+            const bool narrow = viewport.width < 420;
+            if (current == SettingsPage::Windows) {
+                content = window_exclusions_content(inputs.global, inputs.exclusion_targets, inputs.edit, narrow);
+            } else if (current == SettingsPage::Playback) {
+                content = playback_exclusions_content(inputs.global, inputs.edit, inputs.refresh_playback_streams, narrow);
             } else {
-                const auto open = mat::ClickAction{[exclusions_open] { (void)exclusions_open.set(true); }};
-                auto items = cx::elements({settings_body(inputs, prefs, settings.clone(), theme, min(Scalar(480), viewport.width), open)});
+                auto items = cx::elements({settings_body(inputs, prefs, settings.clone(), theme, min(Scalar(480), viewport.width), navigation)});
                 if (!error.is_empty())
                     items.push(label(error.clone(), Role::BodyMedium, theme, theme.colors.error));
                 content = cx::column(rstd::move(items));
@@ -698,7 +705,7 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
             auto view = cx::scroll_view(cx::Row{gap(16, 0), rstd::move(content).weight(1), gap(16, 0)}
                     .layout({.horizontal = Alignment::Stretch}),
                 {.motion = {.enabled = true, .synchronous_drag = true},
-                 .viewport_layout = {.fit_width = true, .fit_height = !compact && !excluded}}).reference(scroll_ref);
+                 .viewport_layout = {.fit_width = true, .fit_height = !compact && current == SettingsPage::Main}}).reference(scroll_ref);
             return mat::with_top_app_bar_scroll(
                        {
                            .scroll_view = scroll_ref,

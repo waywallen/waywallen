@@ -10,7 +10,7 @@ use super::pulse::{
 };
 use super::window::{AudioPcmWindow, AUDIO_WINDOW_END_OF_STREAM};
 use crate::events::GlobalEvent;
-use crate::settings::SettingsStore;
+use crate::settings::{PlaybackExclusions, SettingsStore};
 use crate::tasks::{TaskKind, TaskManager};
 use crate::wallframe::ipc::proto::{AudioStreamFormat, AudioWindow};
 use crate::wallframe::renderer_manager::{RendererEventKind, RendererManager};
@@ -43,7 +43,7 @@ enum CaptureWorkerCommand {
 }
 
 enum PlaybackWorkerCommand {
-    Demand(bool),
+    Configure(Option<PlaybackExclusions>),
     Shutdown,
 }
 
@@ -97,17 +97,18 @@ impl AudioService {
                 .borrow()
                 .subscribers_with_wire_revision(RendererEventKind::Audio)
                 .is_empty();
-            let mut capture_enabled = settings.global().audio_capture_enabled;
+            let global = settings.global();
+            let mut capture_enabled = global.audio_capture_enabled;
             let _ = command_tx.send(CaptureWorkerCommand::Configure {
                 enabled: capture_enabled,
                 demanded: capture_demand,
             });
             let mut frame_rx = frame_rx;
             let mut playback_rx = playback_rx;
-            let mut audio_output = settings.global().renderer.audio_output_name().map(str::to_owned);
-            let mut renderer_audio_enabled = settings.global().renderer.enable_audio;
-            let mut playback_demand = settings.global().mute_when_other_audio;
-            let _ = playback_command_tx.send(PlaybackWorkerCommand::Demand(playback_demand));
+            let mut audio_output = global.renderer.audio_output_name().map(str::to_owned);
+            let mut renderer_audio_enabled = global.renderer.enable_audio;
+            let mut playback = global.mute_when_other_audio.then_some(global.playback_exclusions);
+            let _ = playback_command_tx.send(PlaybackWorkerCommand::Configure(playback.clone()));
             let mut dispatch = tokio::time::interval(DISPATCH_INTERVAL);
             dispatch.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut last_sent = None;
@@ -197,11 +198,12 @@ impl AudioService {
                                         audio_reenabled && !output_changed,
                                     );
                                 }
-                                let demanded = global.mute_when_other_audio;
-                                if demanded != playback_demand {
-                                    playback_demand = demanded;
+                                let next_playback = global.mute_when_other_audio
+                                    .then_some(global.playback_exclusions);
+                                if next_playback != playback {
+                                    playback = next_playback;
                                     if playback_command_tx
-                                        .send(PlaybackWorkerCommand::Demand(demanded))
+                                        .send(PlaybackWorkerCommand::Configure(playback.clone()))
                                         .is_err()
                                     {
                                         break;
@@ -517,13 +519,13 @@ fn run_playback_worker<F>(
     F: FnMut() -> Result<Box<dyn PlaybackObserverBackend>, super::pulse::CaptureError>,
 {
     let mut backend: Option<Box<dyn PlaybackObserverBackend>> = None;
-    let mut demand = false;
+    let mut playback: Option<PlaybackExclusions> = None;
     let mut retry_deadline: Option<Instant> = None;
     let mut backoff = Duration::from_secs(1);
     let mut unavailable_latched = false;
 
     loop {
-        let timeout = if !demand {
+        let timeout = if playback.is_none() {
             None
         } else if backend.is_some() {
             Some(PLAYBACK_POLL_INTERVAL)
@@ -531,15 +533,14 @@ fn run_playback_worker<F>(
             time_until(retry_deadline)
         };
         match wait_for_command(&commands, timeout) {
-            Ok(PlaybackWorkerCommand::Demand(next)) => {
-                if next == demand {
-                    continue;
+            Ok(PlaybackWorkerCommand::Configure(next)) => {
+                if playback.is_some() != next.is_some() {
+                    retry_deadline = None;
+                    backoff = Duration::from_secs(1);
+                    unavailable_latched = false;
                 }
-                demand = next;
-                retry_deadline = None;
-                backoff = Duration::from_secs(1);
-                unavailable_latched = false;
-                if !demand {
+                playback = next;
+                if playback.is_none() {
                     drop(backend.take());
                     set_playback_state(&states, false);
                 }
@@ -552,9 +553,9 @@ fn run_playback_worker<F>(
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
         }
 
-        if !demand {
+        let Some(exclusions) = playback.as_ref() else {
             continue;
-        }
+        };
 
         if backend.is_none()
             && !unavailable_latched
@@ -590,7 +591,7 @@ fn run_playback_worker<F>(
         };
         match observer.snapshot() {
             Ok(streams) => {
-                let active = has_external_playback(&streams, &ownership.borrow());
+                let active = has_external_playback(streams, &ownership.borrow(), exclusions);
                 set_playback_state(&states, active);
             }
             Err(error) => {
@@ -623,7 +624,9 @@ fn monotonic_now_ns() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::pulse::{CaptureError, CaptureErrorKind};
+    use super::super::pulse::{
+        CaptureError, CaptureErrorKind, PlaybackStreamInfo, PulsePlaybackStream,
+    };
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -634,6 +637,24 @@ mod tests {
 
     struct FakePlayback {
         stops: Arc<AtomicUsize>,
+        stream: PulsePlaybackStream,
+    }
+
+    impl FakePlayback {
+        fn new(stops: Arc<AtomicUsize>) -> Self {
+            Self {
+                stops,
+                stream: PulsePlaybackStream {
+                    index: 1,
+                    has_nonzero_volume: 1,
+                    info: PlaybackStreamInfo {
+                        node_name: "effect_output.virtual-surround-manager".into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            }
+        }
     }
 
     impl AudioCaptureBackend for FakeCapture {
@@ -655,16 +676,8 @@ mod tests {
     }
 
     impl PlaybackObserverBackend for FakePlayback {
-        fn snapshot(
-            &mut self,
-        ) -> Result<Vec<super::super::pulse::PulsePlaybackStream>, CaptureError> {
-            Ok(vec![super::super::pulse::PulsePlaybackStream {
-                index: 1,
-                process_id: 0,
-                corked: 0,
-                muted: 0,
-                has_nonzero_volume: 1,
-            }])
+        fn snapshot(&mut self) -> Result<&[PulsePlaybackStream], CaptureError> {
+            Ok(std::slice::from_ref(&self.stream))
         }
     }
 
@@ -696,21 +709,19 @@ mod tests {
         let worker = std::thread::spawn(move || {
             run_playback_worker(commands_rx, states_tx, ownership_rx, move || {
                 test_opens.fetch_add(1, Ordering::Relaxed);
-                Ok(Box::new(FakePlayback {
-                    stops: Arc::clone(&test_stops),
-                }) as Box<dyn PlaybackObserverBackend>)
+                Ok(Box::new(FakePlayback::new(Arc::clone(&test_stops))))
             });
         });
 
         commands_tx
-            .send(PlaybackWorkerCommand::Demand(true))
+            .send(PlaybackWorkerCommand::Configure(Some(Default::default())))
             .unwrap();
         std::thread::sleep(Duration::from_millis(120));
         assert_eq!(opens.load(Ordering::Relaxed), 1);
         assert!(*states_rx.borrow());
 
         commands_tx
-            .send(PlaybackWorkerCommand::Demand(false))
+            .send(PlaybackWorkerCommand::Configure(None))
             .unwrap();
         std::thread::sleep(Duration::from_millis(20));
         assert_eq!(stops.load(Ordering::Relaxed), 1);
@@ -718,6 +729,46 @@ mod tests {
 
         commands_tx.send(PlaybackWorkerCommand::Shutdown).unwrap();
         worker.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn playback_exclusion_changes_recheck_the_current_stream_without_reopening() {
+        use crate::settings::{PlaybackExclusion, PlaybackField};
+
+        let (commands_tx, commands_rx) = std::sync::mpsc::channel();
+        let (states_tx, mut states_rx) = watch::channel(false);
+        let (_ownership_tx, ownership_rx) = watch::channel(Default::default());
+        let stops = Arc::new(AtomicUsize::new(0));
+        let test_stops = Arc::clone(&stops);
+        let worker = std::thread::spawn(move || {
+            run_playback_worker(commands_rx, states_tx, ownership_rx, move || {
+                Ok(Box::new(FakePlayback::new(Arc::clone(&test_stops))))
+            });
+        });
+        let rules = PlaybackExclusions::new(vec![PlaybackExclusion {
+            field: PlaybackField::NodeName,
+            value: "effect_output.*".into(),
+            pattern: true,
+        }])
+        .unwrap();
+        for (rules, active) in [
+            (PlaybackExclusions::default(), true),
+            (rules, false),
+            (PlaybackExclusions::default(), true),
+        ] {
+            commands_tx
+                .send(PlaybackWorkerCommand::Configure(Some(rules)))
+                .unwrap();
+            tokio::time::timeout(Duration::from_secs(2), states_rx.changed())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(*states_rx.borrow(), active);
+            assert_eq!(stops.load(Ordering::Relaxed), 0);
+        }
+        commands_tx.send(PlaybackWorkerCommand::Shutdown).unwrap();
+        worker.join().unwrap();
+        assert_eq!(stops.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -738,17 +789,17 @@ mod tests {
         });
 
         commands_tx
-            .send(PlaybackWorkerCommand::Demand(true))
+            .send(PlaybackWorkerCommand::Configure(Some(Default::default())))
             .unwrap();
         std::thread::sleep(Duration::from_millis(120));
         assert_eq!(attempts.load(Ordering::Relaxed), 1);
         assert!(!*states_rx.borrow());
 
         commands_tx
-            .send(PlaybackWorkerCommand::Demand(false))
+            .send(PlaybackWorkerCommand::Configure(None))
             .unwrap();
         commands_tx
-            .send(PlaybackWorkerCommand::Demand(true))
+            .send(PlaybackWorkerCommand::Configure(Some(Default::default())))
             .unwrap();
         std::thread::sleep(Duration::from_millis(120));
         assert_eq!(attempts.load(Ordering::Relaxed), 2);
@@ -943,7 +994,7 @@ mod tests {
             thread_cpu_time()
         });
         commands_tx
-            .send(PlaybackWorkerCommand::Demand(true))
+            .send(PlaybackWorkerCommand::Configure(Some(Default::default())))
             .unwrap();
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(attempts.load(Ordering::Relaxed), 1);

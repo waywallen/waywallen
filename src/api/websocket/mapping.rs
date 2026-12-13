@@ -1039,6 +1039,57 @@ pub(super) fn transition_from_pb(p: &pb::TransitionConfig) -> crate::settings::T
     .effective()
 }
 
+pub(super) fn playback_exclusions_from_pb(
+    value: &pb::PlaybackExclusions,
+) -> crate::error::Result<crate::settings::PlaybackExclusions> {
+    use crate::settings::{PlaybackExclusion, PlaybackExclusions, PlaybackField};
+
+    let mut rules = Vec::with_capacity(value.rules.len());
+    for rule in &value.rules {
+        let field = match rule.field() {
+            pb::PlaybackField::ApplicationId => PlaybackField::ApplicationId,
+            pb::PlaybackField::ApplicationName => PlaybackField::ApplicationName,
+            pb::PlaybackField::ProcessBinary => PlaybackField::ProcessBinary,
+            pb::PlaybackField::NodeName => PlaybackField::NodeName,
+            pb::PlaybackField::MediaName => PlaybackField::MediaName,
+            pb::PlaybackField::Unspecified => {
+                return Err(Error::SettingsValidationFailed(
+                    "unknown playback exclusion field".into(),
+                ));
+            }
+        };
+        rules.push(PlaybackExclusion {
+            field,
+            pattern: rule.pattern,
+            value: rule.value.clone(),
+        });
+    }
+    PlaybackExclusions::new(rules).map_err(Error::SettingsValidationFailed)
+}
+
+fn playback_exclusions_to_pb(
+    value: &crate::settings::PlaybackExclusions,
+) -> pb::PlaybackExclusions {
+    use crate::settings::PlaybackField;
+
+    pb::PlaybackExclusions {
+        rules: value
+            .rules()
+            .map(|rule| pb::PlaybackExclusion {
+                field: match rule.field {
+                    PlaybackField::ApplicationId => pb::PlaybackField::ApplicationId,
+                    PlaybackField::ApplicationName => pb::PlaybackField::ApplicationName,
+                    PlaybackField::ProcessBinary => pb::PlaybackField::ProcessBinary,
+                    PlaybackField::NodeName => pb::PlaybackField::NodeName,
+                    PlaybackField::MediaName => pb::PlaybackField::MediaName,
+                } as i32,
+                pattern: rule.pattern,
+                value: rule.value.clone(),
+            })
+            .collect(),
+    }
+}
+
 pub(super) fn global_to_pb(g: &crate::settings::GlobalSettings) -> pb::GlobalSettings {
     let (wallpaper_filters, wallpaper_filter_logics) = g.wallpaper_filter.to_catalog();
     let wallpaper_filters = wallpaper_filters.iter().map(filter_rule_to_pb).collect();
@@ -1093,6 +1144,7 @@ pub(super) fn global_to_pb(g: &crate::settings::GlobalSettings) -> pb::GlobalSet
         rotation_secs: g.rotation_secs,
         audio_fade_ms: g.effective_audio_fade_ms(),
         mute_when_other_audio: Some(g.mute_when_other_audio),
+        playback_exclusions: Some(playback_exclusions_to_pb(&g.playback_exclusions)),
         audio_capture_enabled: g.audio_capture_enabled,
         pointer_forwarding_enabled: g.pointer_forwarding_enabled,
         wallpaper_skip_types: g.wallpaper_skip_types.clone(),
@@ -1733,6 +1785,38 @@ mod tests {
             });
             assert!(mapped.flip_set);
             assert_eq!(flip_from_pb(mapped.flip), Some(flip));
+        }
+    }
+
+    #[test]
+    fn playback_exclusions_protobuf_roundtrip() {
+        use crate::settings::{
+            GlobalSettings, PlaybackExclusion, PlaybackExclusions, PlaybackField,
+        };
+
+        let mut settings = GlobalSettings::default();
+        let empty = global_to_pb(&settings).playback_exclusions.unwrap();
+        assert!(playback_exclusions_from_pb(&empty).unwrap().is_empty());
+        settings.playback_exclusions = PlaybackExclusions::new(
+            PlaybackField::ALL
+                .into_iter()
+                .map(|field| PlaybackExclusion {
+                    field,
+                    value: "audio*".into(),
+                    pattern: field != PlaybackField::MediaName,
+                })
+                .collect(),
+        )
+        .unwrap();
+        let mut wire = global_to_pb(&settings).playback_exclusions.unwrap();
+        assert_eq!(wire.rules.len(), 5);
+        assert_eq!(
+            playback_exclusions_from_pb(&wire).unwrap(),
+            settings.playback_exclusions
+        );
+        for bad in [0, 100] {
+            wire.rules[0].field = bad;
+            assert!(playback_exclusions_from_pb(&wire).is_err());
         }
     }
 

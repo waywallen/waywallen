@@ -92,6 +92,7 @@
   "pref_resume_delay": "Resume delay",
   "pref_ms": "ms",
   "pref_excluded_windows": "Excluded windows",
+  "pref_excluded_playback_streams": "Excluded playback streams",
   "pref_behavior": "Behavior",
   "pref_auto_expand_sidebar": "Auto-expand sidebar",
   "pref_auto_expand_hint": "Expand or collapse the sidebar with the window size.",

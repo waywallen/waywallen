@@ -75,6 +75,7 @@
   "pref_resume_delay": "Затримка відновлення",
   "pref_ms": "мс",
   "pref_excluded_windows": "Виключені вікна",
+  "pref_excluded_playback_streams": "Виключені потоки відтворення",
   "pref_behavior": "Поведінка",
   "pref_auto_expand_sidebar": "Розгортати бічну панель",
   "pref_auto_expand_hint": "Розгортати й згортати бічну панель разом зі зміною розміру вікна.",

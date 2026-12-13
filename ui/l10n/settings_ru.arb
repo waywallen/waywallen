@@ -75,6 +75,7 @@
   "pref_resume_delay": "Задержка возобновления",
   "pref_ms": "мс",
   "pref_excluded_windows": "Исключённые окна",
+  "pref_excluded_playback_streams": "Исключённые потоки воспроизведения",
   "pref_behavior": "Поведение",
   "pref_auto_expand_sidebar": "Раскрывать боковую панель",
   "pref_auto_expand_hint": "Раскрывать и сворачивать боковую панель вместе с размером окна.",

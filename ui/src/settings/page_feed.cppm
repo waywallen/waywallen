@@ -20,18 +20,24 @@ export enum class SettingField {
     DuplicateRenderers, PointerForwarding, PluginUpdates, Blur, BlurRadius, Transition, TransitionDuration,
     WipeDirection, GrowX, GrowY, EnableAudio, AudioCapture, AudioOutput, Volume, MuteOtherAudio,
     AudioFade, QueueMode, RotationInterval,
-    AddWindowExclusion, RemoveWindowExclusion,
+    AddWindowExclusion, RemoveWindowExclusion, AddPlaybackExclusion, RemovePlaybackExclusion,
 };
 
 export struct SettingsEdit {
     SettingField field;
     u32 value{};
     String text;
+    PlaybackExclusionBucket playback_bucket{};
 };
 
 export auto window_exclusion_edit(bool add, WindowExclusionBucket bucket, String text) -> SettingsEdit {
     return {add ? SettingField::AddWindowExclusion : SettingField::RemoveWindowExclusion,
             u32(unsigned(bucket)), rstd::move(text)};
+}
+
+export auto playback_exclusion_edit(bool add, PlaybackExclusionBucket bucket, String text) -> SettingsEdit {
+    return {add ? SettingField::AddPlaybackExclusion : SettingField::RemovePlaybackExclusion,
+            {}, rstd::move(text), bucket};
 }
 
 export struct SettingsValues {
@@ -47,9 +53,14 @@ export struct SettingsDevice { String id, label; };
 
 export struct SettingsSnapshot {
     using Ptr = Arc<SettingsSnapshot>;
+    using Streams = Arc<Vec<PlaybackStream>>;
 
     SettingsValues values;
     WindowExclusionRules exclusions;
+    PlaybackExclusionRules playback_exclusions;
+    Streams playback_streams = Streams::make();
+    bool playback_exclusions_supported{}, playback_streams_loading{}, playback_streams_available{};
+    String playback_streams_error;
     String output, log_directory, autostart_unavailable, error;
     Vec<SettingsDevice> outputs;
     bool loaded{}, ww_log_active{}, autostart_supported{}, autostart{}, autostart_busy{};
@@ -83,29 +94,29 @@ auto replay_index(SettingField field, unsigned first, unsigned count) -> Option<
 }
 
 auto exclusion_edit(SettingField field) -> bool {
-    return field == SettingField::AddWindowExclusion || field == SettingField::RemoveWindowExclusion;
+    return field == SettingField::AddWindowExclusion || field == SettingField::RemoveWindowExclusion ||
+           field == SettingField::AddPlaybackExclusion || field == SettingField::RemovePlaybackExclusion;
 }
 
-auto change_exclusions(WindowExclusionRules& rules, const SettingsEdit& edit) -> bool {
-    if (edit.value >= u32(4)) return false;
-    const auto bucket = WindowExclusionBucket(edit.value.to_primitive());
-    return edit.field == SettingField::AddWindowExclusion ? rules.add(bucket, edit.text.as_str())
-                                                         : rules.remove(bucket, edit.text.as_str());
-}
-
-void preview(SettingsValues& config, String& output, WindowExclusionRules& exclusions, const SettingsEdit& edit) {
+auto preview(SettingsSnapshot& target, const SettingsEdit& edit) -> bool {
+    auto& config = target.values;
     if (auto index = replay_index(edit.field, replay_first, 8)) {
         config.action[*index] = edit.value;
         if (*index < 4) config.scope[*index] = u32(edit.value == u32(1) || edit.value == u32(3));
-        return;
+        return true;
     }
     if (auto index = replay_index(edit.field, scope_first, 4)) {
         config.scope[*index] = edit.value;
-        return;
+        return true;
     }
     const bool checked = edit.value != u32(0);
     switch (edit.field) {
-    case SettingField::Reset: config = {}; output.clear(); exclusions = {}; break;
+    case SettingField::Reset:
+        config = {};
+        target.output.clear();
+        target.exclusions = {};
+        target.playback_exclusions = {};
+        break;
     case SettingField::ResumeDelay: config.resume_delay = edit.value; break;
     case SettingField::HideTray: config.hide_tray = checked; break;
     case SettingField::DebugLogging: config.debug_log = checked; break;
@@ -121,16 +132,29 @@ void preview(SettingsValues& config, String& output, WindowExclusionRules& exclu
     case SettingField::GrowY: config.grow_y = edit.value; break;
     case SettingField::EnableAudio: config.audio = checked; break;
     case SettingField::AudioCapture: config.audio_capture = checked; break;
-    case SettingField::AudioOutput: output = edit.text.clone(); break;
+    case SettingField::AudioOutput: target.output = edit.text.clone(); break;
     case SettingField::Volume: config.volume = edit.value; break;
     case SettingField::MuteOtherAudio: config.mute_other_audio = checked; break;
     case SettingField::AudioFade: config.audio_fade = edit.value; break;
     case SettingField::QueueMode: config.queue_mode = edit.value; break;
     case SettingField::RotationInterval: config.rotation_interval = edit.value; break;
     case SettingField::AddWindowExclusion:
-    case SettingField::RemoveWindowExclusion: (void)change_exclusions(exclusions, edit); break;
-    default: break;
+    case SettingField::RemoveWindowExclusion: {
+        if (edit.value >= u32(4)) return false;
+        const auto bucket = WindowExclusionBucket(edit.value.to_primitive());
+        return edit.field == SettingField::AddWindowExclusion
+                   ? target.exclusions.add(bucket, edit.text.as_str())
+                   : target.exclusions.remove(bucket, edit.text.as_str());
     }
+    case SettingField::AddPlaybackExclusion:
+    case SettingField::RemovePlaybackExclusion:
+        if (!target.playback_exclusions_supported) return false;
+        return edit.field == SettingField::AddPlaybackExclusion
+                   ? target.playback_exclusions.add(edit.playback_bucket, edit.text.as_str())
+                   : target.playback_exclusions.remove(edit.playback_bucket, edit.text.as_str());
+    default: return false;
+    }
+    return true;
 }
 
 auto unpack(const control::M_GlobalSettings& g) -> SettingsValues {
@@ -198,8 +222,67 @@ auto pack_exclusions(const WindowExclusionRules& rules) -> Box<control::M_Window
     return exclusions;
 }
 
-void write_settings(control::M_GlobalSettings& g, const SettingsValues& value, String output,
-                    const WindowExclusionRules& rules, slice<SettingsEdit> edits, bool reset) {
+using WireField = control::E_PlaybackField;
+using WireStream = control::M_PlaybackStream;
+
+struct PlaybackProperty {
+    PlaybackField field;
+    WireField code;
+    String WireStream::*member;
+};
+
+constexpr PlaybackProperty playback_properties[] {
+    {PlaybackField::ApplicationId, WireField::v_PLAYBACK_FIELD_APPLICATION_ID, &WireStream::f_application_id},
+    {PlaybackField::ApplicationName, WireField::v_PLAYBACK_FIELD_APPLICATION_NAME, &WireStream::f_application_name},
+    {PlaybackField::ProcessBinary, WireField::v_PLAYBACK_FIELD_PROCESS_BINARY, &WireStream::f_process_binary},
+    {PlaybackField::NodeName, WireField::v_PLAYBACK_FIELD_NODE_NAME, &WireStream::f_node_name},
+    {PlaybackField::MediaName, WireField::v_PLAYBACK_FIELD_MEDIA_NAME, &WireStream::f_media_name},
+};
+
+auto playback_field(i32 code) -> Option<PlaybackField> {
+    for (const auto& prop : playback_properties)
+        if (code == i32(static_cast<int>(prop.code))) return Some(PlaybackField(prop.field));
+    return None();
+}
+
+auto unpack_playback_exclusions(const control::M_GlobalSettings& global) -> Option<PlaybackExclusionRules> {
+    if (!global.f_playback_exclusions) return None();
+    PlaybackExclusionRules rules;
+    for (const auto& rule : (*global.f_playback_exclusions)->f_rules) {
+        const auto field = playback_field(rule->f_field);
+        // Preserve newer rules we cannot represent on a settings round trip.
+        if (!field || !rules.add({*field, rule->f_pattern}, rule->f_value.as_str())) return None();
+    }
+    return Some(rstd::move(rules));
+}
+
+auto pack_playback_exclusions(const PlaybackExclusionRules& rules) -> Box<control::M_PlaybackExclusions> {
+    auto exclusions = Box<control::M_PlaybackExclusions>::make();
+    for (const auto& prop : playback_properties) {
+        for (const bool pattern : {false, true}) {
+            for (const auto& value : rules.rules({prop.field, pattern})) {
+                auto rule = Box<control::M_PlaybackExclusion>::make();
+                rule->f_field = i32(static_cast<int>(prop.code));
+                rule->f_pattern = pattern;
+                rule->f_value = value.clone();
+                exclusions->f_rules.push(rstd::move(rule));
+            }
+        }
+    }
+    return exclusions;
+}
+
+void read_global(SettingsSnapshot& target, const control::M_GlobalSettings& global) {
+    target.values = unpack(global);
+    target.output = unpack_output(global);
+    target.exclusions = unpack_exclusions(global);
+    auto rules = unpack_playback_exclusions(global);
+    target.playback_exclusions_supported = rules.is_some();
+    target.playback_exclusions = rstd::move(rules).unwrap_or(PlaybackExclusionRules{});
+}
+
+void write_settings(control::M_GlobalSettings& g, SettingsSnapshot& next, slice<SettingsEdit> edits, bool reset) {
+    const auto& value = next.values;
     const auto wanted = [edits, reset](SettingField field) {
         if (reset) return true;
         for (const auto& edit : edits) if (edit.field == field) return true;
@@ -222,7 +305,11 @@ void write_settings(control::M_GlobalSettings& g, const SettingsValues& value, S
             if (fresh || wanted(SettingField(scope_first + i)) || wanted(SettingField(replay_first + i)))
                 *scopes[i] = i32(value.scope[i].to_primitive());
         if (fresh || wanted(SettingField::ResumeDelay)) p.f_resume_delay_ms = Some(u32(value.resume_delay));
-        if (write_exclusions) p.f_window_exclusions = Some(pack_exclusions(rules));
+        if (write_exclusions) p.f_window_exclusions = Some(pack_exclusions(next.exclusions));
+    }
+    if (next.playback_exclusions_supported &&
+        (wanted(SettingField::AddPlaybackExclusion) || wanted(SettingField::RemovePlaybackExclusion))) {
+        g.f_playback_exclusions = Some(pack_playback_exclusions(next.playback_exclusions));
     }
     if (wanted(SettingField::Blur) || wanted(SettingField::BlurRadius)) {
         const bool fresh = !g.f_pause_effect;
@@ -250,7 +337,7 @@ void write_settings(control::M_GlobalSettings& g, const SettingsValues& value, S
         auto& renderer = **g.f_renderer;
         if (wanted(SettingField::EnableAudio)) renderer.f_enable_audio = Some(bool(value.audio));
         if (wanted(SettingField::Volume)) renderer.f_volume = Some(u32(value.volume));
-        if (wanted(SettingField::AudioOutput)) renderer.f_audio_output = Some(rstd::move(output));
+        if (wanted(SettingField::AudioOutput)) renderer.f_audio_output = Some(rstd::move(next.output));
     }
     if (wanted(SettingField::QueueMode)) g.f_queue_mode = String::make(queue_code(value.queue_mode));
     if (wanted(SettingField::RotationInterval)) g.f_rotation_secs = value.rotation_interval;
@@ -266,7 +353,9 @@ void write_settings(control::M_GlobalSettings& g, const SettingsValues& value, S
 } // namespace
 
 export class SettingsFeed {
-    enum class Op { Read, Prepare, Write, PreparePlugin, WritePlugin, ReadAutostart, SetAutostart, ReadAudio };
+    enum class Op {
+        Read, Prepare, Write, PreparePlugin, WritePlugin, ReadAutostart, SetAutostart, ReadAudio, ReadPlaybackStreams
+    };
     using Inbox = Arc<Mutex<Option<SettingsReply>>>;
     struct Pending { Op op; u64 sequence; Inbox inbox; AbortOnDropHandle<void> task; };
     struct PluginWrite { u64 ticket; String component; PluginSettingValues edits; };
@@ -285,7 +374,8 @@ export class SettingsFeed {
     Option<bool> login_target_;
     Option<AbortOnDropHandle<void>> debounce_;
     Option<Timer> timer_;
-    bool dirty_{true}, send_edits_{}, read_settings_{}, read_autostart_{}, read_audio_{}, requested_{}, closed_{};
+    bool dirty_{true}, send_edits_{}, read_settings_{}, read_autostart_{}, read_audio_{}, read_playback_streams_{},
+        requested_{}, closed_{};
 
     static auto await_reply(coro<SettingsReply> request, Inbox inbox, vui::FrameWaker wake) -> coro<void> {
         auto reply = co_await rstd::move(request);
@@ -327,20 +417,45 @@ export class SettingsFeed {
             request(Op::ReadAutostart, SettingsPayload::make_autostart_get(Box<control::M_AutostartGetRequest>::make()));
         } else if (rstd::exchange(read_audio_, false)) {
             request(Op::ReadAudio, SettingsPayload::make_audio_output_list(Box<control::M_AudioOutputListRequest>::make()));
+        } else if (rstd::exchange(read_playback_streams_, false)) {
+            request(Op::ReadPlaybackStreams,
+                    SettingsPayload::make_playback_stream_list(Box<control::M_PlaybackStreamListRequest>::make()));
         }
     }
 
     void accept(const control::M_GlobalSettings& global) {
-        view_.values = unpack(global);
-        view_.output = unpack_output(global);
-        view_.exclusions = unpack_exclusions(global);
-        for (const auto& edit : writing_) preview(view_.values, view_.output, view_.exclusions, edit);
-        for (const auto& edit : queued_) preview(view_.values, view_.output, view_.exclusions, edit);
+        read_global(view_, global);
+        for (const auto& edit : writing_) preview(view_, edit);
+        for (const auto& edit : queued_) preview(view_, edit);
         view_.loaded = true;
+    }
+
+    void complete_playback_streams(SettingsReply reply) {
+        view_.playback_streams_loading = false;
+        if (!reply) {
+            view_.playback_streams_error = rstd::move(reply).unwrap_err().message;
+            return;
+        }
+        auto& list = *reply->o_payload->as_playback_stream_list();
+        view_.playback_streams_available = list.f_available;
+        view_.playback_streams_error = rstd::move(list.f_error);
+        if (!list.f_available) return;
+        Vec<PlaybackStream> streams;
+        for (auto& wire : list.f_streams) {
+            PlaybackStream stream;
+            for (const auto& prop : playback_properties)
+                stream.values[unsigned(prop.field)] = rstd::move((*wire).*prop.member);
+            streams.push(rstd::move(stream));
+        }
+        view_.playback_streams = SettingsSnapshot::Streams::make(rstd::move(streams));
     }
 
     void complete(Op op, u64 sequence, SettingsReply reply) {
         publish();
+        if (op == Op::ReadPlaybackStreams) {
+            complete_playback_streams(rstd::move(reply));
+            return;
+        }
         if (op == Op::PreparePlugin || op == Op::WritePlugin) {
             complete_plugin(op, sequence, rstd::move(reply));
             return;
@@ -368,15 +483,14 @@ export class SettingsFeed {
             }
             if (sequence != event_sequence_) { send_edits_ = true; return; }
             if (!latest.f_global) { queued_.clear(); return; }
-            auto next = unpack(**latest.f_global);
-            auto output = unpack_output(**latest.f_global);
-            auto exclusions = unpack_exclusions(**latest.f_global);
+            SettingsSnapshot next;
+            read_global(next, **latest.f_global);
             bool reset{};
             for (const auto& edit : queued_) {
-                preview(next, output, exclusions, edit);
+                preview(next, edit);
                 reset = reset || edit.field == SettingField::Reset;
             }
-            write_settings(**latest.f_global, next, rstd::move(output), exclusions, queued_.as_slice(), reset);
+            write_settings(**latest.f_global, next, queued_.as_slice(), reset);
             writing_ = rstd::exchange(queued_, {});
             auto replacement = Box<control::M_SettingsSetRequest>::make();
             replacement->f_global = rstd::move(latest.f_global);
@@ -451,6 +565,7 @@ public:
         generation_ = generation;
         event_sequence_ = {};
         send_edits_ = false;
+        read_playback_streams_ = false;
         read_settings_ = read_autostart_ = read_audio_ = requested_;
         publish();
         pump();
@@ -476,17 +591,22 @@ public:
         publish();
     }
 
+    void refresh_playback_streams() {
+        if (!session_ || !view_.playback_exclusions_supported || view_.playback_streams_loading) return;
+        view_.playback_streams_loading = true;
+        view_.playback_streams_available = false;
+        view_.playback_streams_error.clear();
+        view_.playback_streams = SettingsSnapshot::Streams::make();
+        read_playback_streams_ = true;
+        pump();
+        publish();
+    }
+
     void edit(SettingsEdit edit) {
-        if (!session_ || !view_.loaded) return;
+        if (!session_ || !view_.loaded || !preview(view_, edit)) return;
         view_.error.clear();
-        const bool window_rule = exclusion_edit(edit.field);
-        if (window_rule) {
-            if (!change_exclusions(view_.exclusions, edit)) return;
-        } else {
-            preview(view_.values, view_.output, view_.exclusions, edit);
-        }
         if (edit.field == SettingField::Reset) queued_.clear();
-        if (auto last = queued_.last_mut(); !window_rule && last && (*last)->field == edit.field) {
+        if (auto last = queued_.last_mut(); !exclusion_edit(edit.field) && last && (*last)->field == edit.field) {
             **last = rstd::move(edit);
         } else {
             queued_.push(rstd::move(edit));
@@ -542,7 +662,12 @@ public:
         }
         pump();
         if (!rstd::exchange(dirty_, false)) return None();
-        SettingsSnapshot snapshot{ .values = view_.values, .exclusions = view_.exclusions.clone(), .output = view_.output.clone(),
+        SettingsSnapshot snapshot{ .values = view_.values, .exclusions = view_.exclusions.clone(),
+            .playback_exclusions = view_.playback_exclusions.clone(), .playback_streams = view_.playback_streams.clone(),
+            .playback_exclusions_supported = view_.playback_exclusions_supported,
+            .playback_streams_loading = view_.playback_streams_loading,
+            .playback_streams_available = view_.playback_streams_available,
+            .playback_streams_error = view_.playback_streams_error.clone(), .output = view_.output.clone(),
             .log_directory = view_.log_directory.clone(), .autostart_unavailable = view_.autostart_unavailable.clone(),
             .error = view_.error.clone(), .loaded = view_.loaded, .ww_log_active = view_.ww_log_active,
             .autostart_supported = view_.autostart_supported, .autostart = view_.autostart,

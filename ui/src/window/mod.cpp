@@ -1125,6 +1125,9 @@ auto run_window(WindowOptions options) -> int {
                               thumbnails.refresh_local_cache();
                           }},
                           .flush = cx::Action<void()>{[settings_feed]() mutable { settings_feed.get()->flush(); }},
+                          .refresh_playback_streams = cx::Action<void()>{[settings_feed]() mutable {
+                              settings_feed.get()->refresh_playback_streams();
+                          }},
                           .set_autostart = cx::Action<void(bool)>{[settings_feed](bool enabled) mutable {
                               settings_feed.get()->set_autostart(enabled);
                           }},
