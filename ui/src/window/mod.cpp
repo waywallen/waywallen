@@ -371,14 +371,15 @@ auto run_window(WindowOptions options) -> int {
     constexpr auto      decoration = host::WindowDecoration::Client;
     constexpr auto      app_id = "org.waywallen.waywallen";
     host::Application   app;
-    auto                opened = app.open({ .title      = "Waywallen",
-                                            .width      = window_state.width(),
-                                            .height     = window_state.height(),
-                                            .validation = false,
-                                            .decoration = decoration,
-                                            .app_id     = app_id,
-                                            .diagnostics = show_diagnostics,
-                                            .icon        = { .name = app_id } });
+    auto                opened = app.open({ .title                = "Waywallen",
+                                            .width                = window_state.width(),
+                                            .height               = window_state.height(),
+                                            .validation           = false,
+                                            .decoration           = decoration,
+                                            .client_corner_radius = mat::window_corner_radius,
+                                            .app_id               = app_id,
+                                            .diagnostics          = show_diagnostics,
+                                            .icon                 = { .name = app_id } });
     if (opened.is_err()) {
         auto error = opened.unwrap_err();
         rstd::io::eprintln(
