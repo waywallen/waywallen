@@ -630,7 +630,7 @@ public:
         using Payload = control::M_Request::C_o_payload;
         control::M_Request wire {};
         if (operation == WallpaperDetailOperation::Remove) {
-            if (!row.supports_item_remove || row.supports_item_unsubscribe) return;
+            if (row.removal == WallpaperRemoval::None) return;
             auto request = Box<control::M_WallpaperRemoveRequest>::make();
             request->f_wallpaper_id = String::make(id);
             wire.o_payload = Some(Payload::make_wallpaper_remove(rstd::move(request)));

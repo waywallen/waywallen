@@ -899,7 +899,9 @@ auto run_window(WindowOptions options) -> int {
                                   library_selection.get()->show(panel);
                               }},
                               .hide = mat::ClickAction{[library_selection]() mutable { library_selection.get()->hide(); }},
-                              .remove = mat::ClickAction{[library_selection]() mutable { library_selection.get()->remove(); }},
+                              .remove = cx::Action<void(u64)>{[library_selection](u64 serial) mutable {
+                                  library_selection.get()->remove(serial);
+                              }},
                               .apply = mat::ClickAction{[library_selection]() mutable { library_selection.get()->apply(); }},
                               .create = cx::Action<void(ref<str>)>{[library_selection](ref<str> name) mutable {
                                   library_selection.get()->create(name);
@@ -1610,14 +1612,15 @@ auto run_window(WindowOptions options) -> int {
                 using Kind = LibrarySelectionNoticeKind;
                 if (notice.kind == Kind::PlaylistApplied || notice.kind == Kind::PlaylistLoadFailed)
                     playlists.get()->set_pane(PlaylistPane::List);
-                if (notice.kind == Kind::Hidden || notice.kind == Kind::Unhidden || notice.kind == Kind::Removed)
+                if (notice.kind == Kind::Hidden || notice.kind == Kind::Unhidden ||
+                    notice.kind == Kind::Removed || notice.kind == Kind::PartlyRemoved)
                     refresh_library = true;
                 if (!notice.error.is_empty()) show_error_notice(notice.error.as_str());
                 else
                     (void)window_notices.show(
-                        { .message_content = [kind = notice.kind, count = notice.count](
+                        { .message_content = [kind = notice.kind, count = notice.count, failed = notice.failed](
                                                  const cx::LocaleContext& context) {
-                            return library_selection_notice({ kind, count, {} },
+                            return library_selection_notice({ kind, count, {}, failed },
                                                             context.message_locale.as_str());
                         } });
             }

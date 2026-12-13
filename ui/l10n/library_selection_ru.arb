@@ -62,5 +62,61 @@
   "remove_failed": "Не удалось удалить",
   "create_failed": "Не удалось создать плейлист",
   "playlist_update_failed": "Не удалось обновить плейлист",
-  "playlist_unavailable": "Плейлист недоступен"
+  "playlist_unavailable": "Плейлист недоступен",
+  "trash_action": "В корзину",
+  "download_action": "Удалить загрузку",
+  "trash_count": "В корзину ({count})",
+  "@trash_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_count": "Удалить загрузки ({count})",
+  "@download_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirm_removal": "Подтверждение удаления",
+  "trash_files": "Переместить исходные файлы в корзину ({count})",
+  "@trash_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_files": "Безвозвратно удалить загруженные файлы ({count})",
+  "@download_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugin_files": "Удалить через плагин источника ({count}). Файлы могут быть удалены безвозвратно.",
+  "@plugin_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancel": "Отмена",
+  "confirm": "Подтвердить",
+  "partly_removed": "Удалено {removed}, не удалось удалить {failed}",
+  "@partly_removed": {
+    "placeholders": {
+      "removed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -8,6 +8,34 @@ using namespace rstd::literals;
 
 export namespace waywallen::vui_ui
 {
+enum class WallpaperRemoval { None, Trash, Download, Plugin };
+
+inline auto wallpaper_removal(const p_waywallen::p_control::p_v1::M_WallpaperEntry& entry) -> WallpaperRemoval {
+    using Wire = p_waywallen::p_control::p_v1::E_WallpaperRemoval;
+    if (!entry.f_supports_item_remove || entry.f_supports_item_unsubscribe) return WallpaperRemoval::None;
+    switch (static_cast<Wire>(entry.f_removal.to_primitive())) {
+    case Wire::v_WALLPAPER_REMOVAL_TRASH: return WallpaperRemoval::Trash;
+    case Wire::v_WALLPAPER_REMOVAL_DOWNLOAD: return WallpaperRemoval::Download;
+    case Wire::v_WALLPAPER_REMOVAL_PLUGIN: return WallpaperRemoval::Plugin;
+    default: return WallpaperRemoval::None;
+    }
+}
+
+struct RemovalCounts {
+    u32 trash{}, downloads{}, plugins{};
+
+    auto total() const -> u32 { return trash + downloads + plugins; }
+    void add(WallpaperRemoval kind) {
+        switch (kind) {
+        case WallpaperRemoval::Trash: ++trash; break;
+        case WallpaperRemoval::Download: ++downloads; break;
+        case WallpaperRemoval::Plugin: ++plugins; break;
+        case WallpaperRemoval::None: break;
+        }
+    }
+    auto operator==(const RemovalCounts&) const -> bool = default;
+};
+
 struct WallpaperRecord {
     String id;
     String name;
@@ -19,7 +47,7 @@ struct WallpaperRecord {
     Vec<String> tags;
     u32    width {};
     u32    height {};
-    bool   supports_item_remove {};
+    WallpaperRemoval removal {};
     bool   supports_item_unsubscribe {};
     bool   update_available {};
     bool   hidden {};
@@ -33,7 +61,7 @@ inline auto take_wallpaper_record(p_waywallen::p_control::p_v1::M_WallpaperEntry
             .resource = rstd::move(entry.f_resource), .preview_request = rstd::move(preview),
             .content_rating = rstd::move(entry.f_content_rating),
             .tags = rstd::move(entry.f_tags), .width = entry.f_width, .height = entry.f_height,
-            .supports_item_remove = entry.f_supports_item_remove,
+            .removal = wallpaper_removal(entry),
             .supports_item_unsubscribe = entry.f_supports_item_unsubscribe,
             .update_available = entry.f_update_available, .hidden = entry.f_hidden};
 }

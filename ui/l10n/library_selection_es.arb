@@ -62,5 +62,61 @@
   "remove_failed": "Error al quitar",
   "create_failed": "Error al crear la lista de reproducción",
   "playlist_update_failed": "Error al actualizar la lista de reproducción",
-  "playlist_unavailable": "Lista de reproducción no disponible"
+  "playlist_unavailable": "Lista de reproducción no disponible",
+  "trash_action": "Mover a la papelera",
+  "download_action": "Eliminar descarga",
+  "trash_count": "A la papelera ({count})",
+  "@trash_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_count": "Eliminar descargas ({count})",
+  "@download_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirm_removal": "Confirmar eliminación",
+  "trash_files": "Mover los archivos originales a la papelera del sistema ({count})",
+  "@trash_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_files": "Eliminar definitivamente los archivos descargados ({count})",
+  "@download_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugin_files": "Eliminar mediante el complemento de origen ({count}). Los archivos podrían eliminarse definitivamente.",
+  "@plugin_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancel": "Cancelar",
+  "confirm": "Confirmar",
+  "partly_removed": "{removed} eliminados, {failed} fallidos",
+  "@partly_removed": {
+    "placeholders": {
+      "removed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  }
 }

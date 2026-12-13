@@ -555,6 +555,13 @@ enum WallpaperSubType {
   WALLPAPER_SUB_TYPE_TIMELINE = 1;
 }
 
+enum WallpaperRemoval {
+  WALLPAPER_REMOVAL_NONE = 0;
+  WALLPAPER_REMOVAL_TRASH = 1;
+  WALLPAPER_REMOVAL_DOWNLOAD = 2;
+  WALLPAPER_REMOVAL_PLUGIN = 3;
+}
+
 message WallpaperEntry {
   string id = 1;
   string name = 2;
@@ -605,6 +612,7 @@ message WallpaperEntry {
   bool hidden = 21;
   bool update_available = 22;
   WallpaperSubType sub_type = 23;
+  WallpaperRemoval removal = 24;
 }
 
 message WallpaperLibraryVisibility {
@@ -749,6 +757,9 @@ message WallpaperRemoveRequest {
 }
 message WallpaperRemoveResponse {
   uint32 removed_count = 1;
+  // A partial batch keeps the successful removals and reports the first failure.
+  uint32 failed_count = 2;
+  string error = 3;
 }
 
 message WallpaperUnsubscribeRequest {

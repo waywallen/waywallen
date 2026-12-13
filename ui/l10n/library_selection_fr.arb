@@ -62,5 +62,61 @@
   "remove_failed": "Échec du retrait",
   "create_failed": "Échec de la création de la liste de lecture",
   "playlist_update_failed": "Échec de la mise à jour de la liste de lecture",
-  "playlist_unavailable": "Liste de lecture indisponible"
+  "playlist_unavailable": "Liste de lecture indisponible",
+  "trash_action": "Mettre à la corbeille",
+  "download_action": "Supprimer le téléchargement",
+  "trash_count": "À la corbeille ({count})",
+  "@trash_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_count": "Supprimer les téléchargements ({count})",
+  "@download_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirm_removal": "Confirmer la suppression",
+  "trash_files": "Mettre les fichiers originaux à la corbeille ({count})",
+  "@trash_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_files": "Supprimer définitivement les fichiers téléchargés ({count})",
+  "@download_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugin_files": "Supprimer via le module source ({count}). Les fichiers risquent d’être supprimés définitivement.",
+  "@plugin_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancel": "Annuler",
+  "confirm": "Confirmer",
+  "partly_removed": "{removed} supprimés, {failed} échecs",
+  "@partly_removed": {
+    "placeholders": {
+      "removed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -25,7 +25,7 @@ function M.remove(ctx, item)
     if item.sub_type == "timeline" then error("Desktop wallpaper definitions cannot be removed") end
     local path = item.path or item.resource
     if ctx.fs.can_remove(path) == false then error("Image cannot be removed: permission denied") end
-    ctx.remove_file(path)
+    ctx.trash_file(path)
 end
 
 function M.scan(ctx)

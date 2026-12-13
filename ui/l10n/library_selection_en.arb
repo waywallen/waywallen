@@ -62,5 +62,61 @@
   "remove_failed": "Remove failed",
   "create_failed": "Playlist creation failed",
   "playlist_update_failed": "Playlist update failed",
-  "playlist_unavailable": "Playlist unavailable"
+  "playlist_unavailable": "Playlist unavailable",
+  "trash_action": "Move to trash",
+  "download_action": "Remove download",
+  "trash_count": "Move to trash ({count})",
+  "@trash_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_count": "Remove downloads ({count})",
+  "@download_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirm_removal": "Confirm removal",
+  "trash_files": "Move original files to the system trash ({count})",
+  "@trash_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_files": "Permanently delete downloaded files ({count})",
+  "@download_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugin_files": "Remove through the source plugin ({count}). Files may be permanently deleted.",
+  "@plugin_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancel": "Cancel",
+  "confirm": "Confirm",
+  "partly_removed": "Removed {removed}, failed {failed}",
+  "@partly_removed": {
+    "placeholders": {
+      "removed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -28,6 +28,7 @@ import :library.filter_settings;
 import :library.management;
 import :library.model;
 import :library.page;
+import :library.removal;
 import :library.selection;
 import :library.selection_sheet;
 import :library.view_options;
@@ -716,6 +717,14 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
         close_badge_rules();
         (void)tweak.set(false);
     } };
+    const auto removal = cx::state(RemovalRequest{});
+    const auto remove_batch = library.selection_sheet.remove;
+    library.selection_sheet.remove = cx::Action<void(u64)>{[removal](u64 serial) {
+        (void)removal.set(RemovalRequest{.batch = serial});
+    }};
+    const auto request_remove = cx::Action<void(u64)>{[removal](u64 serial) {
+        (void)removal.set(RemovalRequest{.detail = serial});
+    }};
     auto info_wallpaper = cx::state(InfoWallpaper{});
     auto sheet_visible = cx::state(false);
     auto info_above_sheet = cx::state(false);
@@ -726,15 +735,16 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
             (void)info_above_sheet.set(current->value());
         (void)info_wallpaper.set(InfoWallpaper{Some(rstd::move(item))});
     }};
+    const DetailDialogs dialogs{open_info, request_remove};
     const auto panel = cx::remember_ref<cx::MovableContent>(
-        [inputs = library.detail, scale = library.scale, images = library.images, connection, open_info] {
-            return cx::MovableContent{[inputs, scale, images, connection, open_info] [[vui::compose]] () -> cx::Element {
+        [inputs = library.detail, scale = library.scale, images = library.images, connection, dialogs] {
+            return cx::MovableContent{[inputs, scale, images, connection, dialogs] [[vui::compose]] () -> cx::Element {
                 const bool ready = cx::snapshot(connection).value().phase == DaemonPhase::Ready;
                 return mat::tooltip_host({
                     .content =
-                        cx::Content { [scale, images, ready, inputs, open_info] [[vui::compose]] {
+                        cx::Content { [scale, images, ready, inputs, dialogs] [[vui::compose]] {
                             return wallpaper_detail_content(
-                                cx::read(scale), images, ready, inputs, open_info);
+                                cx::read(scale), images, ready, inputs, dialogs);
                         } },
                 });
             }};
@@ -1034,7 +1044,8 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                 return cx::Stack{rstd::move(surface), top_notices(size.width, notices)};
             } };
     auto themed_body = cx::Content {
-        [selected, connection, detail = library.detail, navigation = rstd::move(navigation)]
+        [selected, connection, detail = library.detail, navigation = rstd::move(navigation),
+         removal, remove_batch, batch = library.selection.state]
         [[vui::compose]] () -> cx::Element {
             const auto& snapshot = cx::read(detail.detail);
             const bool active = selected == Page::Wallpapers && snapshot->row.is_some();
@@ -1043,8 +1054,10 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                 [edit = detail.edit_preset, row = snapshot->row.clone()](WallpaperPresetCommand command) {
                     if (row) edit((*row)->id.as_str(), rstd::move(command));
                 }};
-            return detail_presets(snapshot.clone(), active, connected, rstd::move(send),
-                                  detail.refresh, detail.preset_notice, navigation);
+            auto body = detail_presets(snapshot.clone(), active, connected, rstd::move(send),
+                                       detail.refresh, detail.preset_notice, navigation);
+            return removal_host(rstd::move(body), removal, connected && selected == Page::Wallpapers,
+                                snapshot.clone(), detail.mutate, batch, remove_batch);
         }};
     auto content = mat::with_theme({
         .theme   = cx::read(appearance),

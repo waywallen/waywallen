@@ -1,4 +1,5 @@
 use super::*;
+use crate::plugin::source::ItemRemoval;
 
 /// Encode a dispatch result onto the wire. Thin wrapper around
 /// `Error::to_response` / `ok_response` from `crate::error`.
@@ -34,7 +35,7 @@ pub(super) fn entry_to_pb(
     user_properties_schema: String,
     user_property_overrides: String,
     wallpaper_layout_override: Option<WallpaperLayoutOverride>,
-    supports_item_remove: bool,
+    removal: Option<ItemRemoval>,
     supports_item_unsubscribe: bool,
 ) -> pb::WallpaperEntry {
     // `e` is reconstructed from the DB (the source of truth), so its
@@ -66,7 +67,13 @@ pub(super) fn entry_to_pb(
         wallpaper_layout_override: wallpaper_layout_override
             .map(|layout| layout_prefs_to_pb_resolved(&layout.materialize())),
         wallpaper_layout_override_set,
-        supports_item_remove,
+        supports_item_remove: removal.is_some(),
+        removal: match removal {
+            Some(ItemRemoval::Trash) => pb::WallpaperRemoval::Trash,
+            Some(ItemRemoval::Download) => pb::WallpaperRemoval::Download,
+            Some(ItemRemoval::Plugin) => pb::WallpaperRemoval::Plugin,
+            None => pb::WallpaperRemoval::None,
+        } as i32,
         supports_item_unsubscribe,
         web_url: e.web_url.clone().unwrap_or_default(),
         hidden: e.hidden,

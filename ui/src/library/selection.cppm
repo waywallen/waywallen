@@ -21,7 +21,7 @@ export enum class LibrarySelectionOwner { None, Batch, Playlist };
 export enum class LibrarySelectionPanel { Actions, Create, Add };
 export enum class LibraryPickGesture { Primary, Enter, Toggle, Range };
 export enum class LibrarySelectionNoticeKind {
-    Hidden, Unhidden, Removed, Created, Added, PlaylistApplied,
+    Hidden, Unhidden, Removed, PartlyRemoved, Created, Added, PlaylistApplied,
     HideFailed, RemoveFailed, CreateFailed, AddFailed, ApplyFailed, PlaylistLoadFailed
 };
 
@@ -29,6 +29,7 @@ export struct LibrarySelectionNotice {
     LibrarySelectionNoticeKind kind;
     u32 count;
     String error;
+    u32 failed{};
 };
 
 export struct LibrarySelectionSnapshot {
@@ -37,7 +38,9 @@ export struct LibrarySelectionSnapshot {
     Ids ids = Ids::make(HashSet<String>::make());
     LibrarySelectionOwner owner{};
     LibrarySelectionPanel panel{};
-    u32 count, removable;
+    u32 count;
+    RemovalCounts removals;
+    u64 serial{};
     bool all_hidden{}, ready{}, busy{};
 
     bool active() const { return owner != LibrarySelectionOwner::None; }
@@ -79,7 +82,7 @@ export class LibrarySelectionFeed {
     RuntimeHandle runtime_;
     vui::FrameWaker wake_;
     const ControlSession* session_{};
-    u64 generation_{};
+    u64 generation_{}, serial_{};
     bool closed_{}, dirty_{true};
     LibrarySnapshot::Ptr library_ = LibrarySnapshot::Ptr::make();
     Vec<String> selected_, initial_;
@@ -154,11 +157,15 @@ export class LibrarySelectionFeed {
         return result;
     }
 
-    auto removable() const -> Vec<String> {
-        Vec<String> result;
-        for (const auto& id : selected_)
-            if (auto row = metadata_.get(id); row && (**row)->supports_item_remove) result.push(id.clone());
-        return result;
+    auto removable(Vec<String>* ids = nullptr) const -> RemovalCounts {
+        RemovalCounts counts;
+        for (const auto& id : selected_) {
+            auto row = metadata_.get(id);
+            if (!row || (**row)->removal == WallpaperRemoval::None) continue;
+            counts.add((**row)->removal);
+            if (ids) ids->push(id.clone());
+        }
+        return counts;
     }
 
     auto all_hidden() const -> bool {
@@ -217,7 +224,15 @@ export class LibrarySelectionFeed {
         case Work::Hide:
         case Work::Unhide: notice(kind == Work::Hide ? Notice::Hidden : Notice::Unhidden,
                                  payload.as_wallpaper_hide()->f_updated_count); clear(); break;
-        case Work::Remove: notice(Notice::Removed, payload.as_wallpaper_remove()->f_removed_count); clear(); break;
+        case Work::Remove: {
+            const auto& result = *payload.as_wallpaper_remove();
+            if (result.f_failed_count != u32())
+                notices_.push({Notice::PartlyRemoved, result.f_removed_count, {}, result.f_failed_count});
+            else
+                notice(Notice::Removed, result.f_removed_count);
+            clear();
+            break;
+        }
         case Work::Create: notice(Notice::Created); clear(); break;
         case Work::Add: notice(Notice::Added); clear(); break;
         case Work::Apply: notice(Notice::PlaylistApplied); clear(); break;
@@ -304,12 +319,10 @@ public:
         send(Payload::make_wallpaper_hide(rstd::move(request)), hide ? Work::Hide : Work::Unhide);
     }
 
-    void remove() {
-        if (owner_ != Owner::Batch || !writable()) return;
-        auto ids = removable();
-        if (ids.is_empty()) return;
+    void remove(u64 confirmed_serial) {
+        if (owner_ != Owner::Batch || !writable() || dirty_ || serial_ != confirmed_serial) return;
         auto request = Box<control::M_WallpaperRemoveRequest>::make();
-        request->f_wallpaper_ids = rstd::move(ids);
+        if (removable(&request->f_wallpaper_ids).total() == u32()) return;
         send(Payload::make_wallpaper_remove(rstd::move(request)), Work::Remove);
     }
 
@@ -349,7 +362,7 @@ public:
         if (!rstd::exchange(dirty_, false)) return None();
         return Some(LibrarySelectionSnapshot::Ptr::make(LibrarySelectionSnapshot{
             .ids = LibrarySelectionSnapshot::Ids::make(set_.clone()), .owner = owner_, .panel = panel_,
-            .count = u32(selected_.len().to_primitive()), .removable = u32(removable().len().to_primitive()),
+            .count = u32(selected_.len().to_primitive()), .removals = removable(), .serial = ++serial_,
             .all_hidden = all_hidden(), .ready = session_ != nullptr, .busy = bool(active_) }));
     }
 

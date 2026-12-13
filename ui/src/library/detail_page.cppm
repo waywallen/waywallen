@@ -13,6 +13,7 @@ import :library.detail_layout;
 import :library.detail_properties;
 import :library.detail_properties_model;
 import :library.model;
+import :l10n.library_selection;
 import :icons.slots;
 import :presentation.apply;
 import :presentation.targets;
@@ -52,6 +53,11 @@ export struct DetailPageInputs {
     cx::Action<void(ref<str>, WallpaperPropertyEdit)> edit_property;
     cx::Action<void(ref<str>, WallpaperPresetCommand)> edit_preset;
     cx::Action<void(WallpaperPresetNotice)> preset_notice;
+};
+
+export struct DetailDialogs {
+    cx::Action<void(DetailSnapshot::Ptr)> open_info;
+    cx::Action<void(u64)> request_remove;
 };
 
 namespace
@@ -171,7 +177,7 @@ auto renderer_choices(RendererPluginsSnapshot::Ptr plugins, ref<str> type, cx::S
 [[vui::compose]]
 auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapshot::Ptr detail,
                   TargetSnapshot::Ptr targets, bool connected, const DetailPageInputs& inputs,
-                  cx::Action<void(DetailSnapshot::Ptr)> open_info)
+                  DetailDialogs dialogs)
     -> cx::Element {
     if (! detail->row) return {};
     const auto       theme       = mat::current_theme();
@@ -215,11 +221,14 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
             [mutate = inputs.mutate, id = row->id.clone()] {
                 mutate(WallpaperDetailOperation::Unsubscribe, id.as_str()); }},
             connected && !detail->unsubscribed));
-    else if (row->supports_item_remove)
-        actions.push(detail_action("remove"_str, icons::icon_delete(), strings::detail_remove(), mat::ClickAction{
-            [mutate = inputs.mutate, id = row->id.clone()] {
-                mutate(WallpaperDetailOperation::Remove, id.as_str()); }},
+    else if (row->removal != WallpaperRemoval::None) {
+        auto label = row->removal == WallpaperRemoval::Trash ? l10n::library_selection::trash_action() :
+                     row->removal == WallpaperRemoval::Download ? l10n::library_selection::download_action() :
+                                                                  strings::detail_remove();
+        actions.push(detail_action("remove"_str, icons::icon_delete(), rstd::move(label),
+            mat::ClickAction{[request = dialogs.request_remove, serial = detail->selection] { request(serial); }},
             connected && !detail->removing));
+    }
     if (is_external_web_url(detail->web_url.as_str()))
         actions.push(detail_action("web"_str, icons::web(), strings::detail_web(), mat::ClickAction{
             [open = inputs.open_web, url = detail->web_url.clone()] { open(url.as_str()); }}));
@@ -229,7 +238,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
             if (!uri.is_empty()) open(uri.clone());
         }}, bool(folder)));
     actions.push(detail_action("info"_str, icons::info(), strings::info_action(), mat::ClickAction{
-        [open_info, detail = detail.clone()] { open_info(detail.clone()); }}));
+        [open_info = dialogs.open_info, detail = detail.clone()] { open_info(detail.clone()); }}));
     auto type_format = theme.typography.get(mat::TypographyRole::LabelLarge).format();
     type_format.wrap = vui::TextWrap::None;
     body.push(cx::Row{
@@ -355,7 +364,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore* images, DetailSnapsho
 
 export [[vui::compose]]
 auto wallpaper_detail_content(Scalar scale, ThumbnailStore* images, bool connected, DetailPageInputs inputs,
-                              cx::Action<void(DetailSnapshot::Ptr)> open_info)
+                              DetailDialogs dialogs)
     -> cx::Element {
     const auto current = cx::read(inputs.detail);
     const auto detail = sheet_snapshot(current, current->row.is_some());
@@ -363,7 +372,7 @@ auto wallpaper_detail_content(Scalar scale, ThumbnailStore* images, bool connect
     auto detail_key = cx::group(cx::Key{(*detail->row)->id.as_str()});
     const auto& targets = cx::read(inputs.targets);
     return cx::with_constraints(cx::Key{"wallpaper-detail-viewport"_str},
-        [scale, images, connected, inputs, open_info, detail = detail.clone(), targets = targets.clone()]
+        [scale, images, connected, inputs, dialogs, detail = detail.clone(), targets = targets.clone()]
         (cx::CompositionContext&, vui::LayoutConstraints limits) -> cx::Element {
             const Size viewport{limits.max_width.unwrap_or(limits.min_width),
                                 limits.max_height.unwrap_or(limits.min_height)};
@@ -376,9 +385,9 @@ auto wallpaper_detail_content(Scalar scale, ThumbnailStore* images, bool connect
                                           targets = targets.clone(),
                                           connected,
                                           inputs,
-                                          open_info] [[vui::compose]] {
+                                          dialogs] [[vui::compose]] {
                     return detail_panel(viewport, scale, images, detail.clone(), targets.clone(), connected,
-                                        inputs, open_info);
+                                        inputs, dialogs);
                 } },
             });
         }).style(NodeStyleBuilder{}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());

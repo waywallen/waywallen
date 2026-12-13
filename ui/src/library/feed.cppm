@@ -53,7 +53,7 @@ auto unchanged(const WallpaperRecord& row, const control::M_WallpaperEntry& entr
            row.wp_type.as_str() == entry.f_wp_type.as_str() &&
            row.preview.as_str() == entry.f_preview.as_str() &&
            row.resource.as_str() == entry.f_resource.as_str() && row.width == entry.f_width &&
-           row.height == entry.f_height && row.supports_item_remove == entry.f_supports_item_remove &&
+           row.height == entry.f_height && row.removal == wallpaper_removal(entry) &&
            row.supports_item_unsubscribe == entry.f_supports_item_unsubscribe;
 }
 } // namespace

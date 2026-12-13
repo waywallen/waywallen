@@ -3,6 +3,7 @@ import :icons.slots;
 import :l10n.library_selection;
 import :l10n.playlists;
 import :library.selection;
+import :library.model;
 import :playlists.feed;
 import :ui.sheet;
 import rstd;
@@ -27,7 +28,9 @@ namespace waywallen::vui_ui
 {
 export struct LibrarySelectionSheetActions {
     cx::Action<void(LibrarySelectionPanel)> show;
-    mat::ClickAction hide, remove, apply;
+    mat::ClickAction hide;
+    cx::Action<void(u64)> remove;
+    mat::ClickAction apply;
     cx::Action<void(ref<str>)> create;
     cx::Action<void(i64)> add;
 };
@@ -39,6 +42,8 @@ export auto library_selection_notice(LibrarySelectionNotice notice, ref<str> loc
     case Kind::Hidden: return messages.hidden(i64(notice.count.to_primitive()));
     case Kind::Unhidden: return messages.unhidden(i64(notice.count.to_primitive()));
     case Kind::Removed: return messages.removed(i64(notice.count.to_primitive()));
+    case Kind::PartlyRemoved:
+        return messages.partly_removed(i64(notice.count.to_primitive()), i64(notice.failed.to_primitive()));
     case Kind::Created: return messages.created();
     case Kind::Added: return messages.added();
     case Kind::PlaylistApplied: return messages.playlist_updated();
@@ -201,8 +206,14 @@ auto sheet_body(Scalar width, LibrarySelectionSnapshot::Ptr state, PlaylistSnaps
         const bool selected = ready && state->count != u32();
         buttons.push(tile(state->all_hidden ? words::unhide(n) : words::hide(n),
             state->all_hidden ? icons::visibility() : icons::visibility_off(), actions.hide, theme, selected));
-        buttons.push(tile(words::remove(i64(state->removable.to_primitive())), icons::icon_delete(),
-            actions.remove, theme, ready && state->removable != u32()));
+        const auto total = state->removals.total();
+        const auto count = i64(total.to_primitive());
+        auto remove_label = total != u32() && total == state->removals.trash ? words::trash_count(count) :
+                            total != u32() && total == state->removals.downloads ? words::download_count(count) :
+                            words::remove(count);
+        buttons.push(tile(rstd::move(remove_label), icons::icon_delete(),
+            mat::ClickAction{[request = actions.remove, serial = state->serial] { request(serial); }},
+            theme, ready && total != u32()));
         buttons.push(tile(words::new_playlist(), icons::playlist_add(), mat::ClickAction{[show = actions.show, partial] {
             (void)partial.set(false);
             show(Panel::Create);

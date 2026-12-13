@@ -449,40 +449,18 @@ pub(super) async fn dispatch_inner(
             )
             .await?;
             let total = result.total;
-            let page_entries: Vec<_> = result.entries.iter().collect();
-            let capabilities_by_item = page_entries
+            let entries = result
+                .entries
                 .iter()
-                .map(|e| {
-                    (
-                        e.item_id,
-                        (
-                            state.source_manager.supports_entry_remove(e),
-                            state.source_manager.supports_item_unsubscribe(e),
-                        ),
-                    )
-                })
-                .collect::<std::collections::HashMap<_, _>>();
-
-            // WallpaperList skips property schema/overrides; WallpaperGet
-            // loads those on demand per item.
-            let entries: Vec<pb::WallpaperEntry> = page_entries
-                .into_iter()
-                .map(|e| {
-                    let tags = e.tags.clone();
+                .map(|entry| {
                     entry_to_pb(
-                        e,
-                        tags,
+                        entry,
+                        entry.tags.clone(),
                         String::new(),
                         String::new(),
                         None,
-                        capabilities_by_item
-                            .get(&e.item_id)
-                            .map(|capabilities| capabilities.0)
-                            .unwrap_or(false),
-                        capabilities_by_item
-                            .get(&e.item_id)
-                            .map(|capabilities| capabilities.1)
-                            .unwrap_or(false),
+                        state.source_manager.entry_removal(entry),
+                        state.source_manager.supports_item_unsubscribe(entry),
                     )
                 })
                 .collect();
@@ -512,7 +490,7 @@ pub(super) async fn dispatch_inner(
                         String::new(),
                         String::new(),
                         None,
-                        false,
+                        None,
                         false,
                     )
                 })
@@ -541,7 +519,7 @@ pub(super) async fn dispatch_inner(
                         String::new(),
                         String::new(),
                         None,
-                        false,
+                        None,
                         false,
                     )),
                     false,
@@ -572,7 +550,7 @@ pub(super) async fn dispatch_inner(
                 .flatten()
                 .map(|schema| dedupe_predefined_schema(&schema))
                 .unwrap_or_default();
-            let supports_item_remove = state.source_manager.supports_entry_remove(&entry);
+            let removal = state.source_manager.entry_removal(&entry);
             let supports_item_unsubscribe = state.source_manager.supports_item_unsubscribe(&entry);
             let overrides = repo::get_user_property_overrides_raw(&state.db, entry.item_id)
                 .await?
@@ -587,7 +565,7 @@ pub(super) async fn dispatch_inner(
                     schema,
                     overrides,
                     layout_override,
-                    supports_item_remove,
+                    removal,
                     supports_item_unsubscribe,
                 )),
             })
@@ -609,18 +587,40 @@ pub(super) async fn dispatch_inner(
                 return Err(Error::InvalidArgument("wallpaper_id is required".into()));
             }
 
-            let mut removed_count = 0;
+            let mut response = pb::WallpaperRemoveResponse::default();
+            let mut first_error = None;
             for wallpaper_id in wallpaper_ids {
-                let entry = match wallpaper_id.parse::<i64>() {
-                    Ok(iid) => repo::get_entry(&state.db, iid).await?,
-                    Err(_) => None,
-                };
-                let entry = entry.ok_or_else(|| Error::WallpaperNotFound(wallpaper_id.clone()))?;
-                application::remove_wallpaper_entry_files_and_db(state, &entry).await?;
-                removed_count += 1;
+                let result = async {
+                    let entry = match wallpaper_id.parse::<i64>() {
+                        Ok(iid) => repo::get_entry(&state.db, iid).await?,
+                        Err(_) => None,
+                    }
+                    .ok_or_else(|| Error::WallpaperNotFound(wallpaper_id))?;
+                    if state.source_manager.entry_removal(&entry).is_none() {
+                        return Err(Error::SourceItemRemoveUnsupported(entry.plugin_name));
+                    }
+                    application::remove_wallpaper_entry_files_and_db(state, &entry).await?;
+                    Ok(())
+                }
+                .await;
+                match result {
+                    Ok(()) => response.removed_count += 1,
+                    Err(error) => {
+                        response.failed_count += 1;
+                        first_error.get_or_insert(error);
+                    }
+                }
             }
-            application::notify_wallpaper_db_changed(state, 0).await;
-            Res::WallpaperRemove(pb::WallpaperRemoveResponse { removed_count })
+            if response.removed_count > 0 {
+                application::notify_wallpaper_db_changed(state, 0).await;
+            }
+            if let Some(error) = first_error {
+                if response.removed_count == 0 {
+                    return Err(error);
+                }
+                response.error = error.to_string();
+            }
+            Res::WallpaperRemove(response)
         }
 
         Req::WallpaperUnsubscribe(r) => {
@@ -852,7 +852,7 @@ pub(super) async fn dispatch_inner(
             }
 
             let layout_override = layout.map(WallpaperLayoutOverride::from_resolved);
-            let supports_item_remove = state.source_manager.supports_entry_remove(&entry);
+            let removal = state.source_manager.entry_removal(&entry);
             let supports_item_unsubscribe = state.source_manager.supports_item_unsubscribe(&entry);
             Res::WallpaperLayoutSet(pb::WallpaperLayoutSetResponse {
                 entry: Some(entry_to_pb(
@@ -861,7 +861,7 @@ pub(super) async fn dispatch_inner(
                     String::new(),
                     String::new(),
                     layout_override,
-                    supports_item_remove,
+                    removal,
                     supports_item_unsubscribe,
                 )),
             })
@@ -2500,7 +2500,7 @@ pub(super) async fn dispatch_inner(
                         String::new(),
                         String::new(),
                         None,
-                        state.source_manager.supports_entry_remove(&entry),
+                        state.source_manager.entry_removal(&entry),
                         state.source_manager.supports_item_unsubscribe(entry),
                     )
                 })
