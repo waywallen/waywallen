@@ -48,6 +48,7 @@ import :library.selection_sheet;
 import :library.view_options;
 import :presentation.apply;
 import :presentation.display_commands;
+import :presentation.now_playing;
 import :presentation.target_layout;
 import :presentation.targets;
 import :playlists.edit_feed;
@@ -424,6 +425,7 @@ auto run_window(WindowOptions options) -> int {
     auto              options_feed = rstd::rc::make_rc<FilterOptionsFeed>(runtime->handle(), *wake);
     auto              renderer_feed = rstd::rc::make_rc<RendererPluginsFeed>(runtime->handle(), *wake);
     auto              detail       = rstd::rc::make_rc<DetailFeed>(runtime->handle(), *wake);
+    NowPlayingFeed now_playing(runtime->handle(), *wake);
     auto              apply        = rstd::rc::make_rc<ApplyFeed>(runtime->handle(), *wake);
     auto              playlists    = rstd::rc::make_rc<PlaylistFeed>(runtime->handle(), *wake);
     auto              playlist_editor = rstd::rc::make_rc<PlaylistEditFeed>(runtime->handle(), *wake);
@@ -549,6 +551,7 @@ auto run_window(WindowOptions options) -> int {
         }
     };
     auto              library  = state.cell(LibraryView::make(), &LibraryView::ptr_eq).unwrap();
+    auto playing = state.cell(NowPlayingSnapshot::Ptr::make(), &NowPlayingSnapshot::Ptr::ptr_eq).unwrap();
     auto remote = state.cell(DiscoverSnapshot::Ptr::make(), &DiscoverSnapshot::Ptr::ptr_eq).unwrap();
     auto source_labels = state.cell(SourceValueLabels::Ptr::make(), &SourceValueLabels::Ptr::ptr_eq).unwrap();
     auto plugin_translations = state.cell(PluginTranslations::Ptr::make(), &PluginTranslations::Ptr::ptr_eq).unwrap();
@@ -715,6 +718,7 @@ auto run_window(WindowOptions options) -> int {
                       daemon.value(),
                       {
                           .snapshot = library.value(),
+                          .now_playing = playing.value(),
                           .search   = cx::Action<void(ref<str>)> { [feed](ref<str> query) mutable {
                               feed.get()->search(query);
                           } },
@@ -1231,8 +1235,10 @@ auto run_window(WindowOptions options) -> int {
                 feed.get()->activate(nullptr, topology_generation);
                 feed.get()->clear_filters();
             }
+            now_playing.activate(connection.ready_session(), connection.generation());
             presentation.consume(update.events);
             if (auto topology = presentation.drain()) {
+                now_playing.set_targets(topology->clone());
                 playlists.get()->set_targets(topology->clone());
                 auto selection = vui::state::read(target_selection.value());
                 if (selection && target_selection.set(selection->value().reconciled(**topology)).is_err())
@@ -1587,8 +1593,12 @@ auto run_window(WindowOptions options) -> int {
                                   view->rows.len() == usize(options.library_count->to_primitive());
                 library_loading = view->loading;
                 library_selection.get()->set_library(view.clone());
+                now_playing.set_library(view.clone());
                 if (library.set(rstd::move(view)).is_err()) return Err(vui::UiError::InvalidValue);
             }
+            if (auto snapshot = now_playing.drain())
+                if (playing.set(rstd::move(snapshot).unwrap()).is_err())
+                    return Err(vui::UiError::InvalidValue);
             if (auto snapshot = library_selection.get()->drain())
                 if (library_selection_state.set(rstd::move(snapshot).unwrap()).is_err())
                     return Err(vui::UiError::InvalidValue);
@@ -1673,6 +1683,7 @@ auto run_window(WindowOptions options) -> int {
     display_commands.get()->close();
     canvas_commands.get()->close();
     target_layout_commands.get()->close();
+    now_playing.close();
     playlists.get()->close();
     playlist_editor.get()->close();
     library_selection.get()->close();

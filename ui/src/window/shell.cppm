@@ -45,6 +45,7 @@ import :playlists.feed;
 import :plugins.page;
 import :plugins.settings_feed;
 import :plugins.settings_page;
+import :presentation.now_playing;
 import :presentation.targets;
 import :settings.overlay;
 import :status.page;
@@ -52,6 +53,7 @@ import :status.feed;
 import :ui.sheet;
 import :ui.window_insets;
 import :window.navigation;
+import :window.now_playing;
 import rstd;
 import vui;
 import vui.host.chrome;
@@ -71,6 +73,7 @@ namespace waywallen::vui_ui
 {
 export struct LibraryPageInputs {
     vui::state::Value<LibrarySnapshot::Ptr> snapshot;
+    vui::state::Value<NowPlayingSnapshot::Ptr> now_playing;
     cx::Action<void(ref<str>)>              search;
     cx::Action<void(ref<str>)>              search_edited;
     cx::Action<void()>                      more;
@@ -838,7 +841,14 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
              show_library_manager, open_library_manager, close_library_manager] [[vui::compose]] () -> cx::Element {
                 auto surface = root_navigation(size,
                     {selection.value(), select, settings.preferences, show_plugins, show_settings, show_about,
-                     discover.artist_active, discover.close_artist},
+                     discover.artist_active, discover.close_artist,
+                     {library.now_playing, library.images,
+                      [discard = library.discard_selection, open = library.open, close_tweak]
+                          (LibrarySnapshot::Row row) {
+                              discard();
+                              close_tweak();
+                              (*open.get())(rstd::move(row));
+                          }}},
                     title_bar,
                     cx::ContentFor<vui::Size>{[size, selected, connection, library, discover, displays, diagnostics, playlists,
                                               show_tweak, toggle_tweak, close_tweak, open_library_manager,

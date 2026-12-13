@@ -7,6 +7,7 @@ import :l10n.window;
 import :settings.preferences;
 import :ui.window_insets;
 import :window.brand;
+import :window.now_playing;
 import rstd;
 import vui;
 import vui.material3;
@@ -43,6 +44,7 @@ export struct RootNavigationInputs {
     mat::ClickAction open_plugins, open_settings, open_about;
     vui::state::Value<bool> can_back;
     mat::ClickAction back;
+    NowPlayingInputs now_playing;
 };
 
 namespace {
@@ -185,6 +187,10 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
                 } },
     });
     auto footer = cx::elements({});
+    const auto playing = cx::read(inputs.now_playing.snapshot);
+    if (!playing->items.is_empty())
+        footer.push(now_playing_carousel(playing.clone(), inputs.now_playing, wide,
+            mat::ClickAction{[select] { select(RootPage::Wallpapers); }}));
     if (wide) {
         footer.push(mat::wide_navigation_rail_item({
             .label    = l10n::plugins::title(),
@@ -228,11 +234,11 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
     auto content = mat::wide_navigation_rail({
         .items    = rstd::move(items),
         .expanded = wide,
-        .options  = { .insets                = { 0, 0, 0, 12 },
+        .options  = { .insets                = { .top = state.drawer_presented ? caption_height : 0, .bottom = 12 },
                       .header                = Some(rstd::move(header)),
                       .container_color       = Some(vui::Color(theme.colors.surface_container)),
                       .expanded_width        = Some(Scalar(expanded_width)),
-                      .top_padding           = 12 + (state.drawer_presented ? caption_height : 0),
+                      .top_padding           = 12,
                       .modal                 = state.drawer_presented,
                       .footer                = rstd::move(footer_column),
                       .collapsed_arrangement = Some(mat::WideNavigationRailArrangement::Center),

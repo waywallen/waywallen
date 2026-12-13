@@ -181,8 +181,15 @@ struct PresentationTarget {
 };
 
 struct WallpaperPresentation {
+    struct Target {
+        u64 display_id {};
+        String canvas_id;
+
+        auto key() const -> String;
+        auto operator==(const Target& other) const -> bool = default;
+    };
     String            wallpaper_id;
-    Vec<String>       target_keys;
+    Vec<Target>       targets;
     PresentationState state;
 
     bool operator==(const WallpaperPresentation& other) const;
@@ -201,6 +208,7 @@ struct TargetSnapshot {
 
     // The daemon reports one aggregate state per wallpaper; a key filters target membership.
     auto presentation_state(ref<str> wallpaper_id, ref<str> target_key) const -> PresentationState;
+    auto target_summary(const WallpaperPresentation& presentation) const -> String;
     auto find(ref<str> key) const -> const PresentationTarget*;
     auto find_display(u64 id) const -> const TargetDisplay*;
     auto find_canvas(ref<str> id) const -> const TargetCanvas*;
@@ -523,9 +531,9 @@ auto project_presentation(const pb::M_WallpaperPresentationInfo& entry) -> Wallp
         if (! target->o_target) continue;
         const auto& value = *target->o_target;
         if (value.is_display_id())
-            row.target_keys.push(display_key(value.as_display_id()));
+            row.targets.push({.display_id = value.as_display_id()});
         else if (! value.as_canvas_id().is_empty())
-            row.target_keys.push(canvas_key(value.as_canvas_id().as_str()));
+            row.targets.push({.canvas_id = value.as_canvas_id().clone()});
     }
     return row;
 }
@@ -673,11 +681,34 @@ bool TargetCanvas::operator==(const TargetCanvas& other) const {
            same_optional(extent, other.extent) && same_rows(members, other.members);
 }
 
+auto WallpaperPresentation::Target::key() const -> String {
+    return canvas_id.is_empty() ? display_key(display_id) : canvas_key(canvas_id.as_str());
+}
+
 bool WallpaperPresentation::operator==(const WallpaperPresentation& other) const {
     return wallpaper_id.as_str() == other.wallpaper_id.as_str() && state == other.state &&
-           same_rows(target_keys, other.target_keys, [](const String& a, const String& b) {
-               return a.as_str() == b.as_str();
-           });
+           same_rows(targets, other.targets);
+}
+
+auto TargetSnapshot::target_summary(const WallpaperPresentation& presentation) const -> String {
+    String summary;
+    Vec<String> labels;
+    for (const auto& target : presentation.targets) {
+        String label;
+        if (target.canvas_id.is_empty()) {
+            const auto* display = find_display(target.display_id);
+            label = display ? display->display_label() : rstd::format("Display #{}", target.display_id);
+        } else {
+            const auto* canvas = find_canvas(target.canvas_id.as_str());
+            label = canvas && !canvas->name.is_empty() ? canvas->name.clone()
+                                                       : rstd::format("Canvas {}", target.canvas_id);
+        }
+        if (contains(labels, label)) continue;
+        if (!summary.is_empty()) summary.push_str(" · "_str);
+        summary.push_str(label.as_str());
+        labels.push(rstd::move(label));
+    }
+    return summary;
 }
 
 auto TargetSnapshot::find(ref<str> key) const -> const PresentationTarget* {
@@ -712,8 +743,8 @@ auto TargetSnapshot::presentation_state(ref<str> wallpaper_id, ref<str> target_k
     auto result = PresentationState::Unknown;
     for (const auto& row : presentations) {
         if (row.wallpaper_id.as_str() != wallpaper_id || row.state <= result) continue;
-        for (const auto& key : row.target_keys) {
-            if (target_key.is_empty() || key.as_str() == target_key) {
+        for (const auto& target : row.targets) {
+            if (target_key.is_empty() || target.key().as_str() == target_key) {
                 result = row.state;
                 break;
             }
@@ -829,7 +860,10 @@ auto PresentationStore::drain() -> Option<TargetSnapshot::Ptr> {
     });
     auto build = next.get_mut().unwrap();
     for (const auto& row : presentations_) {
-        build->presentations.push({ row.wallpaper_id.clone(), row.target_keys.clone(), row.state });
+        WallpaperPresentation entry{.wallpaper_id = row.wallpaper_id.clone(), .state = row.state};
+        for (const auto& target : row.targets)
+            entry.targets.push({target.display_id, target.canvas_id.clone()});
+        build->presentations.push(rstd::move(entry));
     }
     published_ = next.clone();
     return Some(rstd::move(next));

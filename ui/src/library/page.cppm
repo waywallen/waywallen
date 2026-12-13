@@ -6,6 +6,7 @@ import :library.badge_settings;
 import :library.card_badges;
 import :library.model;
 import :library.selection;
+import :library.title_scrim;
 import :library.view_options;
 import rstd;
 import vui;
@@ -52,34 +53,6 @@ constexpr Scalar scan_gap       = 4;
 constexpr Scalar scan_indicator = 4;
 constexpr Index  prefetch_lines = 2;
 constexpr Scalar masonry_cache_extent = 300;
-
-struct WallpaperTitleScrim {
-    using Node = WallpaperTitleScrim;
-    static constexpr bool auto_invalidate = false;
-    Scalar height {};
-    Option<vui::Gradient> gradient;
-
-    auto create() const -> cx::ComposeResult<Node> { return Ok(Node{}); }
-    auto update(Node&, cx::BehaviorContext&) const -> cx::ComposeResult<empty> { return Ok(empty{}); }
-    auto draw(vui::ModifierDrawContext& context) -> Result<empty, vui::UiError> {
-        auto&      paint = context.paint();
-        const auto size  = paint.size();
-        if (size.width > 0 && size.height > 0) {
-            if (! gradient || height != size.height) {
-                constexpr vui::GradientStop stops[] { { 0, { 0, 0, 0, 0 } }, { 1, { 0, 0, 0, .6f } } };
-                auto next = vui::Gradient::linear({ 0, 0 }, { 0, size.height },
-                    slice<vui::GradientStop>::from_array(stops), vui::GradientSpread::Pad,
-                    vui::GradientInterpolation::Srgb);
-                if (! next) return Err(rstd::move(next).unwrap_err());
-                gradient = Some(rstd::move(next).unwrap());
-                height   = size.height;
-            }
-            paint.canvas().fill(vui::Shape::rectangle({ 0, 0, size.width, size.height }),
-                                vui::GradientPaint(vui::Gradient(*gradient)));
-        }
-        return context.draw_content();
-    }
-};
 
 struct CurrentWallpaperOutline {
     using Node = CurrentWallpaperOutline;
