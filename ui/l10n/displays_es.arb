@@ -16,6 +16,7 @@
   "no_displays": "No hay pantallas registradas",
   "display_number": "Pantalla #{id}",
   "unnamed_canvas": "Lienzo sin nombre",
+  "empty_canvas": "Lienzo vacío",
   "canvas": "Lienzo",
   "overlapping_displays": "{count} pantallas superpuestas",
   "offline": "Desconectada",

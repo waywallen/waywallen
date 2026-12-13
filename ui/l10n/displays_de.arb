@@ -16,6 +16,7 @@
   "no_displays": "Keine Bildschirme registriert",
   "display_number": "Bildschirm #{id}",
   "unnamed_canvas": "Unbenannte Leinwand",
+  "empty_canvas": "Leere Leinwand",
   "canvas": "Leinwand",
   "overlapping_displays": "{count} überlappende Bildschirme",
   "offline": "Getrennt",

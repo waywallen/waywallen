@@ -16,6 +16,7 @@
   "no_displays": "Монітори не зареєстровано",
   "display_number": "Монітор #{id}",
   "unnamed_canvas": "Полотно без назви",
+  "empty_canvas": "Порожнє полотно",
   "canvas": "Полотно",
   "overlapping_displays": "Дисплеїв, що перекриваються: {count}",
   "offline": "Не в мережі",

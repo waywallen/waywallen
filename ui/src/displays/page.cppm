@@ -307,7 +307,8 @@ auto canvas_tile(const words::Messages& messages, const displays::Tile& tile,
     constexpr Scalar inset = 10, icon_size = 18, gap = 6;
     const auto inner_width = max(Scalar{}, title_width - 2 * inset);
     const auto summary_limit = min(inner_width / 2, max(Scalar{}, inner_width - icon_size - 2 * gap));
-    const auto summary = rstd::format("{} · {} × {}", tile.draft ? tile.draft->members.len() : canvas.members.len(),
+    const auto member_count = tile.draft ? tile.draft->members.len() : canvas.members.len();
+    const auto summary = rstd::format("{} · {} × {}", member_count,
                                       unsigned(tile.logical.width), unsigned(tile.logical.height));
     auto caption = cx::Row{
         icons::render(icons::dashboard(), icon_size, fg),
@@ -368,7 +369,11 @@ auto canvas_tile(const words::Messages& messages, const displays::Tile& tile,
         if (lifted) moving = Some(rstd::move(element));
         else contents.push(rstd::move(element));
     };
-    if (tile.draft) {
+    if (member_count == usize{}) {
+        auto hint = label(messages.empty_canvas().as_str(), Role::BodyMedium, sub, theme,
+                          TextAlignment::Center).layout(centered());
+        contents.push(position(rstd::move(hint), {header_x, header_y, body.width, body.height}));
+    } else if (tile.draft) {
         for (const auto& member : tile.draft->members)
             add_member(member.requested.settings_key.as_str(), member.display_ids.as_slice(), member.effective);
     } else {

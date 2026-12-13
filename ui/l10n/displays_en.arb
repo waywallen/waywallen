@@ -25,6 +25,7 @@
     }
   },
   "unnamed_canvas": "Unnamed canvas",
+  "empty_canvas": "Empty canvas",
   "canvas": "Canvas",
   "overlapping_displays": "{count} overlapping displays",
   "@overlapping_displays": {

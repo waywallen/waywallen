@@ -16,6 +16,7 @@
   "no_displays": "Мониторы не зарегистрированы",
   "display_number": "Монитор #{id}",
   "unnamed_canvas": "Безымянный холст",
+  "empty_canvas": "Пустой холст",
   "canvas": "Холст",
   "overlapping_displays": "Перекрывающихся дисплеев: {count}",
   "offline": "Не в сети",

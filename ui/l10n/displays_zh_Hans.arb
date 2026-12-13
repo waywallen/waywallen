@@ -16,6 +16,7 @@
   "no_displays": "没有已注册的显示器",
   "display_number": "显示器 #{id}",
   "unnamed_canvas": "未命名画布",
+  "empty_canvas": "空画布",
   "canvas": "画布",
   "overlapping_displays": "{count} 个重叠显示器",
   "offline": "离线",

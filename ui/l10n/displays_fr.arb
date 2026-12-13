@@ -16,6 +16,7 @@
   "no_displays": "Aucun écran enregistré",
   "display_number": "Écran n°{id}",
   "unnamed_canvas": "Canevas sans nom",
+  "empty_canvas": "Canevas vide",
   "canvas": "Canevas",
   "overlapping_displays": "{count} écrans qui se chevauchent",
   "offline": "Hors ligne",
