@@ -234,7 +234,8 @@ auto detail_frame(DetailSites sites, cx::Element list, const cx::MovableContent&
 }
 
 [[vui::compose]]
-auto detail_sheet(bool host, bool show, cx::MovableContent detail, mat::ClickAction close) -> cx::Element {
+auto detail_sheet(bool host, bool show, cx::MovableContent detail, mat::ClickAction close,
+                  mat::SheetModalOptions modal = {}) -> cx::Element {
     if (!host) return {};
     using Sheet = mat::BottomSheetValue;
     return mat::modal_bottom_sheet({
@@ -248,6 +249,7 @@ auto detail_sheet(bool host, bool show, cx::MovableContent detail, mat::ClickAct
                              .top_margin       = 72,
                              .nested_drag      = true,
                              .hide_motion      = mat::MotionRole::DefaultSpatial },
+        .modal           = rstd::move(modal),
         .sheet           = cx::Content { [detail] { return detail(); } },
     });
 }
@@ -883,7 +885,8 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
                                 if (!sheet) (void)info_above_sheet.set(false);
                                 return cx::EffectLease{};
                             });
-                        auto detail_layer = detail_sheet(library_host, sheet, detail_panel, detail.close)
+                        auto detail_layer = detail_sheet(library_host, sheet, detail_panel, detail.close,
+                                                         { .focus_first_item = false })
                             .key(cx::Key{"wallpaper-detail-sheet"_str});
                         const bool discover_visible = selected == Page::Discover && ready;
                         const bool discover_host = discover_visible && use_sheet;
