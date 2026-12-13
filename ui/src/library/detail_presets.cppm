@@ -211,7 +211,7 @@ auto naming_field(Rc<vui::TextEdit> editor, mat::ClickAction submit, bool busy) 
                                .variant = mat::TextFieldVariant::Outlined,
                                .enabled = ! busy,
                                .input   = { .propagate_escape = true },
-                               .size    = mat::TextFieldSize::Small,
+                               .size    = mat::TextFieldSize::ExtraSmall,
                            })
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
 }

@@ -313,7 +313,7 @@ auto toggle_edit(const SettingsOverlayInputs& inputs, SettingField field) -> cx:
                                      .variant        = mat::TextFieldVariant::Outlined,
                                      .enabled        = enabled,
                                      .input          = { .propagate_escape = true },
-                                     .size           = mat::TextFieldSize::Small,
+                                     .size           = mat::TextFieldSize::ExtraSmall,
                                  })
                      .width(120);
     field = cx::on_focus_changed(rstd::move(field), cx::FocusChangedAction{[focused](vui::FocusState next) {

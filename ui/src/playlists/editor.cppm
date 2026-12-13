@@ -285,7 +285,7 @@ auto interval_input(const vui::TextEdit& editor, String unit, bool enabled, bool
                             .enabled        = enabled,
                             .is_error       = ! valid,
                             .input          = { .propagate_escape = true },
-                            .size           = mat::TextFieldSize::Small,
+                            .size           = mat::TextFieldSize::ExtraSmall,
                         })
             .style(NodeStyleBuilder {}.width(48).build()),
         label(unit.as_str(), theme, Role::BodySmall, true)
@@ -386,7 +386,7 @@ auto form(Rc<Editors> editors, Mode mode, bool sync, bool enabled, FormValidity 
                             .variant     = mat::TextFieldVariant::Outlined,
                             .enabled     = enabled,
                             .input       = { .propagate_escape = true },
-                            .size        = mat::TextFieldSize::Small,
+                            .size        = mat::TextFieldSize::ExtraSmall,
                         })
             .style(NodeStyleBuilder {}.width(width).build()),
     });

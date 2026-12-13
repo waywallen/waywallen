@@ -225,7 +225,7 @@ struct SettingText {
                                .variant        = mat::TextFieldVariant::Outlined,
                                .enabled        = enabled,
                                .input          = { .propagate_escape = true },
-                               .size           = mat::TextFieldSize::Small,
+                               .size           = mat::TextFieldSize::ExtraSmall,
                            })
         .layout({ .horizontal = Alignment::Stretch });
 }

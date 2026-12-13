@@ -182,7 +182,7 @@ auto text_setting(String setting_key, String label, String value, bool enabled,
         .variant        = mat::TextFieldVariant::Outlined,
         .enabled        = enabled,
         .input          = { .propagate_escape = true },
-        .size           = mat::TextFieldSize::Small,
+        .size           = mat::TextFieldSize::ExtraSmall,
     });
 }
 
@@ -416,7 +416,7 @@ auto form_dialog(Size window, DiscoverSnapshot::Source source, String action_id,
                                .semantic_label = label.clone(),
                                .variant        = mat::TextFieldVariant::Outlined,
                                .input = { .secure = field.secret, .propagate_escape = true },
-                               .size  = mat::TextFieldSize::Small,
+                               .size  = mat::TextFieldSize::ExtraSmall,
                            }) });
         if (! field_help.is_empty())
             body.push(rich_label(rstd::move(field_help), theme.typography.get(Role::BodySmall),

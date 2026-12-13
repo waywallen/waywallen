@@ -129,7 +129,7 @@ auto new_playlist(LibrarySelectionSnapshot::Ptr state, const LibrarySelectionShe
             .variant = mat::TextFieldVariant::Outlined,
             .enabled = enabled,
             .input   = { .propagate_escape = true },
-            .size    = mat::TextFieldSize::Small,
+            .size    = mat::TextFieldSize::ExtraSmall,
         }),
         mat::busy_button({
             .label    = words::create(),

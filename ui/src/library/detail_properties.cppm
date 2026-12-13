@@ -232,7 +232,7 @@ auto text_input(String caption, String value, u64 revision, bool enabled, Set se
                                .variant  = mat::TextFieldVariant::Outlined,
                                .enabled  = enabled,
                                .input    = { .propagate_escape = true },
-                               .size     = mat::TextFieldSize::Small,
+                               .size     = mat::TextFieldSize::ExtraSmall,
                                .trailing = Some(mat::TextFieldContent {
                                    [dirty, submit](const mat::TextFieldContentScope& scope) {
                                        auto apply  = words::apply();
@@ -242,7 +242,7 @@ auto text_input(String caption, String value, u64 revision, bool enabled, Set se
                                            .enabled  = scope.enabled && dirty,
                                            .size     = mat::ButtonSize::ExtraSmall,
                                            .content  = icons::slot(icons::check()),
-                                       });
+                                       }).height(40);
                                        return tooltip(rstd::move(button), rstd::move(apply));
                                    } }),
                            })

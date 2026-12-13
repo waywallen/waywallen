@@ -64,7 +64,7 @@ auto canvas_name_dialog(String original, Scalar viewport, cx::Action<void(String
                 } }),
                 .variant     = mat::TextFieldVariant::Outlined,
                 .input       = { .propagate_escape = true },
-                .size        = mat::TextFieldSize::Small,
+                .size        = mat::TextFieldSize::ExtraSmall,
             })
             .layout({ .horizontal = vui::Alignment::Stretch });
     return mat::alert_dialog({

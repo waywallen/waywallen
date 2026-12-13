@@ -139,7 +139,7 @@ auto insert_exclusion(vui::state::Value<SettingsSnapshot::Ptr> settings, cx::Act
                 .variant   = mat::TextFieldVariant::Outlined,
                 .enabled   = snapshot->loaded,
                 .input     = { .propagate_escape = true },
-                .size      = mat::TextFieldSize::Small,
+                .size      = mat::TextFieldSize::ExtraSmall,
                 .trailing  = Some(mat::TextFieldContent {
                     [enabled, add] [[vui::compose]] (const mat::TextFieldContentScope&) {
                         return mat::tooltip_box({
@@ -149,7 +149,7 @@ auto insert_exclusion(vui::state::Value<SettingsSnapshot::Ptr> settings, cx::Act
                                 .enabled  = enabled,
                                 .size     = mat::ButtonSize::ExtraSmall,
                                 .content  = icons::slot(icons::check()),
-                            }),
+                            }).height(40),
                             .content = mat::TooltipContent { [](const mat::TooltipScope&) {
                                 return mat::plain_tooltip({ .label = words::add() });
                             } },
@@ -174,9 +174,7 @@ auto insert_exclusion(vui::state::Value<SettingsSnapshot::Ptr> settings, cx::Act
                            } },
                            .enabled     = snapshot->loaded,
                        })
-            .layout({ .width    = Some(Scalar(150)),
-                      .height   = Some(Scalar(48)),
-                      .vertical = Alignment::Center });
+            .layout({ .width = Some(Scalar(150)), .vertical = Alignment::Center });
     return cx::Row{rstd::move(input), rstd::move(picker)}.gap(8).layout({.horizontal = Alignment::Stretch});
 }
 }

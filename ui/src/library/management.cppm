@@ -357,7 +357,7 @@ auto setting_text_input(String value, String title, String key, StoreSetting sav
                                .placeholder = rstd::move(title),
                                .variant     = mat::TextFieldVariant::Outlined,
                                .enabled     = enabled,
-                               .size        = mat::TextFieldSize::Small,
+                               .size        = mat::TextFieldSize::ExtraSmall,
                            })
         .layout(stretch());
 }
@@ -535,8 +535,9 @@ auto form_fields(const LibraryManagementInputs& inputs, bool compact, mat::Click
                                 .variant     = mat::TextFieldVariant::Outlined,
                                 .enabled     = enabled,
                                 .is_error    = ! error.is_empty(),
-                                .size        = mat::TextFieldSize::Small,
+                                .size        = mat::TextFieldSize::ExtraSmall,
                             })
+                .align_y(Alignment::Center)
                 .weight(1);
         auto pick = action_button(
             words::manage_choose_folder(),
@@ -565,7 +566,7 @@ auto form_fields(const LibraryManagementInputs& inputs, bool compact, mat::Click
                                       .supporting  = words::manage_name_hint(),
                                       .variant     = mat::TextFieldVariant::Outlined,
                                       .enabled     = enabled,
-                                      .size        = mat::TextFieldSize::Small,
+                                      .size        = mat::TextFieldSize::ExtraSmall,
                                   })
                       .layout(stretch()));
     } else {
@@ -578,7 +579,7 @@ auto form_fields(const LibraryManagementInputs& inputs, bool compact, mat::Click
                                           } }),
                                       .variant     = mat::TextFieldVariant::Outlined,
                                       .enabled     = enabled,
-                                      .size        = mat::TextFieldSize::Small,
+                                      .size        = mat::TextFieldSize::ExtraSmall,
                                   })
                       .layout(stretch()));
         if (source && !(*source)->settings.is_empty())

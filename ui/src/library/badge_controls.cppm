@@ -182,7 +182,7 @@ auto rule_form(const BadgeControls& controls) -> cx::Element {
                                    .semantic_label = rstd::move(label),
                                    .variant        = mat::TextFieldVariant::Outlined,
                                    .input          = { .propagate_escape = true },
-                                   .size           = mat::TextFieldSize::Small,
+                                   .size           = mat::TextFieldSize::ExtraSmall,
                                })
             .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch });
     };

@@ -739,7 +739,7 @@ auto member_dimension(u32 amount, String caption, bool enabled, cx::Action<void(
                 } }),
                 .variant   = mat::TextFieldVariant::Outlined,
                 .enabled   = enabled,
-                .size      = mat::TextFieldSize::Small,
+                .size      = mat::TextFieldSize::ExtraSmall,
             })
             .layout({ .width = Some(Scalar(68)), .vertical = Alignment::Center });
     return cx::on_focus_changed(rstd::move(input), cx::FocusChangedAction{[focus, commit](vui::FocusState state) mutable {
@@ -1013,7 +1013,7 @@ auto rename_dialog(const TargetDisplay* display, const DisplaysPageInputs& input
                 } }),
                 .variant     = mat::TextFieldVariant::Outlined,
                 .input       = { .propagate_escape = true },
-                .size        = mat::TextFieldSize::Small,
+                .size        = mat::TextFieldSize::ExtraSmall,
             })
             .layout(stretch());
     return mat::alert_dialog({
