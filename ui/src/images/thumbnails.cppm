@@ -68,11 +68,22 @@ auto thumbnail_source_key(ref<str> source, slice<ThumbnailHttpHeader> headers, v
     return vui::ImageKey::make<ThumbnailCacheKey>(rstd::move(digest), { generation, vui::Serial(retain_gpu) });
 }
 
-auto thumbnail_spec(vui::Index extent) -> vui::ImageDecodeSpec {
-    return { { .max_encoded_bytes = 32 * 1024 * 1024,
-               .max_decoded_bytes = thumbnail_byte_limit.to_primitive(),
-               .max_working_bytes = 64 * 1024 * 1024 },
-             extent, extent };
+constexpr vui::ImageReadOptions thumbnail_options {
+    .max_encoded_bytes = 32 * 1024 * 1024,
+    .max_decoded_bytes = thumbnail_byte_limit.to_primitive(),
+    .max_working_bytes = 64 * 1024 * 1024,
+};
+
+constexpr auto local_thumbnail_options() -> vui::ImageReadOptions {
+    auto options = thumbnail_options;
+    options.max_encoded_bytes = 256 * 1024 * 1024;
+    options.max_source_pixels = 256 * 1024 * 1024;
+    options.max_png_image_bytes = 1024 * 1024 * 1024;
+    return options;
+}
+
+auto animation_spec(vui::Index extent) -> vui::ImageDecodeSpec {
+    return { thumbnail_options, extent, extent };
 }
 
 export struct ThumbnailPresentation {
@@ -473,7 +484,7 @@ export class ThumbnailStore {
                         if (cancel.cancelled()) co_return Err(vui::ImageReadError { vui::ImageReadStage::Cancelled });
                         co_return Ok(input.clone());
                     }),
-                .options = thumbnail_spec(entry.request.extent()).options,
+                .options = entry.remote() ? thumbnail_options : local_thumbnail_options(),
                 .retain_cpu = prepared->retain_cpu,
                 .retain_gpu = prepared->retain_gpu,
                 .validate = rstd::move(validate),
@@ -682,7 +693,7 @@ export class ThumbnailStore {
         auto playback = entry.playback.take();
         auto job = runtime_.spawn_blocking([inbox = inbox_.clone(), ticket = entry.ticket, initial,
                                             prepared = rstd::move(prepared), playback = rstd::move(playback),
-                                            spec = thumbnail_spec(entry.request.extent()),
+                                            spec = animation_spec(entry.request.extent()),
                                             working = working_memory_.clone(), stop = cancel->clone(),
                                             slot = Some(rstd::move(permit).unwrap())]() mutable {
             AnimationOutcome outcome { .ticket = ticket, .initial = initial };
