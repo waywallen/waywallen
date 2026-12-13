@@ -13,6 +13,7 @@ enum class AccentPreference { System, Custom };
 inline constexpr auto default_accent_rgb = u32(0x6750A4);
 inline constexpr bool default_quit_with_daemon = true;
 inline constexpr bool default_single_ui_instance = false;
+inline constexpr bool default_update_check = true;
 inline constexpr bool default_diagnostics_panel = false;
 
 struct AppearancePreferences {
@@ -52,6 +53,10 @@ namespace
 constexpr auto preferences_file = "appearance.conf"_str;
 constexpr auto lifecycle_file   = "lifecycle.conf"_str;
 constexpr auto instance_file    = "instance.conf"_str;
+constexpr auto updates_file     = "updates.conf"_str;
+constexpr auto release_file     = "last-release.json"_str;
+constexpr auto updates_key      = "check_for_updates"_str;
+constexpr auto updates_label    = "UI update preferences"_str;
 constexpr auto debug_file       = "debug.conf"_str;
 constexpr auto quit_key         = "quit_with_daemon"_str;
 constexpr auto single_ui_key    = "single_ui_instance"_str;
@@ -255,6 +260,27 @@ export auto read_single_ui_instance() -> Result<bool, String> {
 
 export auto save_single_ui_instance(bool enabled) -> Result<empty, String> {
     return save_local_toggle(instance_file, single_ui_key, "UI instance preferences"_str, default_single_ui_instance, enabled);
+}
+
+export auto read_update_check() -> Result<bool, String> {
+    return read_local_toggle(updates_file, updates_key, updates_label, default_update_check);
+}
+
+export auto save_update_check(bool enabled) -> Result<empty, String> {
+    return save_local_toggle(updates_file, updates_key, updates_label, default_update_check, enabled);
+}
+
+export auto read_last_release() -> Result<Option<String>, String> {
+    auto dir = preferences_dir();
+    if (!dir) return Err(rstd::move(dir).unwrap_err());
+    return load_preferences_text(dir->join(release_file).as_path(), "Last release"_str);
+}
+
+export auto save_last_release(ref<str> text) -> Result<empty, String> {
+    auto dir = preferences_dir();
+    if (!dir) return Err(rstd::move(dir).unwrap_err());
+    const auto path = dir->join(release_file);
+    return write_preferences_text(dir->as_path(), path.as_path(), text, "last release"_str);
 }
 
 export auto read_diagnostics_panel() -> Result<bool, String> {

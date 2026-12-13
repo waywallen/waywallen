@@ -10,6 +10,7 @@ import :settings.exclusions;
 import :settings.language;
 import :settings.page_feed;
 import :settings.preferences;
+import :settings.updates;
 import :ui.byte_size;
 import :ui.window_insets;
 import rstd;
@@ -51,6 +52,9 @@ export struct SettingsOverlayInputs {
     DiskCacheInputs<LocalThumbnailCacheView> local_cache;
     vui::state::Value<bool> quit_with_daemon;
     cx::Action<void(bool)> set_quit_with_daemon;
+    vui::state::Value<AppUpdateSnapshot::Ptr> updates;
+    cx::Action<void()> check_for_updates;
+    cx::Action<void(bool)> set_update_check;
     vui::state::Value<bool> single_ui_instance;
     bool single_ui_supported;
     cx::Action<void(bool)> set_single_ui_instance;
@@ -502,6 +506,14 @@ template<class View>
                        inputs.set_quit_with_daemon,
                        theme,
                        tr::pref_quit_ui_hint()),
+#if LITO_FEAT_UPDATE_CHECK
+                toggle(tr::pref_check_for_updates(),
+                       cx::read(inputs.updates)->enabled,
+                       true,
+                       inputs.set_update_check,
+                       theme,
+                       tr::pref_check_updates_hint()),
+#endif
                 horizontal(cx::elements(
                     { rstd::move(login_label),
                       mat::switch_control({
@@ -628,7 +640,8 @@ template<class View>
 export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverlayInputs& inputs,
                                              cx::Action<void()> close, bool standalone_about = false,
                                              ref<str> daemon_version = {}) -> cx::Element {
-    if (standalone_about) return about_overlay(viewport, daemon_version, close);
+    if (standalone_about)
+        return about_overlay(viewport, daemon_version, inputs.updates, inputs.check_for_updates, close);
     const auto theme = mat::current_theme();
     const auto compact = viewport.width < mat::adaptive::MediumWidthLowerBound;
     const auto reset_open = cx::state(false);
@@ -786,6 +799,9 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
                             inputs.network_cache.set_maximum(network_cache_default_mib);
                             inputs.local_cache.set_maximum(local_cache_default_mib);
                             inputs.set_quit_with_daemon(default_quit_with_daemon);
+#if LITO_FEAT_UPDATE_CHECK
+                            inputs.set_update_check(default_update_check);
+#endif
                             if (inputs.single_ui_supported)
                                 inputs.set_single_ui_instance(default_single_ui_instance);
                             inputs.set_diagnostics_panel(default_diagnostics_panel);

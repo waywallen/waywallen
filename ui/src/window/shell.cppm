@@ -852,7 +852,7 @@ auto shell(vui::host::WindowCaption* caption, vui::state::Value<vui::Size> viewp
              close_discover_filters, remote_info_owner, close_remote_info, discover_owner,
              show_library_manager, open_library_manager, close_library_manager] [[vui::compose]] () -> cx::Element {
                 auto surface = root_navigation(size,
-                    {selection.value(), select, settings.preferences, show_plugins, show_settings, show_about,
+                    {selection.value(), select, settings.preferences, settings.updates, show_plugins, show_settings, show_about,
                      discover.artist_active, discover.close_artist,
                      {library.now_playing, library.images,
                       [discard = library.discard_selection, open = library.open, close_tweak]

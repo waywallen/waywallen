@@ -66,6 +66,7 @@ import :settings.language;
 import :settings.overlay;
 import :settings.page_feed;
 import :settings.preferences;
+import :settings.updates;
 import :status.feed;
 import :status.page;
 import rstd;
@@ -514,6 +515,8 @@ auto run_window(WindowOptions options) -> int {
     auto preferences = state.cell(rstd::move(loaded_preferences)).unwrap();
     auto appearance  = state.cell(rstd::move(initial_theme)).unwrap();
     auto preferences_error = state.cell(rstd::move(load_error)).unwrap();
+    AppUpdateChecker updates(runtime->handle(), *wake);
+    auto update_state = state.cell(updates.snapshot(), &AppUpdateSnapshot::Ptr::ptr_eq).unwrap();
     auto diagnostics_panel = state.cell(show_diagnostics).unwrap();
     auto saved_quit = read_quit_with_daemon();
     if (!saved_quit) rstd::io::eprintln("{}", saved_quit.unwrap_err().as_str());
@@ -1158,6 +1161,13 @@ auto run_window(WindowOptions options) -> int {
                               if (!saved) (void)preferences_error.set(rstd::move(saved).unwrap_err());
                               else (void)quit_with_daemon.set(enabled);
                           }},
+                          .updates = update_state.value(),
+                          .check_for_updates = mat::ClickAction{[&updates] { updates.check(); }},
+                          .set_update_check = cx::Action<void(bool)>{[&updates, &preferences_error](bool enabled) {
+                              auto saved = updates.set_enabled(enabled);
+                              if (!saved) (void)preferences_error.set(rstd::move(saved).unwrap_err());
+                              else (void)preferences_error.set(String{});
+                          }},
                           .single_ui_instance = single_ui_instance.value(),
                           .single_ui_supported = single_ui_supported,
                           .set_single_ui_instance = set_single_ui_instance,
@@ -1383,6 +1393,9 @@ auto run_window(WindowOptions options) -> int {
                     discover.get()->event(event);
                     artist_feed.get()->event(event);
                 }
+            if (auto snapshot = updates.drain())
+                if (update_state.set(rstd::move(snapshot).unwrap()).is_err())
+                    return Err(vui::UiError::InvalidValue);
             if (auto snapshot = settings_feed.get()->drain())
                 if (settings_state.set(rstd::move(snapshot).unwrap()).is_err())
                     return Err(vui::UiError::InvalidValue);
@@ -1683,6 +1696,7 @@ auto run_window(WindowOptions options) -> int {
             return true;
         });
     auto run = app.run(hooks);
+    runtime->block_on(updates.close());
     runtime->block_on(thumbnails.close());
     runtime->block_on(ui_instance.close());
     if (run && !options.smoke && !options.library_count) window_state.save(app.window());

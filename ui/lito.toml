@@ -3,6 +3,9 @@ name = "waywallen-ui"
 version.workspace = true
 standard = "c++23"
 
+[features.update-check]
+default = true
+
 [dependencies]
 waywallen-control = { workspace = true }
 waywallen-plugin-i18n = { path = "../tools/i18n/po" }

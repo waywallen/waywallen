@@ -5,6 +5,7 @@ import :l10n.plugins;
 import :l10n.settings;
 import :l10n.window;
 import :settings.preferences;
+import :settings.updates;
 import :ui.window_insets;
 import :window.brand;
 import :window.now_playing;
@@ -41,6 +42,7 @@ export struct RootNavigationInputs {
     vui::state::Value<RootPage> selection;
     cx::Action<void(RootPage)> select;
     vui::state::Value<AppearancePreferences> preferences;
+    vui::state::Value<AppUpdateSnapshot::Ptr> updates;
     mat::ClickAction open_plugins, open_settings, open_about;
     vui::state::Value<bool> can_back;
     mat::ClickAction back;
@@ -96,7 +98,36 @@ auto page_symbol(RootPage page) -> mat::VectorIcon {
 }
 
 [[vui::compose]]
-auto title_block(bool expanded, bool can_back, mat::ClickAction action) -> cx::Element {
+auto rail_logo(vui::state::Value<AppUpdateSnapshot::Ptr> updates, mat::ClickAction open_about) -> cx::Element {
+    auto logo = brand_logo(32);
+#if LITO_FEAT_UPDATE_CHECK
+    const auto current = cx::read(updates);
+    if (current->enabled && current->available) {
+        auto label = l10n::settings::about_update_available((*current->available)->version.as_str());
+        auto semantics = vui::Button::default_semantics();
+        semantics.label = l10n::settings::about();
+        constexpr vui::Color clear{0, 0, 0, 0};
+        auto button = cx::button(rstd::move(logo), [open_about] { open_about(); },
+                                 {.normal = clear, .pressed = clear, .focused = clear});
+        auto anchor = cx::with_pointer_cursors(cx::with_semantics(rstd::move(button), rstd::move(semantics)),
+                                              {.hover = Some(vui::CursorShape::PointingHand)});
+        return mat::tooltip_box({
+            .anchor = mat::badged_box({
+                .anchor = rstd::move(anchor),
+                .badge = mat::badge({.semantic_label = label.clone()}),
+            }),
+            .content = mat::TooltipContent{[label = rstd::move(label)](const mat::TooltipScope&) {
+                return mat::plain_tooltip({.label = label.clone()});
+            }},
+        });
+    }
+#endif
+    return logo;
+}
+
+[[vui::compose]]
+auto title_block(bool expanded, bool can_back, mat::ClickAction action,
+                 vui::state::Value<AppUpdateSnapshot::Ptr> updates, mat::ClickAction open_about) -> cx::Element {
     const auto theme = mat::current_theme();
     const auto alignment = expanded ? Alignment::Start : Alignment::Center;
     auto label = can_back ? l10n::discover::back() : l10n::window::menu();
@@ -113,7 +144,7 @@ auto title_block(bool expanded, bool can_back, mat::ClickAction action) -> cx::E
             return mat::plain_tooltip({ .label = label.clone() });
         } },
     });
-    auto brand = cx::elements({brand_logo(32)});
+    auto brand = cx::elements({rail_logo(updates, open_about)});
     if (expanded)
         brand.push(cx::text("waywallen"_str).format(theme.typography.get(mat::TypographyRole::TitleLarge).format())
                        .color(theme.colors.on_surface).style(NodeStyleBuilder{}.vertical(Alignment::Center).build()));
@@ -182,8 +213,8 @@ auto wide_rail(const RootNavigationInputs& inputs, cx::State<RailState> rail, ma
     auto       header   = mat::tooltip_host({
         .content =
             cx::Content {
-                [wide, can_back, click = can_back ? inputs.back : toggle] [[vui::compose]] {
-                    return title_block(wide, can_back, click);
+                [wide, can_back, click = can_back ? inputs.back : toggle, updates = inputs.updates, open_about] [[vui::compose]] {
+                    return title_block(wide, can_back, click, updates, open_about);
                 } },
     });
     auto footer = cx::elements({});

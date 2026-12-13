@@ -3,6 +3,7 @@ import :desktop.external_link;
 import :icons.slots;
 import :l10n.settings;
 import :settings.release_notes;
+import :settings.updates;
 import :window.brand;
 import :ui.window_insets;
 import rstd;
@@ -26,30 +27,6 @@ namespace waywallen::vui_ui {
 namespace {
 namespace about_tr = l10n::settings;
 using AboutRole = mat::TypographyRole;
-
-auto next_version_number(ref<str>& remaining) -> Option<u64> {
-    usize length;
-    for (auto digit : remaining.as_bytes()) {
-        if (digit < u8('0') || digit > u8('9')) break;
-        ++length;
-    }
-    if (length == usize()) {
-        remaining = ""_str;
-        return None();
-    }
-    auto number = rstd::from_str<u64>(remaining.get(usize{}, length).unwrap()).ok();
-    remaining = remaining.get(length, remaining.len()).unwrap().strip_prefix("."_str).unwrap_or(""_str);
-    return number;
-}
-
-auto version_order(ref<str> lhs, ref<str> rhs) -> int {
-    for (;;) {
-        const auto left = next_version_number(lhs);
-        const auto right = next_version_number(rhs);
-        if (!left || !right) return left ? 1 : right ? -1 : 0;
-        if (*left != *right) return *left < *right ? -1 : 1;
-    }
-}
 
 auto about_text(ref<str> text, AboutRole role, const mat::Theme& theme, Color color,
                 bool center = false) -> cx::Element {
@@ -164,7 +141,34 @@ auto changelog_view(Scalar height, const mat::Theme& theme) -> cx::Element {
     });
 }
 
-[[vui::compose]] auto about_body(ref<str> daemon_version, mat::ClickAction show_changelog,
+#if LITO_FEAT_UPDATE_CHECK
+[[vui::compose]] auto update_button(vui::state::Value<AppUpdateSnapshot::Ptr> updates,
+                                   mat::ClickAction check) -> cx::Element {
+    const auto current = cx::read(updates);
+    const auto initial = cx::state(current->completed);
+    if (current->available) {
+        const auto& release = *current->available;
+        return mat::button({
+            .label = about_tr::about_update_available(release->version.as_str()),
+            .on_click = mat::ClickAction{[release = release.clone()] {
+                open_external_web_url(release->url.as_str());
+            }},
+        });
+    }
+    auto label = current->checking ? about_tr::about_checking_updates()
+               : initial.get() == current->completed ? about_tr::pref_check_for_updates()
+               : current->failed ? about_tr::about_check_failed() : about_tr::about_up_to_date();
+    return mat::button({
+        .label = rstd::move(label),
+        .on_click = check,
+        .enabled = !current->checking,
+        .variant = mat::ButtonVariant::FilledTonal,
+    });
+}
+#endif
+
+[[vui::compose]] auto about_body(ref<str> daemon_version, vui::state::Value<AppUpdateSnapshot::Ptr> updates,
+                                 mat::ClickAction check, mat::ClickAction show_changelog,
                                  const mat::Theme& theme) -> cx::Element {
     constexpr auto ui_version = LITO_PKG_VERSION ""_str;
     auto version = centered(about_text(about_tr::version(ui_version).as_str(), AboutRole::BodyMedium,
@@ -196,6 +200,9 @@ auto changelog_view(Scalar height, const mat::Theme& theme) -> cx::Element {
         centered(brand_logo(96)),
         centered(about_text("waywallen"_str, AboutRole::HeadlineLarge, theme, theme.colors.on_surface, true)),
         rstd::move(version),
+#if LITO_FEAT_UPDATE_CHECK
+        centered(update_button(updates, check)),
+#endif
         centered(web_button("hypengw"_Str, "https://github.com/hypengw"_str)),
         centered(about_text(about_tr::product_description().as_str(), AboutRole::BodyLarge,
                             theme, theme.colors.on_surface, true)),
@@ -208,6 +215,7 @@ auto changelog_view(Scalar height, const mat::Theme& theme) -> cx::Element {
 } // namespace
 
 export [[vui::compose]] auto about_overlay(vui::Size viewport, ref<str> daemon_version,
+                                           vui::state::Value<AppUpdateSnapshot::Ptr> updates, mat::ClickAction check,
                                            cx::Action<void()> close) -> cx::Element {
     const auto theme = mat::current_theme();
     const auto changelog = cx::state(false);
@@ -224,7 +232,11 @@ export [[vui::compose]] auto about_overlay(vui::Size viewport, ref<str> daemon_v
             });
         } }),
     });
-    auto body = cx::Stack{about_body(daemon_version, show, theme)}.align_x(Alignment::Stretch).align_y(Alignment::Stretch);
+    const auto scroll = cx::node();
+    auto view = cx::scroll_view(cx::Stack{about_body(daemon_version, updates, check, show, theme)},
+        {.motion = {.enabled = true, .synchronous_drag = true},
+         .viewport_layout = {.fit_width = true, .fit_height = !compact}}).reference(scroll);
+    auto body = mat::interactive_scrollbar({.viewport = rstd::move(view), .scroll = scroll});
     auto             page = window_page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
