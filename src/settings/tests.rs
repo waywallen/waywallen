@@ -1224,6 +1224,50 @@ fn audio_output_validation_rejects_unusable_names() {
     assert!(validate_audio_output("two\nlines").is_err());
 }
 
+fn assert_filter_state_round_trip(state: &WallpaperFilterState) {
+    let (filters, logics) = state.to_catalog();
+    assert_eq!(
+        WallpaperFilterState::from_catalog(&filters, &logics),
+        *state
+    );
+}
+
+#[test]
+fn wallpaper_ratio_settings_round_trip_with_legacy_rules() {
+    let settings: Settings = toml::from_str(
+        r#"[global]
+        wallpaper_filter_json = '''{"filters":[
+            {"type":5,"group":1,"int_filter":{"value":1920,"condition":6}},
+            {"type":10,"group":1,"orientation_filter":{"value":4,"exclude":true}},
+            {"type":11,"group":2,"aspect_ratio_filter":{"width":21,"height":9,"condition":1}}
+        ],"filter_logics":[{"op":2,"group_a":1,"group_b":2}]}'''"#,
+    )
+    .unwrap();
+    let state = &settings.global.wallpaper_filter;
+    assert_eq!(state.filters.len(), 3);
+    assert_eq!(state.filter_logics.len(), 1);
+    assert_filter_state_round_trip(state);
+    let restored: Settings = toml::from_str(&toml::to_string(&settings).unwrap()).unwrap();
+    assert_eq!(restored.global.wallpaper_filter, *state);
+}
+
+#[test]
+fn wallpaper_ratio_invalid_saved_rules_do_not_replace_valid_ones() {
+    let settings: Settings = toml::from_str(
+        r#"[global]
+        wallpaper_filter_json = '''{"filters":[
+            {"type":10,"orientation_filter":{"value":99}},
+            {"type":11,"aspect_ratio_filter":{"width":16,"height":0,"condition":1}},
+            {"type":11,"aspect_ratio_filter":{"width":16,"height":9,"condition":0}},
+            {"type":5,"group":3,"int_filter":{"value":1920,"condition":6}}
+        ]}'''"#,
+    )
+    .unwrap();
+    let (rules, _) = settings.global.wallpaper_queue_filter();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].group, 3);
+}
+
 #[test]
 fn persisted_catalog_query_round_trips_through_domain_types() {
     let state = WallpaperFilterState {
@@ -1242,8 +1286,7 @@ fn persisted_catalog_query_round_trips_through_domain_types() {
             group_b: 3,
         }],
     };
-    let (filters, logics) = state.to_catalog();
-    assert_eq!(WallpaperFilterState::from_catalog(&filters, &logics), state);
+    assert_filter_state_round_trip(&state);
 
     let sorts = vec![WallpaperSortRuleState {
         key: 4,

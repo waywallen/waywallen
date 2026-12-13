@@ -1,5 +1,6 @@
 use super::WallpaperEntry;
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroU32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StringMatch {
@@ -45,6 +46,46 @@ impl IntMatch {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(i32)]
+pub enum WallpaperOrientation {
+    Landscape = 1,
+    Portrait = 2,
+    Square = 3,
+    Unknown = 4,
+}
+
+impl WallpaperOrientation {
+    pub fn from_code(value: i32) -> Option<Self> {
+        match value {
+            1 => Some(Self::Landscape),
+            2 => Some(Self::Portrait),
+            3 => Some(Self::Square),
+            4 => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+
+    pub fn code(self) -> i32 {
+        self as i32
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AspectRatio {
+    pub width: NonZeroU32,
+    pub height: NonZeroU32,
+}
+
+impl AspectRatio {
+    pub fn new(width: u32, height: u32) -> Option<Self> {
+        Some(Self {
+            width: NonZeroU32::new(width)?,
+            height: NonZeroU32::new(height)?,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FilterPredicate {
     Name {
@@ -65,6 +106,14 @@ pub enum FilterPredicate {
     },
     Height {
         value: i64,
+        condition: IntMatch,
+    },
+    Orientation {
+        value: WallpaperOrientation,
+        exclude: bool,
+    },
+    AspectRatio {
+        value: AspectRatio,
         condition: IntMatch,
     },
     Size {

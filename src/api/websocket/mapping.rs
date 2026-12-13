@@ -156,7 +156,9 @@ pub(super) fn filter_rules_from_pb(
 pub(super) fn filter_rule_from_pb(
     rule: &pb::WallpaperFilterRule,
 ) -> Option<crate::catalog::FilterRule> {
-    use crate::catalog::query::{FilterPredicate, FilterRule, IntMatch, StringMatch};
+    use crate::catalog::query::{
+        AspectRatio, FilterPredicate, FilterRule, IntMatch, StringMatch, WallpaperOrientation,
+    };
     use pb::wallpaper_filter_rule::Payload;
 
     let string = |filter: &pb::WallpaperStringFilter| {
@@ -240,8 +242,26 @@ pub(super) fn filter_rule_from_pb(
                     condition,
                 }
             }
-            Payload::IntFilter(_) => return None,
+            _ => return None,
         },
+        pb::WallpaperFilterType::Orientation => {
+            let Payload::OrientationFilter(filter) = rule.payload.as_ref()? else {
+                return None;
+            };
+            FilterPredicate::Orientation {
+                value: WallpaperOrientation::from_code(filter.value)?,
+                exclude: filter.exclude,
+            }
+        }
+        pb::WallpaperFilterType::AspectRatio => {
+            let Payload::AspectRatioFilter(filter) = rule.payload.as_ref()? else {
+                return None;
+            };
+            FilterPredicate::AspectRatio {
+                value: AspectRatio::new(filter.width, filter.height)?,
+                condition: IntMatch::from_code(filter.condition)?,
+            }
+        }
         pb::WallpaperFilterType::Unspecified => return None,
     };
     Some(FilterRule {
@@ -350,6 +370,21 @@ pub(super) fn filter_rule_to_pb(rule: &crate::catalog::FilterRule) -> pb::Wallpa
             pb::wallpaper_filter_rule::Payload::TagFilter(pb::WallpaperTagFilter {
                 values: values.clone(),
                 condition: string_code(*condition),
+            }),
+        ),
+        FilterPredicate::Orientation { value, exclude } => (
+            pb::WallpaperFilterType::Orientation as i32,
+            pb::wallpaper_filter_rule::Payload::OrientationFilter(pb::WallpaperOrientationFilter {
+                value: value.code(),
+                exclude: *exclude,
+            }),
+        ),
+        FilterPredicate::AspectRatio { value, condition } => (
+            pb::WallpaperFilterType::AspectRatio as i32,
+            pb::wallpaper_filter_rule::Payload::AspectRatioFilter(pb::WallpaperAspectRatioFilter {
+                width: value.width.get(),
+                height: value.height.get(),
+                condition: int_code(*condition),
             }),
         ),
     };

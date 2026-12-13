@@ -98,6 +98,8 @@ auto field_label(const tr::Messages& messages, FilterField field) -> String {
     case FilterField::Library: return messages.field_library();
     case FilterField::Width: return messages.field_width();
     case FilterField::Height: return messages.field_height();
+    case FilterField::Orientation: return messages.field_orientation();
+    case FilterField::AspectRatio: return messages.field_aspect_ratio();
     case FilterField::Size: return messages.field_size();
     case FilterField::ContentRating: return messages.field_content_rating();
     case FilterField::Tags: return messages.field_tags();
@@ -137,12 +139,25 @@ auto conditions(FilterField field) -> slice<FilterCondition> {
     case FilterField::Library: return slice<C>::from_array(library);
     case FilterField::Width:
     case FilterField::Height:
+    case FilterField::AspectRatio:
     case FilterField::Size: return slice<C>::from_array(number);
     default: return slice<C>::from_array(equals);
     }
 }
 
+auto orientation_label(const tr::Messages& messages, FilterOrientation value) -> String {
+    switch (value) {
+    case FilterOrientation::Landscape: return messages.orientation_landscape();
+    case FilterOrientation::Portrait: return messages.orientation_portrait();
+    case FilterOrientation::Square: return messages.orientation_square();
+    case FilterOrientation::Unknown: return messages.orientation_unknown();
+    }
+    return messages.field_orientation();
+}
+
 auto choice_label(const FilterRule& row, const FilterLabels& labels) -> String {
+    if (row.field == FilterField::Orientation)
+        return orientation_label(labels.messages, row.orientation);
     if (row.field == FilterField::WallpaperType)
         return row.text.is_empty() ? labels.messages.select_type() : labels.type(row.text.as_str());
     return row.text.is_empty() ? labels.messages.select_rating() : labels.value(row.text.as_str());
@@ -174,6 +189,8 @@ auto menu_items(const FilterRule& rule, MenuKind menu, const FilterEditorOptions
                             F::Library,
                             F::Width,
                             F::Height,
+                            F::Orientation,
+                            F::AspectRatio,
                             F::Size,
                             F::Tags,
                             F::ContentRating })
@@ -187,6 +204,13 @@ auto menu_items(const FilterRule& rule, MenuKind menu, const FilterEditorOptions
                          {},
                          i64(static_cast<int>(value)),
                          rule.condition == value });
+    } else if (rule.field == F::Orientation) {
+        using O = FilterOrientation;
+        for (auto value : { O::Landscape, O::Portrait, O::Square, O::Unknown })
+            items.push({ orientation_label(labels.messages, value),
+                         {},
+                         i64(static_cast<int>(value)),
+                         rule.orientation == value });
     } else {
         const bool types = rule.field == F::WallpaperType;
         const auto& source = types ? options.wallpaper_types : options.content_ratings;
@@ -230,6 +254,8 @@ auto rule_menu(const RuleMenu& menu, Draft current, FilterOptionsView options, F
                                 if (menu.kind == MenuKind::Condition) {
                                     row->condition =
                                         static_cast<FilterCondition>(number.to_primitive());
+                                } else if (row->field == FilterField::Orientation) {
+                                    row->orientation = static_cast<FilterOrientation>(number.to_primitive());
                                 } else {
                                     row->text = text.clone();
                                 }
@@ -381,25 +407,71 @@ auto library_combo(i64 number, u64 row_key, FilterOptionsView options, DraftStat
 }
 
 [[vui::compose]]
+auto aspect_ratio_combo(String value, u64 key, DraftState draft, Scalar width, Scalar height,
+                        bool enabled) -> cx::Element {
+    const auto model = cx::remember_ref<TextEdit>([&] {
+        return TextEdit::create(value.as_str()).unwrap();
+    });
+    const auto& editor = *cx::require(model.get());
+    const auto edit = cx::snapshot(editor.value());
+    const auto text = edit.value().text.text();
+    if (! edit.value().composing && text != value.as_str()) {
+        cx::on_commit([draft, key, input = String::make(text)](cx::CommittedContext&)
+                          -> cx::ComposeResult<empty> {
+            change_draft(draft, [&](FilterRules& rules) {
+                if (auto entry = rules.find(key); entry && entry->field == FilterField::AspectRatio)
+                    entry->set_aspect_ratio(input.clone());
+            });
+            return Ok(empty {});
+        });
+    }
+    Vec<mat::ComboBoxItem> choices;
+    Option<cx::Key> selected;
+    for (auto preset : { "16:9"_str, "16:10"_str, "21:9"_str, "32:9"_str, "4:3"_str, "1:1"_str,
+                         "3:4"_str, "9:16"_str }) {
+        if (preset == text) selected = Some(cx::Key { preset });
+        choices.push({ cx::Key { preset }, String::make(preset) });
+    }
+    return mat::editable_combo_box({
+        .editor = editor.clone(),
+        .label = tr::field_aspect_ratio(),
+        .items = rstd::move(choices),
+        .selected = rstd::move(selected),
+        .on_selected = cx::Action<void(cx::Key)> { [editor = editor.clone()](cx::Key choice) mutable {
+            (void)editor.set_text(choice.label().as_str());
+        } },
+        .combo = { .enabled = enabled, .max_popup_height = Some(height), .show_label = false,
+                   .size = mat::TextFieldSize::ExtraSmall },
+        .placeholder = "16:9"_Str,
+        .toggle_label = tr::ratio_presets(),
+    }).width(min(Scalar(112), width)).align_y(Alignment::Center);
+}
+
+[[vui::compose]]
 auto rule_row(u64 key, Draft current, FilterOptionsView choices, FilterLabelsView labels,
               DraftState draft, MenuState menu, const mat::Theme& theme, Scalar width, Scalar height,
               bool busy, Option<vui::Color> background, bool first, bool last) -> cx::Element {
     const auto entry = current.value->find(key);
     if (! entry) return {};
     const auto& row = *entry;
-    auto        field = select_chip(
-        field_label(labels->messages, row.field), row.key, MenuKind::Field, menu, ! busy, 128);
+    const auto available = max(Scalar(54), width - 66);
+    const auto field_width = row.field == FilterField::AspectRatio ? Scalar(180) : Scalar(128);
+    auto        field = select_chip(field_label(labels->messages, row.field), row.key,
+                                    MenuKind::Field, menu, ! busy, min(available, field_width));
     auto        condition = select_chip(condition_label(labels->messages, row.field, row.condition),
                                         row.key,
                                         MenuKind::Condition,
                                         menu,
                                         ! busy,
-                                        150);
-    const auto available = max(Scalar(54), width - 66);
+                                        min(available, Scalar(150)));
     cx::Element value;
     if (row.field == FilterField::Name) {
         const auto instance = cx::group(cx::Key { "text"_str });
         value = inline_value(row.text.clone(), row.key, draft, available, ! busy);
+    } else if (row.field == FilterField::AspectRatio) {
+        const auto instance = cx::group(cx::Key { "aspect-ratio"_str });
+        value = aspect_ratio_combo(String::make(row.aspect_ratio_text()), row.key, draft, available,
+                                   height, ! busy);
     } else if (row.field == FilterField::Width || row.field == FilterField::Height ||
                row.field == FilterField::Size) {
         const auto instance = cx::group(cx::Key { Serial(static_cast<int>(row.field)) });
@@ -432,8 +504,15 @@ auto rule_row(u64 key, Draft current, FilterOptionsView choices, FilterLabelsVie
     } };
     auto flow = cx::flow_row(
         cx::elements({ rstd::move(field), rstd::move(condition), rstd::move(value) }),
-        { .column_spacing = 12, .row_spacing = 12 }).weight(1);
-    return cx::Row { rstd::move(flow), filter_icon(tr::remove(), icons::close(), remove, ! busy) }
+        { .column_spacing = 12, .row_spacing = 12 });
+    if (row.field == FilterField::AspectRatio) {
+        const bool valid = row.aspect_ratio().is_some();
+        auto hint = text_label((valid ? tr::ratio_hint() : tr::invalid_ratio()).as_str(), theme,
+                               mat::TypographyRole::BodySmall,
+                               valid ? theme.colors.on_surface_variant : theme.colors.error);
+        flow = cx::Column { rstd::move(flow), rstd::move(hint) }.gap(4);
+    }
+    return cx::Row { rstd::move(flow).weight(1), filter_icon(tr::remove(), icons::close(), remove, ! busy) }
         .style(NodeStyleBuilder {}.width(width).padding(12).gap(8)
                    .radius(first || last ? 12 : 0)
                    .background(background.unwrap_or(theme.colors.surface))

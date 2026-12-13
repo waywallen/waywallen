@@ -488,6 +488,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn wallpaper_ratio_smart_playlist_rechecks_dimensions() {
+        use crate::catalog::query::{
+            AspectRatio, FilterLogic, FilterPredicate, FilterRule, IntMatch, LogicOperator,
+            WallpaperOrientation, WallpaperSelection,
+        };
+        use crate::model::entities::item;
+
+        let db = mem_db().await;
+        let items = seed_items(&db, 4).await;
+        let source = PlaylistSource::Smart(WallpaperSelection {
+            filters: vec![
+                FilterRule {
+                    group: 0,
+                    predicate: FilterPredicate::AspectRatio {
+                        value: AspectRatio::new(21, 9).unwrap(),
+                        condition: IntMatch::Equal,
+                    },
+                },
+                FilterRule {
+                    group: 1,
+                    predicate: FilterPredicate::Orientation {
+                        value: WallpaperOrientation::Portrait,
+                        exclude: false,
+                    },
+                },
+            ],
+            logics: vec![FilterLogic {
+                operator: LogicOperator::Or,
+                group_a: 0,
+                group_b: 1,
+            }],
+            ..Default::default()
+        });
+        let id = create_with_source(&db, "smart", Mode::Sequential, 30, true, 1, &source)
+            .await
+            .unwrap();
+        assert!(detail(&db, id).await.unwrap().entries.is_empty());
+        let sizes = [(2560, 1080), (3440, 1440), (900, 1600), (1920, 1080)];
+        for (&item_id, (width, height)) in items.iter().zip(sizes) {
+            item::ActiveModel {
+                id: Set(item_id),
+                width: Set(Some(width)),
+                height: Set(Some(height)),
+                ..Default::default()
+            }
+            .update(&db)
+            .await
+            .unwrap();
+        }
+
+        let resolved = detail(&db, id).await.unwrap();
+        assert_eq!(resolved.summary.source, source);
+        assert_eq!(list(&db).await.unwrap()[0].item_count, 3);
+        let mut members: Vec<_> = resolved.entries.iter().map(|entry| entry.item_id).collect();
+        members.sort_unstable();
+        assert_eq!(members, items[..3]);
+        assert!(entry_ids(&db, id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn create_list_delete_roundtrip() {
         let db = mem_db().await;
         let items = seed_items(&db, 1).await;

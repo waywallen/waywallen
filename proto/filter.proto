@@ -18,6 +18,8 @@ enum WallpaperFilterType {
   // name, `condition` is IS / IS_NOT (CONTAINS variants are nonsensical
   // for tag membership and treated as IS / IS_NOT respectively).
   WALLPAPER_FILTER_TYPE_TAG = 9;
+  WALLPAPER_FILTER_TYPE_ORIENTATION = 10;
+  WALLPAPER_FILTER_TYPE_ASPECT_RATIO = 11;
 }
 
 enum StringCondition {
@@ -68,6 +70,28 @@ message WallpaperTagFilter {
   StringCondition condition = 2;
 }
 
+enum WallpaperOrientation {
+  WALLPAPER_ORIENTATION_UNSPECIFIED = 0;
+  WALLPAPER_ORIENTATION_LANDSCAPE = 1;
+  WALLPAPER_ORIENTATION_PORTRAIT = 2;
+  WALLPAPER_ORIENTATION_SQUARE = 3;
+  WALLPAPER_ORIENTATION_UNKNOWN = 4;
+}
+
+// Only UNKNOWN matches missing dimensions. Excluding UNKNOWN selects known sizes.
+message WallpaperOrientationFilter {
+  WallpaperOrientation value = 1;
+  bool exclude = 2;
+}
+
+// Both components must be positive. Equality includes the requested ratio
+// +/- 3%. LESS and GREATER start strictly outside that interval.
+message WallpaperAspectRatioFilter {
+  uint32 width = 1;
+  uint32 height = 2;
+  IntCondition condition = 3;
+}
+
 message WallpaperFilterRule {
   WallpaperFilterType type = 1;
   int32 group = 2;
@@ -75,6 +99,8 @@ message WallpaperFilterRule {
     WallpaperStringFilter string_filter = 101;
     WallpaperIntFilter int_filter = 102;
     WallpaperTagFilter tag_filter = 104;
+    WallpaperOrientationFilter orientation_filter = 105;
+    WallpaperAspectRatioFilter aspect_ratio_filter = 106;
   }
   reserved 103;
 }

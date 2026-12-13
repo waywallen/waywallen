@@ -16,6 +16,8 @@ enum class FilterField
     Library,
     Width,
     Height,
+    Orientation,
+    AspectRatio,
     Size,
     ContentRating,
     Tags
@@ -39,17 +41,45 @@ enum class FilterOperation
     Or
 };
 
+enum class FilterOrientation
+{
+    Landscape,
+    Portrait,
+    Square,
+    Unknown
+};
+
+struct FilterAspectRatio {
+    u32 width, height;
+
+    bool valid() const { return width > u32() && height > u32(); }
+    bool operator==(const FilterAspectRatio&) const = default;
+};
+
 struct FilterRule {
-    u64             key {};
-    i32             group {};
-    FilterField     field { FilterField::Name };
-    FilterCondition condition { FilterCondition::Contains };
-    String          text;
-    i64             number {};
-    Vec<String>     tags;
+    u64               key;
+    i32               group;
+    FilterField       field;
+    FilterCondition   condition { FilterCondition::Contains };
+    String            text;
+    i64               number {};
+    Vec<String>       tags;
+    FilterOrientation orientation { FilterOrientation::Landscape };
+
+    FilterRule(u64 key, i32 group, FilterField field = FilterField::Name)
+        : key(key), group(group), field(field) {}
+
+    void set_aspect_ratio(String input);
+    void set_aspect_ratio(FilterAspectRatio value);
+    auto aspect_ratio_text() const -> ref<str> { return ratio_text_.as_str(); }
+    auto aspect_ratio() const -> Option<FilterAspectRatio> { return ratio_; }
 
     auto clone() const -> FilterRule;
     bool operator==(const FilterRule&) const;
+
+private:
+    String                    ratio_text_;
+    Option<FilterAspectRatio> ratio_;
 };
 
 struct FilterWire {
@@ -116,15 +146,24 @@ using Type                                     = pb::E_WallpaperFilterType;
 using Text                                     = pb::E_StringCondition;
 using Number                                   = pb::E_IntCondition;
 using Logic                                    = pb::E_LogicOp;
+using Orientation                              = pb::E_WallpaperOrientation;
 constexpr WireCode<FilterField, Type> fields[] = {
     { FilterField::Name, Type::v_WALLPAPER_FILTER_TYPE_NAME },
     { FilterField::WallpaperType, Type::v_WALLPAPER_FILTER_TYPE_WP_TYPE },
     { FilterField::Library, Type::v_WALLPAPER_FILTER_TYPE_LIBRARY },
     { FilterField::Width, Type::v_WALLPAPER_FILTER_TYPE_WIDTH },
     { FilterField::Height, Type::v_WALLPAPER_FILTER_TYPE_HEIGHT },
+    { FilterField::Orientation, Type::v_WALLPAPER_FILTER_TYPE_ORIENTATION },
+    { FilterField::AspectRatio, Type::v_WALLPAPER_FILTER_TYPE_ASPECT_RATIO },
     { FilterField::Size, Type::v_WALLPAPER_FILTER_TYPE_SIZE },
     { FilterField::ContentRating, Type::v_WALLPAPER_FILTER_TYPE_CONTENT_RATING },
     { FilterField::Tags, Type::v_WALLPAPER_FILTER_TYPE_TAG },
+};
+constexpr WireCode<FilterOrientation, Orientation> orientations[] = {
+    { FilterOrientation::Landscape, Orientation::v_WALLPAPER_ORIENTATION_LANDSCAPE },
+    { FilterOrientation::Portrait, Orientation::v_WALLPAPER_ORIENTATION_PORTRAIT },
+    { FilterOrientation::Square, Orientation::v_WALLPAPER_ORIENTATION_SQUARE },
+    { FilterOrientation::Unknown, Orientation::v_WALLPAPER_ORIENTATION_UNKNOWN },
 };
 constexpr WireCode<FilterCondition, Text> string_conditions[] = {
     { FilterCondition::Is, Text::v_STRING_CONDITION_IS },
@@ -163,6 +202,8 @@ enum class Kind
 {
     String,
     Number,
+    Orientation,
+    AspectRatio,
     Tags
 };
 
@@ -172,6 +213,8 @@ auto kind(FilterField field) -> Kind {
     case FilterField::Width:
     case FilterField::Height:
     case FilterField::Size: return Kind::Number;
+    case FilterField::Orientation: return Kind::Orientation;
+    case FilterField::AspectRatio: return Kind::AspectRatio;
     case FilterField::Tags: return Kind::Tags;
     default: return Kind::String;
     }
@@ -182,6 +225,11 @@ auto rule_valid(const FilterRule& rule) -> bool {
     if (rule.field == FilterField::Library)
         return rule.number > i64() && (rule.condition == FilterCondition::Equal ||
                                        rule.condition == FilterCondition::NotEqual);
+    if (rule.field == FilterField::Orientation)
+        return write_code(rule.orientation, orientations) &&
+               (rule.condition == FilterCondition::Is || rule.condition == FilterCondition::IsNot);
+    if (rule.field == FilterField::AspectRatio)
+        return rule.aspect_ratio() && write_code(rule.condition, number_conditions);
     return kind(rule.field) == Kind::Number ? bool(write_code(rule.condition, number_conditions))
                                             : bool(write_code(rule.condition, string_conditions));
 }
@@ -190,13 +238,24 @@ auto decode_rule(const pb::M_WallpaperFilterRule& value, u64 key) -> Option<Filt
     const auto field = read_code(value.f_type, fields);
     if (! field || ! value.o_payload) return None();
     const auto& payload = *value.o_payload;
-    auto        row     = FilterRule { .key = key, .group = value.f_group, .field = *field };
+    auto        row     = FilterRule { key, value.f_group, *field };
     Option<FilterCondition> condition;
-    if (kind(*field) == Kind::Number && payload.is_int_filter()) {
+    const auto type = kind(*field);
+    if (type == Kind::Orientation && payload.is_orientation_filter()) {
+        const auto& data = *payload.as_orientation_filter();
+        const auto orientation = read_code(data.f_value, orientations);
+        if (! orientation) return None();
+        row.orientation = *orientation;
+        condition = Some(data.f_exclude ? FilterCondition::IsNot : FilterCondition::Is);
+    } else if (type == Kind::AspectRatio && payload.is_aspect_ratio_filter()) {
+        const auto& data = *payload.as_aspect_ratio_filter();
+        condition = read_code(data.f_condition, number_conditions);
+        row.set_aspect_ratio(FilterAspectRatio { data.f_width, data.f_height });
+    } else if (type == Kind::Number && payload.is_int_filter()) {
         const auto& data = *payload.as_int_filter();
         condition        = read_code(data.f_condition, number_conditions);
         row.number       = data.f_value;
-    } else if (kind(*field) != Kind::Number && payload.is_string_filter()) {
+    } else if ((type == Kind::String || type == Kind::Tags) && payload.is_string_filter()) {
         const auto& data = *payload.as_string_filter();
         condition        = read_code(data.f_condition, string_conditions);
         if (*field == FilterField::Tags)
@@ -234,6 +293,22 @@ auto encode_rule(const FilterRule& row) -> Box<pb::M_WallpaperFilterRule> {
         wire->o_payload    = Some(Payload::make_int_filter(rstd::move(value)));
         break;
     }
+    case Kind::Orientation: {
+        auto value         = Box<pb::M_WallpaperOrientationFilter>::make();
+        value->f_value     = write_code(row.orientation, orientations).unwrap();
+        value->f_exclude   = row.condition == FilterCondition::IsNot;
+        wire->o_payload    = Some(Payload::make_orientation_filter(rstd::move(value)));
+        break;
+    }
+    case Kind::AspectRatio: {
+        auto value         = Box<pb::M_WallpaperAspectRatioFilter>::make();
+        const auto ratio   = row.aspect_ratio().unwrap();
+        value->f_width     = ratio.width;
+        value->f_height    = ratio.height;
+        value->f_condition = write_code(row.condition, number_conditions).unwrap();
+        wire->o_payload    = Some(Payload::make_aspect_ratio_filter(rstd::move(value)));
+        break;
+    }
     case Kind::Tags: {
         auto value         = Box<pb::M_WallpaperTagFilter>::make();
         value->f_condition = write_code(row.condition, string_conditions).unwrap();
@@ -246,8 +321,33 @@ auto encode_rule(const FilterRule& row) -> Box<pb::M_WallpaperFilterRule> {
 }
 } // namespace
 
+void FilterRule::set_aspect_ratio(String input) {
+    ratio_text_ = rstd::move(input);
+    ratio_      = None();
+    const auto parts = ratio_text_.as_str().split_once(":"_str);
+    if (! parts) return;
+    const auto width  = rstd::from_str<u32>(parts->get<0>().trim());
+    const auto height = rstd::from_str<u32>(parts->get<1>().trim());
+    if (! width || ! height) return;
+    FilterAspectRatio ratio { *width, *height };
+    if (ratio.valid()) ratio_ = Some(rstd::move(ratio));
+}
+
+void FilterRule::set_aspect_ratio(FilterAspectRatio value) {
+    ratio_text_ = rstd::format("{}:{}", value.width, value.height);
+    ratio_      = value.valid() ? Some(rstd::move(value)) : None<FilterAspectRatio>();
+}
+
 auto FilterRule::clone() const -> FilterRule {
-    return { key, group, field, condition, text.clone(), number, tags.clone() };
+    FilterRule copy { key, group, field };
+    copy.condition   = condition;
+    copy.text        = text.clone();
+    copy.number      = number;
+    copy.tags        = tags.clone();
+    copy.orientation = orientation;
+    copy.ratio_text_ = ratio_text_.clone();
+    copy.ratio_      = ratio_;
+    return copy;
 }
 
 bool FilterRule::operator==(const FilterRule& rhs) const {
@@ -255,6 +355,10 @@ bool FilterRule::operator==(const FilterRule& rhs) const {
     switch (kind(field)) {
     case Kind::String: return text.as_str() == rhs.text.as_str();
     case Kind::Number: return number == rhs.number;
+    case Kind::Orientation: return orientation == rhs.orientation;
+    case Kind::AspectRatio:
+        if (ratio_ && rhs.ratio_) return *ratio_ == *rhs.ratio_;
+        return aspect_ratio_text() == rhs.aspect_ratio_text();
     case Kind::Tags:
         if (tags.len() != rhs.tags.len()) return false;
         for (usize i; i < tags.len(); ++i)
@@ -363,7 +467,7 @@ auto FilterRules::append_group() -> Option<i32> {
     });
     if (previous && *previous == i32::MAX) return None();
     const auto group = previous ? *previous + i32(1) : i32();
-    rows_.push(FilterRule { .key = next_key_++, .group = group });
+    rows_.push(FilterRule { next_key_++, group });
     if (previous) links_.push(Link { *previous, group, FilterOperation::And });
     return Some(i32(group));
 }
@@ -373,7 +477,7 @@ auto FilterRules::append_rule(i32 group) -> Option<u64> {
     usize at;
     while (at < rows_.len() && rows_[at].group <= group) ++at;
     const auto key = next_key_++;
-    rows_.insert(at, FilterRule { .key = key, .group = group });
+    rows_.insert(at, FilterRule { key, group });
     return Some(u64(key));
 }
 
@@ -430,12 +534,13 @@ auto FilterRules::set_field(u64 key, FilterField field) -> bool {
     auto* row = find(key);
     if (! row || ! write_code(field, fields)) return false;
     if (row->field == field) return true;
-    *row = FilterRule { .key       = row->key,
-                        .group     = row->group,
-                        .field     = field,
-                        .condition = field == FilterField::Name    ? FilterCondition::Contains
-                                     : kind(field) == Kind::Number ? FilterCondition::Equal
-                                                                   : FilterCondition::Is };
+    *row = FilterRule { row->key, row->group, field };
+    if (field == FilterField::AspectRatio)
+        row->set_aspect_ratio(FilterAspectRatio { u32(16), u32(9) });
+    if (field != FilterField::Name)
+        row->condition = kind(field) == Kind::Number || field == FilterField::AspectRatio
+                             ? FilterCondition::Equal
+                             : FilterCondition::Is;
     return true;
 }
 

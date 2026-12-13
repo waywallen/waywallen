@@ -6,7 +6,8 @@ use sea_orm::{
 };
 
 use crate::catalog::query::{
-    FilterLogic, FilterPredicate, FilterRule, IntMatch, LogicOperator, StringMatch,
+    AspectRatio, FilterLogic, FilterPredicate, FilterRule, IntMatch, LogicOperator, StringMatch,
+    WallpaperOrientation,
 };
 
 use super::entities::item;
@@ -141,6 +142,12 @@ pub fn wallpaper_filter_to_condition(filter: &FilterRule) -> Option<Condition> {
             *condition,
             *value,
         ),
+        FilterPredicate::Orientation { value, exclude } => {
+            Some(orientation_condition(*value, *exclude))
+        }
+        FilterPredicate::AspectRatio { value, condition } => {
+            Some(aspect_ratio_condition(*value, *condition))
+        }
         FilterPredicate::Size { value, condition } => int_condition_to_condition(
             || Expr::col((item::Entity, item::Column::Size)),
             *condition,
@@ -156,6 +163,59 @@ pub fn wallpaper_filter_to_condition(filter: &FilterRule) -> Option<Condition> {
             tag_list_condition_to_condition(values, *condition)
         }
     }
+}
+
+fn known_dimensions() -> Condition {
+    let width = Expr::col((item::Entity, item::Column::Width));
+    let height = Expr::col((item::Entity, item::Column::Height));
+    // Explicit NULL checks keep the negation true for missing dimensions.
+    Condition::all()
+        .add(width.clone().is_not_null())
+        .add(height.clone().is_not_null())
+        .add(width.gt(0))
+        .add(height.gt(0))
+}
+
+fn orientation_condition(value: WallpaperOrientation, exclude: bool) -> Condition {
+    let width = Expr::col((item::Entity, item::Column::Width));
+    let height = Expr::col((item::Entity, item::Column::Height));
+    let known = known_dimensions();
+    let matches = match value {
+        WallpaperOrientation::Landscape => width.gt(height),
+        WallpaperOrientation::Portrait => width.lt(height),
+        WallpaperOrientation::Square => width.eq(height),
+        WallpaperOrientation::Unknown => return if exclude { known } else { known.not() },
+    };
+    known.add(if exclude { matches.not() } else { matches })
+}
+
+fn aspect_ratio_condition(value: AspectRatio, condition: IntMatch) -> Condition {
+    let width = Expr::col((item::Entity, item::Column::Width));
+    let height = Expr::col((item::Entity, item::Column::Height));
+    let target_width = i64::from(value.width.get());
+    let target_height = i64::from(value.height.get());
+    let difference = Expr::expr(
+        width
+            .mul(target_height)
+            .sub(height.clone().mul(target_width)),
+    );
+
+    // Each i32 × u32 cross product fits in i64. Split the coefficient to compute
+    // floor(3% of height × target_width) without overflow or floating-point rounding.
+    let scaled = 3 * target_width;
+    let upper = height
+        .clone()
+        .mul(scaled / 100)
+        .add(height.mul(scaled % 100).div(100));
+    let lower = upper.clone().mul(-1);
+    known_dimensions().add(match condition {
+        IntMatch::Equal => difference.between(lower, upper),
+        IntMatch::NotEqual => difference.not_between(lower, upper),
+        IntMatch::Less => difference.lt(lower),
+        IntMatch::LessEqual => difference.lte(upper),
+        IntMatch::Greater => difference.gt(upper),
+        IntMatch::GreaterEqual => difference.gte(lower),
+    })
 }
 
 /// Tag-set membership. IS → has any of `values`; IS_NOT → has none of
@@ -314,7 +374,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use sea_orm::{EntityTrait, QueryFilter};
+    use sea_orm::{DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Set};
 
     use super::*;
     use crate::model::{
@@ -399,6 +459,132 @@ mod tests {
         .await
         .unwrap();
         db
+    }
+
+    async fn dimensions(rows: &[(&str, Option<i32>, Option<i32>)]) -> DatabaseConnection {
+        let db = connect_url("sqlite::memory:").await.unwrap();
+        let plugin = repo::upsert_plugin(&db, "p", "1").await.unwrap();
+        let library = repo::add_library(&db, plugin.id, "/lib").await.unwrap();
+        item::Entity::insert_many(rows.iter().map(|&(name, width, height)| item::ActiveModel {
+            plugin_id: Set(plugin.id),
+            library_id: Set(library.id),
+            path: Set(name.to_owned()),
+            display_name: Set(name.to_owned()),
+            ty: Set("image".to_owned()),
+            width: Set(width),
+            height: Set(height),
+            added_at: Set(0),
+            seen_scan_id: Set(0),
+            ..Default::default()
+        }))
+        .exec(&db)
+        .await
+        .unwrap();
+        db
+    }
+
+    async fn matching(db: &DatabaseConnection, predicate: FilterPredicate) -> Vec<String> {
+        let rule = FilterRule {
+            group: 0,
+            predicate,
+        };
+        item::Entity::find()
+            .filter(wallpaper_filter_to_condition(&rule).unwrap())
+            .order_by_asc(item::Column::Path)
+            .all(db)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.path)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn wallpaper_ratio_orientation_requires_known_dimensions() {
+        use WallpaperOrientation::*;
+        let db = dimensions(&[
+            ("wide", Some(101), Some(100)),
+            ("tall", Some(99), Some(100)),
+            ("square", Some(100), Some(100)),
+            ("missing-width", None, Some(100)),
+            ("missing-height", Some(100), None),
+            ("zero", Some(0), Some(100)),
+            ("negative", Some(100), Some(-1)),
+        ])
+        .await;
+        let orient =
+            |value, exclude| matching(&db, FilterPredicate::Orientation { value, exclude });
+        assert_eq!(orient(Landscape, false).await, ["wide"]);
+        assert_eq!(orient(Portrait, false).await, ["tall"]);
+        assert_eq!(orient(Square, false).await, ["square"]);
+        assert_eq!(orient(Landscape, true).await, ["square", "tall"]);
+        assert_eq!(orient(Unknown, true).await, ["square", "tall", "wide"]);
+        assert_eq!(
+            orient(Unknown, false).await,
+            ["missing-height", "missing-width", "negative", "zero"]
+        );
+    }
+
+    #[tokio::test]
+    async fn wallpaper_ratio_comparisons_include_both_tolerance_boundaries() {
+        use IntMatch::*;
+        let db = dimensions(&[
+            ("a", Some(193), Some(100)),
+            ("b", Some(194), Some(100)),
+            ("c", Some(200), Some(100)),
+            ("d", Some(206), Some(100)),
+            ("e", Some(207), Some(100)),
+            ("missing", None, Some(100)),
+            ("invalid", Some(100), Some(0)),
+        ])
+        .await;
+        let compare = |condition| {
+            matching(
+                &db,
+                FilterPredicate::AspectRatio {
+                    value: AspectRatio::new(2, 1).unwrap(),
+                    condition,
+                },
+            )
+        };
+        assert_eq!(compare(Equal).await, ["b", "c", "d"]);
+        assert_eq!(compare(NotEqual).await, ["a", "e"]);
+        assert_eq!(compare(Less).await, ["a"]);
+        assert_eq!(compare(Greater).await, ["e"]);
+        assert_eq!(compare(LessEqual).await, ["a", "b", "c", "d"]);
+        assert_eq!(compare(GreaterEqual).await, ["b", "c", "d", "e"]);
+    }
+
+    #[tokio::test]
+    async fn wallpaper_ratio_large_cross_products_remain_exact() {
+        let db = dimensions(&[
+            ("below", Some(1_939_999_999), Some(2_000_000_000)),
+            ("square", Some(i32::MAX), Some(i32::MAX)),
+            ("above", Some(2_060_000_001), Some(2_000_000_000)),
+        ])
+        .await;
+        let compare = |w, h, condition| {
+            matching(
+                &db,
+                FilterPredicate::AspectRatio {
+                    value: AspectRatio::new(w, h).unwrap(),
+                    condition,
+                },
+            )
+        };
+        // Each outlier misses its respective bound by one cross-product unit.
+        assert_eq!(
+            compare(3_879_999_999, 3_880_000_001, IntMatch::Less).await,
+            ["below"]
+        );
+        assert_eq!(
+            compare(4_120_000_003, 4_120_000_001, IntMatch::Greater).await,
+            ["above"]
+        );
+        assert_eq!(
+            compare(u32::MAX, u32::MAX, IntMatch::Equal).await,
+            ["square"]
+        );
     }
 
     #[tokio::test]

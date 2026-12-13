@@ -421,6 +421,90 @@ fn library_filter_rules_round_trip_and_reject_invalid() {
     assert!(filter_rule_from_pb(&legacy).is_none());
 }
 
+fn orientation_rule(value: i32, exclude: bool) -> pb::WallpaperFilterRule {
+    use pb::wallpaper_filter_rule::Payload;
+    pb::WallpaperFilterRule {
+        r#type: pb::WallpaperFilterType::Orientation as i32,
+        group: 1,
+        payload: Some(Payload::OrientationFilter(pb::WallpaperOrientationFilter {
+            value,
+            exclude,
+        })),
+    }
+}
+
+fn ratio_rule(width: u32, height: u32, condition: i32) -> pb::WallpaperFilterRule {
+    use pb::wallpaper_filter_rule::Payload;
+    pb::WallpaperFilterRule {
+        r#type: pb::WallpaperFilterType::AspectRatio as i32,
+        group: 2,
+        payload: Some(Payload::AspectRatioFilter(pb::WallpaperAspectRatioFilter {
+            width,
+            height,
+            condition,
+        })),
+    }
+}
+
+#[test]
+fn wallpaper_ratio_smart_selection_round_trip() {
+    use crate::model::playlist_source::PlaylistSource;
+    use pb::WallpaperOrientation as Orientation;
+    use prost::Message;
+
+    for orientation in [
+        Orientation::Landscape,
+        Orientation::Portrait,
+        Orientation::Square,
+        Orientation::Unknown,
+    ] {
+        let selection = pb::WallpaperSelection {
+            filters: vec![
+                orientation_rule(orientation as i32, orientation == Orientation::Unknown),
+                ratio_rule(43, 18, pb::IntCondition::GreaterEqual as i32),
+            ],
+            filter_logics: vec![pb::FilterLogic {
+                op: pb::LogicOp::And as i32,
+                group_a: 1,
+                group_b: 2,
+            }],
+            ..Default::default()
+        };
+        let wire = pb::PlaylistSource {
+            kind: Some(pb::playlist_source::Kind::Smart(selection)),
+        };
+        let decoded = pb::PlaylistSource::decode(wire.encode_to_vec().as_slice()).unwrap();
+        let source = playlist_source_from_pb(Some(&decoded), &[]).unwrap();
+        let persisted = source.encode_selection().unwrap().unwrap();
+        let restored = PlaylistSource::decode_selection(&persisted).unwrap();
+        assert_eq!(playlist_source_to_pb(&restored), wire);
+    }
+}
+
+#[test]
+fn wallpaper_ratio_rejects_invalid_values_and_mismatched_payloads() {
+    let equal = pb::IntCondition::Equal as i32;
+    let valid = orientation_rule(pb::WallpaperOrientation::Portrait as i32, false);
+    for rule in [
+        orientation_rule(pb::WallpaperOrientation::Unspecified as i32, false),
+        orientation_rule(99, true),
+        ratio_rule(0, 9, equal),
+        ratio_rule(16, 0, equal),
+        ratio_rule(16, 9, pb::IntCondition::Unspecified as i32),
+        ratio_rule(16, 9, 99),
+        pb::WallpaperFilterRule {
+            r#type: pb::WallpaperFilterType::Orientation as i32,
+            ..ratio_rule(16, 9, equal)
+        },
+        pb::WallpaperFilterRule {
+            r#type: pb::WallpaperFilterType::AspectRatio as i32,
+            ..valid.clone()
+        },
+    ] {
+        assert!(filter_rules_from_pb(&[valid.clone(), rule]).is_err());
+    }
+}
+
 fn health_response(request_id: u64) -> pb::Response {
     ok_response(
         request_id,

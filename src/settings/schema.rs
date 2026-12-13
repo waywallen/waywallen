@@ -781,6 +781,25 @@ pub struct WallpaperFilterRuleState {
     pub string_filter: Option<WallpaperStringFilterState>,
     pub int_filter: Option<WallpaperIntFilterState>,
     pub tag_filter: Option<WallpaperTagFilterState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation_filter: Option<WallpaperOrientationFilterState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aspect_ratio_filter: Option<WallpaperAspectRatioFilterState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct WallpaperOrientationFilterState {
+    pub value: i32,
+    pub exclude: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct WallpaperAspectRatioFilterState {
+    pub width: u32,
+    pub height: u32,
+    pub condition: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -812,7 +831,8 @@ impl WallpaperFilterState {
         Vec<crate::catalog::FilterLogic>,
     ) {
         use crate::catalog::query::{
-            FilterLogic, FilterPredicate, FilterRule, IntMatch, LogicOperator, StringMatch,
+            AspectRatio, FilterLogic, FilterPredicate, FilterRule, IntMatch, LogicOperator,
+            StringMatch, WallpaperOrientation,
         };
         let rules = self
             .filters
@@ -881,6 +901,20 @@ impl WallpaperFilterState {
                                 values: vec![value],
                                 condition,
                             }
+                        }
+                    }
+                    10 => {
+                        let filter = rule.orientation_filter.as_ref()?;
+                        FilterPredicate::Orientation {
+                            value: WallpaperOrientation::from_code(filter.value)?,
+                            exclude: filter.exclude,
+                        }
+                    }
+                    11 => {
+                        let filter = rule.aspect_ratio_filter.as_ref()?;
+                        FilterPredicate::AspectRatio {
+                            value: AspectRatio::new(filter.width, filter.height)?,
+                            condition: IntMatch::from_code(filter.condition)?,
                         }
                     }
                     _ => return None,
@@ -985,6 +1019,21 @@ impl WallpaperFilterState {
                             state.tag_filter = Some(WallpaperTagFilterState {
                                 values: values.clone(),
                                 condition: string_code(*condition),
+                            });
+                        }
+                        FilterPredicate::Orientation { value, exclude } => {
+                            state.r#type = 10;
+                            state.orientation_filter = Some(WallpaperOrientationFilterState {
+                                value: value.code(),
+                                exclude: *exclude,
+                            });
+                        }
+                        FilterPredicate::AspectRatio { value, condition } => {
+                            state.r#type = 11;
+                            state.aspect_ratio_filter = Some(WallpaperAspectRatioFilterState {
+                                width: value.width.get(),
+                                height: value.height.get(),
+                                condition: int_code(*condition),
                             });
                         }
                     }
