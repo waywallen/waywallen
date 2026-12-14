@@ -132,6 +132,7 @@ auto text(String value, Role role, Color color, const mat::Theme &theme) -> cx::
             edit(String {});
         } },
         .enabled = enabled,
+        .minimum_interactive_size = Some(Scalar(32)),
         .show_selection_indicator = true,
     }));
     for (const auto &gpu : status->gpus) {
@@ -145,6 +146,7 @@ auto text(String value, Role role, Color color, const mat::Theme &theme) -> cx::
                 edit(gpu->render_node.clone());
             } },
             .enabled = enabled && !gpu->render_node.is_empty(),
+            .minimum_interactive_size = Some(Scalar(32)),
             .show_selection_indicator = true,
         });
         if (!tip.is_empty())
@@ -308,6 +310,7 @@ struct SettingText {
                     edit(String::make(current));
                 } },
                 .enabled = enabled,
+                .minimum_interactive_size = Some(Scalar(32)),
                 .show_selection_indicator = true,
             }));
         }
