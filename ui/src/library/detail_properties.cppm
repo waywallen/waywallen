@@ -89,13 +89,12 @@ auto section_header(WallpaperPropertyProjection::Ptr model, bool builtin, bool e
                      mat::list_item_divider().layout({ .horizontal = Alignment::Stretch }) }
             .layout({ .horizontal = Alignment::Stretch }),
         cx::Row {
-            label(rstd::move(caption), Role::LabelLarge, theme.colors.on_surface_variant, theme)
-                .layout({ .vertical = Alignment::Center })
-                .weight(1),
+            label(rstd::move(caption), Role::LabelLarge, theme.colors.on_surface_variant, theme).weight(1),
             rstd::move(presets),
             tooltip(rstd::move(reset), rstd::move(reset_text)),
         }
-            .layout({ .gap = 4, .horizontal = Alignment::Stretch }),
+            .layout({ .gap = 4, .horizontal = Alignment::Stretch })
+            .cross_axis_alignment(Alignment::Center),
     }
         .layout({ .gap = 4, .horizontal = Alignment::Stretch });
 }
