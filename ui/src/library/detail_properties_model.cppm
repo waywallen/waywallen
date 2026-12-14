@@ -61,6 +61,9 @@ export struct WallpaperPropertyColor {
 };
 
 export enum class WallpaperPropertyKind { Group,
+                                          GroupEnd,
+                                          Image,
+                                          Divider,
                                           Text,
                                           Boolean,
                                           Slider,
@@ -80,6 +83,16 @@ export struct WallpaperPropertyChoice {
     PluginText label;
 };
 
+export struct WallpaperPropertyImage {
+    String path;
+    bool fit {};
+};
+
+export struct WallpaperPropertyDivider {
+    bool harmonic_drift {};
+    Option<WallpaperPropertyColor> color;
+};
+
 export struct WallpaperProperty {
     String key, type, default_wire, suffix;
     PluginText label;
@@ -88,11 +101,16 @@ export struct WallpaperProperty {
     WallpaperPropertyCondition condition;
     Option<json::Value> default_value;
     Vec<WallpaperPropertyChoice> choices;
+    WallpaperPropertyImage image;
+    WallpaperPropertyDivider divider;
+    usize group_size {};
     f64 order, minimum, maximum { 1 }, step;
     int precision {};
 
     auto editable_value() const -> bool {
-        return kind != WallpaperPropertyKind::Group && kind != WallpaperPropertyKind::Text;
+        return kind != WallpaperPropertyKind::Group && kind != WallpaperPropertyKind::GroupEnd &&
+               kind != WallpaperPropertyKind::Image && kind != WallpaperPropertyKind::Divider &&
+               kind != WallpaperPropertyKind::Text;
     }
 };
 
@@ -161,6 +179,12 @@ auto wire_value(const json::Value &value) -> String {
 auto kind_of(ref<str> type) -> WallpaperPropertyKind {
     if (type == "group"_str)
         return WallpaperPropertyKind::Group;
+    if (type == "groupend"_str)
+        return WallpaperPropertyKind::GroupEnd;
+    if (type == "image"_str)
+        return WallpaperPropertyKind::Image;
+    if (type == "divider"_str)
+        return WallpaperPropertyKind::Divider;
     if (type == "text"_str)
         return WallpaperPropertyKind::Text;
     if (type == "bool"_str)
@@ -211,6 +235,20 @@ auto parse_property(ref<str> key, const json::Value &specification, const Predef
     row.suffix = String::make(as_string(field(specification, "suffix"_str)));
     if (!builtin)
         row.condition = WallpaperPropertyCondition(as_string(field(specification, "condition"_str)));
+    if (row.kind == WallpaperPropertyKind::Image) {
+        const auto path = as_string(field(specification, "image"_str));
+        if (path.starts_with("/"_str) && !path.contains("\0"_str))
+            row.image.path = String::make(path);
+        row.image.fit = as_string(field(specification, "alignment"_str)) == "fit"_str;
+    }
+    if (row.kind == WallpaperPropertyKind::Divider) {
+        row.divider.harmonic_drift = as_string(field(specification, "style"_str)) == "harmonicdrift"_str;
+        const auto color = as_string(field(specification, "color"_str));
+        if (!color.is_empty())
+            row.divider.color = Some(WallpaperPropertyColor::from_wire(color));
+    }
+    if (!row.editable_value())
+        return row;
     if (row.kind == WallpaperPropertyKind::Slider) {
         const auto fraction = field(specification, "fraction"_str).as_bool();
         const bool integer = fraction && !*fraction;
@@ -319,8 +357,20 @@ export struct WallpaperPropertySchema {
         rstd::slice_::sort_by(user.as_mut_slice().as_mut_ref(), [](const WallpaperProperty &a, const WallpaperProperty &b) {
             return a.order < b.order ? rstd::strong_ordering::less : (a.order > b.order ? rstd::strong_ordering::greater : rstd::strong_ordering::equal);
         });
-        for (auto row : rstd::move(user).into_iter())
+        Option<usize> group;
+        for (auto row : rstd::move(user).into_iter()) {
+            if (row.kind == WallpaperPropertyKind::GroupEnd) {
+                group = None();
+                continue;
+            }
+            if (row.kind == WallpaperPropertyKind::Image && row.image.path.is_empty())
+                continue;
+            if (row.kind == WallpaperPropertyKind::Group)
+                group = Some(rows.len());
+            else if (group)
+                ++rows[*group].group_size;
             rows.push(rstd::move(row));
+        }
         return Arc<WallpaperPropertySchema>::make(WallpaperPropertySchema { rstd::move(rows) });
     }
 };
@@ -349,6 +399,8 @@ export class WallpaperPropertyProjection {
         }
         json::Map values;
         for (const auto &row : schema->rows) {
+            if (!row.editable_value())
+                continue;
             const auto current = overrides_.get(row.key.as_str());
             if (current) {
                 auto value = condition_value(row, as_string(**current));
@@ -360,6 +412,17 @@ export class WallpaperPropertyProjection {
         }
         for (const auto &row : schema->rows)
             matches.push(row.condition.visible(values));
+        for (usize i; i < schema->rows.len(); ++i) {
+            const auto &row = schema->rows[i];
+            if (row.kind != WallpaperPropertyKind::Group || !matches[i])
+                continue;
+            matches[i] = false;
+            for (usize child = i + usize(1); child <= i + row.group_size; ++child)
+                if (matches[child]) {
+                    matches[i] = true;
+                    break;
+                }
+        }
     }
 
     auto wire(const WallpaperProperty &row) const -> ref<str> {

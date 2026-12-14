@@ -1,10 +1,12 @@
 export module waywallen.vui_ui:library.detail_properties;
 import :backend.plugin_translation;
 import :icons.slots;
+import :images.thumbnails;
 import :l10n.detail_properties;
 import :library.detail_feed;
 import :library.detail_presets;
 import :library.detail_properties_model;
+import :library.detail_property_divider;
 import :ui.rich_text;
 import rstd;
 import vui;
@@ -290,6 +292,27 @@ auto text_input(String caption, String value, u64 revision, bool enabled, Set se
 }
 
 [[vui::compose]]
+auto property_image(ThumbnailStore *images, ref<str> path, bool fit, Scalar width, Scalar scale)
+    -> cx::Element {
+    const auto request = ThumbnailRequest::from_sources(path, {}, width * scale);
+    return with_thumbnail(images, request, ThumbnailContent { [width, fit](ThumbnailPresentation frame) -> cx::Element {
+        if (!frame.frame && !frame.resident.valid())
+            return {};
+        const auto natural_width = Scalar(frame.intrinsic_width().to_primitive());
+        const auto natural_height = Scalar(frame.intrinsic_height().to_primitive());
+        auto artwork = thumbnail_artwork(rstd::move(frame), vui::ImageFit::Contain);
+        if (natural_width <= 0 || natural_height <= 0)
+            return rstd::move(artwork).hit_test_visible(false);
+        const auto w = fit ? width : min(width, natural_width);
+        const auto h = w * natural_height / natural_width;
+        return cx::Stack { rstd::move(artwork).width(w).height(h).align_x(Alignment::Center) }
+            .layout({ .horizontal = Alignment::Stretch })
+            .modifier(cx::Modifier {}.padding(vui::Insets { 0, 10, 0, 10 }))
+            .hit_test_visible(false);
+    } });
+}
+
+[[vui::compose]]
 auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Ptr translations, usize index,
                   ref<str> locale, u64 revision, bool enabled, Edit edit, const mat::Theme &theme) -> cx::Element {
     const auto &row = model->schema->rows[index];
@@ -382,6 +405,9 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
         break;
     case WallpaperPropertyKind::Text:
     case WallpaperPropertyKind::Group:
+    case WallpaperPropertyKind::GroupEnd:
+    case WallpaperPropertyKind::Image:
+    case WallpaperPropertyKind::Divider:
         break;
     }
     return cx::Column { rstd::move(name), rstd::move(editor) }.layout({ .gap = 2, .horizontal = Alignment::Stretch });
@@ -390,7 +416,7 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
 
 export [[vui::compose]]
 auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr translations, Edit edit,
-                       bool connected) -> cx::Element {
+                       bool connected, ThumbnailStore *images, Scalar width, Scalar scale) -> cx::Element {
     const auto key = cx::group(cx::Key { vui::Serial(state->selection.to_primitive()) });
     const auto theme = mat::current_theme();
     const auto locale = cx::current_locale().message_locale;
@@ -416,40 +442,36 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
                                        : cx::Element {};
     children.push(section_header(model.clone(), true, enabled, edit, rstd::move(preset_trigger), theme));
     bool user_header = false;
-    bool group_shown = true;
     for (usize i; i < rows.len(); ++i) {
         const auto &row = rows[i];
         const auto scope = cx::group(cx::Key { row.key.as_str() });
-        if (row.kind == WallpaperPropertyKind::Group && row.builtin == BuiltinProperty::None) {
-            auto open = cx::state(true);
-            const bool expanded = open.get();
-            bool has_visible_child = false;
-            for (auto child = i + usize(1); child < rows.len() && rows[child].kind != WallpaperPropertyKind::Group; ++child)
-                if (model->matches[child]) {
-                    has_visible_child = true;
-                    break;
-                }
-            const bool visible = model->matches[i] && has_visible_child;
-            group_shown = visible && expanded;
-            if (!visible)
-                continue;
-            if (!user_header) {
-                children.push(section_header(model.clone(), false, enabled, edit, {}, theme));
-                user_header = true;
-            }
-            children.push(group_header(property_caption(row, *translations, locale.as_str()), expanded, mat::ClickAction { [open, expanded]() mutable {
-                                           (void)open.set(!expanded);
-                                       } },
-                                       theme));
+        if (!model->matches[i]) {
+            i += row.group_size;
             continue;
         }
-        if (!group_shown || !model->matches[i])
-            continue;
         if (!user_header && row.builtin == BuiltinProperty::None) {
             children.push(section_header(model.clone(), false, enabled, edit, {}, theme));
             user_header = true;
         }
-        children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision, enabled, edit, theme));
+        if (row.kind == WallpaperPropertyKind::Group && row.builtin == BuiltinProperty::None) {
+            auto open = cx::state(true);
+            const bool expanded = open.get();
+            children.push(group_header(property_caption(row, *translations, locale.as_str()), expanded, mat::ClickAction { [open, expanded]() mutable {
+                                           (void)open.set(!expanded);
+                                       } },
+                                       theme));
+            if (!expanded)
+                i += row.group_size;
+        } else if (row.kind == WallpaperPropertyKind::Image) {
+            children.push(property_image(images, row.image.path.as_str(), row.image.fit, width, scale));
+        } else if (row.kind == WallpaperPropertyKind::Divider) {
+            const auto &color = row.divider.color;
+            const auto accent = color ? mat::color_from_argb(mat::argb_from_rgba(color->red, color->green, color->blue, u8(255)))
+                                      : theme.colors.on_surface_variant;
+            children.push(property_divider(row.divider.harmonic_drift, accent));
+        } else {
+            children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision, enabled, edit, theme));
+        }
     }
     return cx::column(rstd::move(children)).layout({ .gap = 2, .horizontal = Alignment::Stretch });
 }
