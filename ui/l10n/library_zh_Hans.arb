@@ -101,6 +101,8 @@
   "apply_to": "应用到",
   "all_targets": "全部",
   "renderer_choice": "渲染器",
+  "renderer_missing": "未安装{type}渲染器，无法应用此壁纸。",
+  "renderer_missing_action": "安装渲染器",
   "canvas_targets_online": "{online}/{total} 个成员在线",
   "current_wallpaper": "当前壁纸",
   "apply_desktop_hint": "没有已连接的显示器。可改用桌面设置应用壁纸。",

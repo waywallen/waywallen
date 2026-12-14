@@ -817,6 +817,7 @@ auto run_window(WindowOptions options) -> int {
                               .refresh = cx::Action<void()> { [detail]() mutable {
                                   detail.get()->refresh();
                               } },
+                              .open_plugins = no_page_action,
                               .select_all_targets = cx::Action<void()> {
                                   [&target_selection] {
                                       (void)target_selection.set(TargetSelection {});
