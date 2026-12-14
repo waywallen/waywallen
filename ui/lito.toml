@@ -20,6 +20,7 @@ liunicode = { version = "0.1.2" }
 ncrequest = { version = "0.2.4", features = ["native-tls"] }
 rstd-argparse = { workspace = true }
 rstd-json = { workspace = true }
+rstd-log = { workspace = true }
 rstd-std = { workspace = true }
 vui = { version = "0.1.0", features = ["image-http", "rich-text", "svg"] }
 vui-compose-plugin = { version = "0.1.0" }

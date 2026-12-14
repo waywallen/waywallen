@@ -3,6 +3,7 @@ import :window;
 import :backend.probe;
 import rstd;
 import rstd.argparse;
+import rstd.log;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -38,6 +39,11 @@ extern "C++" int main(int argc, char **argv) {
             .help("Exit after presenting a frame with the given number of indexed wallpapers"_str));
 
     rstd::env::args_init(argc, argv);
+    static const auto logger = rstd::env::var("RSTD_LOG"_str).is_ok()
+                                   ? rstd::log::EnvLogger {}
+                                   : rstd::log::EnvLogger { "vui.compose.transition=warn"_str };
+    if (rstd::log::set_logger(logger))
+        rstd::log::set_max_level(logger.filter());
     auto args = rstd::iter::from_iter<Vec<rstd::ffi::OsString>>(rstd::env::args_os());
     auto parser = rstd::move(command).build().unwrap();
     auto parsed = parser.parse_from(rstd::move(args));

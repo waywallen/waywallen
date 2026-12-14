@@ -420,7 +420,8 @@ auto discover_stack(vui::Size size, bool compact, const DiscoverRouteInputs &rou
                             auto body = detail_frame(sites, discover_page(sites.list, route.page, detail->row), browser_panel);
                             const auto page = cx::current_page();
                             cx::Element parked_detail;
-                            if (detail->row && !sites.docked && page && page->phase == cx::PagePhase::Covered)
+                            if (detail->row && !sites.docked && page &&
+                                (page->phase == cx::PagePhase::Exiting || page->phase == cx::PagePhase::Covered))
                                 parked_detail = cx::Stack { browser_panel() }.style(NodeStyleBuilder {}.visible(false).build());
                             return cx::Stack { rstd::move(body), rstd::move(parked_detail) }
                                 .style(NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
@@ -455,10 +456,19 @@ auto discover_stack(vui::Size size, bool compact, const DiscoverRouteInputs &rou
                                     .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
                             } } });
     }
-    return cx::nav_display({ pages.to_const(), {} }, cx::PopAction { [back = route.close_artist](const cx::PopRequest &) {
+    const auto motion = cx::remember_ref<cx::NavDisplayOptions>([] {
+        cx::NavDisplayOptions options;
+        options.transitions.push = Some(mat::horizontal_shared_axis_forward_transition());
+        options.transitions.pop = Some(mat::horizontal_shared_axis_backward_transition());
+        options.transitions.pop->visual.exit_rendering = cx::ExitRendering::SnapshotIfPossible;
+        return options;
+    });
+    return cx::nav_display({ pages.to_const(), {} },
+                           cx::PopAction { [back = route.close_artist](const cx::PopRequest &) {
                                back();
                                return cx::PopDecision::Accepted;
-                           } })
+                           } },
+                           *cx::require(motion.get()))
         .style(NodeStyleBuilder {}.width(size.width).height(size.height).clip({ true, { 0, 0, size.width, size.height }, 0 }).hit_self(false).build());
 }
 
@@ -896,8 +906,8 @@ auto shell(vui::host::WindowCaption *caption, vui::state::Value<vui::Size> viewp
                                                                                                                                                                                                              (*open.get())(rstd::move(row));
                                                                                                                                                                                                          } } },
                                            title_bar,
-                                           cx::ContentFor<vui::Size> { [size, selected, connection, library, discover, displays, diagnostics, playlists, show_tweak, toggle_tweak, close_tweak, open_library_manager, detail_panel, remote_panel, artist_panel] [[vui::compose]] (vui::Size content_size) -> cx::Element {
-                                               return page_content(selected, content_size, size.width < 600, connection, library, discover, displays, diagnostics, playlists, show_tweak, toggle_tweak, close_tweak, open_library_manager, detail_panel, remote_panel, artist_panel);
+                                           cx::ContentFor<Page, vui::Size> { [size, connection, library, discover, displays, diagnostics, playlists, show_tweak, toggle_tweak, close_tweak, open_library_manager, detail_panel, remote_panel, artist_panel] [[vui::compose]] (Page page, vui::Size content_size) -> cx::Element {
+                                               return page_content(page, content_size, size.width < 600, connection, library, discover, displays, diagnostics, playlists, show_tweak, toggle_tweak, close_tweak, open_library_manager, detail_panel, remote_panel, artist_panel);
                                            } },
                                            cx::ContentFor<Scalar> { [size, settings, dialog, close_popup, show_tweak, close_tweak, playlists, plugins, diagnostics, logs_open, kill_target, close_logs, close_kill, images = library.images, library_scale = library.scale, filter_options = library.filters.options, detail_panel, remote_panel, artist_panel, selected, connection, detail = library.detail, controls = library.controls, badges = library.badges, info_wallpaper, close_info, sheet_visible, info_above_sheet, show_badge_rules, open_badge_rules, close_badge_rules, discover, show_discover_tweak, presented_tweak, close_discover_tweak, show_discover_filters, is_artist, close_discover_filters, remote_info_owner, close_remote_info, discover_owner, show_library_manager, management = library.management, close_library_manager] [[vui::compose]] (Scalar page_width) -> cx::Element {
                                                const auto &snapshot = cx::read(detail.detail);

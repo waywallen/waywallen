@@ -296,13 +296,29 @@ auto wide_rail(const RootNavigationInputs &inputs, cx::State<RailState> rail, ma
         .style(NodeStyleBuilder {}.max_width(expanded_width).vertical(Alignment::Stretch).build());
 }
 
-auto page_viewport(cx::ContentFor<Size> content, cx::ContentFor<Scalar> overlays) -> cx::Element {
+[[vui::compose]]
+auto page_pane(RootPage page, Size size, const cx::ContentFor<RootPage, Size> &content) -> cx::Element {
+    const auto previous = cx::latest(page).get();
+    cx::AnimatedContentOptions motion;
+    if (previous && previous->value() != page) {
+        motion.transition = Some(mat::fade_through_navigation_transition());
+        motion.transition->visual.exit_rendering = cx::ExitRendering::SnapshotIfPossible;
+    }
+    auto body = cx::Content { [content, page, size] {
+        return content.compose(cx::Key { "root-page-content"_str }, page, size);
+    } };
+    return cx::animated_content(cx::Key { vui::Serial(page) }, rstd::move(body), motion)
+        .modifier(cx::Modifier {}.clip(0))
+        .key(cx::Key { "root-page-motion"_str });
+}
+
+auto page_viewport(RootPage page, cx::ContentFor<RootPage, Size> content, cx::ContentFor<Scalar> overlays) -> cx::Element {
     return cx::with_constraints(cx::Key { "root-page-viewport"_str },
-                                [content, overlays](cx::CompositionContext &, vui::LayoutConstraints limits) {
+                                [page, content, overlays](cx::CompositionContext &, vui::LayoutConstraints limits) {
                                     const Size size { limits.max_width.unwrap_or(limits.min_width),
                                                       limits.max_height.unwrap_or(limits.min_height) };
                                     return cx::fragment({
-                                        content.compose(cx::Key { "root-page-content"_str }, size),
+                                        page_pane(page, size, content),
                                         cx::overlay_portal(overlays.compose(cx::Key { "root-navigation-overlays"_str }, size.width)),
                                     });
                                 })
@@ -312,7 +328,7 @@ auto page_viewport(cx::ContentFor<Size> content, cx::ContentFor<Scalar> overlays
 
 export [[vui::compose]]
 auto root_navigation(Size window, RootNavigationInputs inputs, cx::OptionalContent title_bar,
-                     cx::ContentFor<Size> content, cx::ContentFor<Scalar> overlays) -> cx::Element {
+                     cx::ContentFor<RootPage, Size> content, cx::ContentFor<Scalar> overlays) -> cx::Element {
     const auto mode = rail_mode(window.width);
     const auto automatic = cx::read(inputs.preferences).sidebar_auto_expand;
     const auto rail = cx::state(RailState { mode, automatic, mode == RailMode::Embedded && automatic });
@@ -387,7 +403,7 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::OptionalConte
         else
             row.push(shared());
     }
-    row.push(page_viewport(rstd::move(content), rstd::move(overlays)).weight(1));
+    row.push(page_viewport(cx::read(inputs.selection), rstd::move(content), rstd::move(overlays)).weight(1));
     auto pages = cx::row(rstd::move(row))
                      .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
     cx::OptionalContent bottom;
