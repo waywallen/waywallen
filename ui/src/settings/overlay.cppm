@@ -7,6 +7,7 @@ import :presentation.targets;
 import :settings.about;
 import :settings.disk_cache_preferences;
 import :settings.exclusions;
+import :settings.image_cache_preferences;
 import :settings.language;
 import :settings.page_feed;
 import :settings.preferences;
@@ -48,6 +49,8 @@ export struct SettingsOverlayInputs {
     cx::Action<void(bool)> set_autostart;
     cx::Action<void(ref<str>)> open_log;
     vui::state::Value<TargetSnapshot::Ptr> exclusion_targets;
+    vui::state::Value<ImageCachePreferences> image_caches;
+    cx::Action<void(ImageCacheBudget, u32)> set_image_cache;
     DiskCacheInputs<NetworkThumbnailCacheView> network_cache;
     DiskCacheInputs<LocalThumbnailCacheView> local_cache;
     vui::state::Value<bool> quit_with_daemon;
@@ -340,6 +343,47 @@ auto toggle_edit(const SettingsOverlayInputs &inputs, SettingField field) -> cx:
     return horizontal(cx::elements({ caption(tr::pref_rotation_interval(), theme), rstd::move(field), label(tr::pref_s(), Role::BodyMedium, theme, theme.colors.on_surface_variant) }));
 }
 
+auto cache_slider_row(cx::Element slider, String value, String maximum, const mat::Theme &theme,
+                      Scalar width) -> cx::Element {
+    constexpr Scalar value_width = 64;
+    const auto slider_width = rstd::cmp::max(Scalar(1), width - 2 * (16 + 16) - value_width - 8);
+    auto format = theme.typography.get(Role::LabelMedium).format();
+    format.alignment = vui::TextAlignment::End;
+    auto value_label = cx::Stack {
+        cx::text(maximum.as_str()).format(format).style(NodeStyleBuilder {}.opacity(0).hit_test_visible(false).build()),
+        cx::text(value.as_str()).format(format).color(theme.colors.on_surface_variant),
+    }
+                           .width(value_width);
+    return horizontal(cx::elements({ rstd::move(slider).width(slider_width), rstd::move(value_label) }));
+}
+
+[[vui::compose]] auto image_cache_controls(ImageCacheBudget budget, const SettingsOverlayInputs &inputs,
+                                           const mat::Theme &theme, Scalar width) -> cx::Element {
+    const auto cache = cx::read(inputs.image_caches);
+    const bool decode = budget == ImageCacheBudget::Decode;
+    auto title = decode ? tr::pref_decode_cache() : tr::pref_gpu_cache();
+    auto hint = decode ? tr::pref_decode_cache_hint() : tr::pref_gpu_cache_hint();
+    const auto value = decode ? cache.decode_mib : cache.texture_mib;
+    const auto maximum = image_cache_limit_mib(budget);
+    const auto step = Scalar(image_cache_step_mib.to_primitive());
+    auto slider = mat::slider({
+        .label = title.clone(),
+        .value = Scalar(value.to_primitive()),
+        .on_change = mat::ValueAction { [budget, set = inputs.set_image_cache](Scalar next) {
+            set(budget, normalize_image_cache_mib(f64(next), budget));
+        } },
+        .input = { .minimum = 0, .maximum = Scalar(maximum.to_primitive()), .step = step, .keyboard_step = step },
+        .label_visibility = mat::SliderLabelVisibility::Never,
+    });
+    return cx::Column {
+        caption(rstd::move(title), theme, rstd::move(hint)).weight(0),
+        cache_slider_row(rstd::move(slider), tr::pref_mib(i64(value.to_primitive())),
+                         tr::pref_mib(i64(maximum.to_primitive())), theme, width),
+    }
+        .layout({ .horizontal = Alignment::Stretch })
+        .gap(4);
+}
+
 template <class View>
 [[vui::compose]] auto disk_cache_controls(const DiskCacheInputs<View> &inputs, String title,
                                           const mat::Theme &theme, Scalar width) -> cx::Element {
@@ -354,8 +398,6 @@ template <class View>
         return format_byte_size(double(mib.to_primitive()) * double(disk_cache_mib.to_primitive()), units);
     };
     const bool enabled = cache.available && !cache.busy;
-    constexpr Scalar value_width = 64;
-    const auto slider_width = rstd::cmp::max(Scalar(1), width - 2 * (16 + 16) - value_width - 8);
     auto slider = mat::slider({
                                   .label = title.clone(),
                                   .value = Scalar(preview.to_primitive()),
@@ -382,15 +424,7 @@ template <class View>
                                           }
                                       } }),
                                   },
-                              })
-                      .width(slider_width);
-    auto format = theme.typography.get(Role::LabelMedium).format();
-    format.alignment = vui::TextAlignment::End;
-    auto value_label = cx::Stack {
-        cx::text(capacity_text(disk_cache_maximum_mib).as_str()).format(format).style(NodeStyleBuilder {}.opacity(0).hit_test_visible(false).build()),
-        cx::text(capacity_text(preview).as_str()).format(format).color(theme.colors.on_surface_variant),
-    }
-                           .width(value_width);
+                              });
     auto usage = cache.available && cache.maximum_mib != u32 {}
                      ? tr::pref_cache_usage(format_byte_size(double(cache.bytes_used.to_primitive()), units).as_str(),
                                             capacity_text(cache.maximum_mib).as_str())
@@ -406,7 +440,7 @@ template <class View>
             }),
         })),
         caption(tr::pref_maximum_cache_size(), theme).weight(0),
-        horizontal(cx::elements({ rstd::move(slider), rstd::move(value_label) })),
+        cache_slider_row(rstd::move(slider), capacity_text(preview), capacity_text(disk_cache_maximum_mib), theme, width),
     }
         .layout({ .horizontal = Alignment::Stretch })
         .gap(4);
@@ -614,6 +648,8 @@ template <class View>
                                        }),
             theme);
     section(rows, tr::pref_cache(), cx::elements({
+                                        image_cache_controls(ImageCacheBudget::Decode, inputs, theme, width),
+                                        image_cache_controls(ImageCacheBudget::Texture, inputs, theme, width),
                                         disk_cache_controls(inputs.network_cache, tr::pref_network_image_cache(), theme, width),
                                         disk_cache_controls(inputs.local_cache, tr::pref_local_thumbnail_cache(), theme, width),
                                     }),
@@ -818,6 +854,8 @@ export [[vui::compose]] auto settings_overlay(Size viewport, const SettingsOverl
                             inputs.edit({ SettingField::Reset, {}, {} });
                             inputs.flush();
                             inputs.save(AppearancePreferences {});
+                            inputs.set_image_cache(ImageCacheBudget::Decode, image_cache_default_mib);
+                            inputs.set_image_cache(ImageCacheBudget::Texture, image_cache_default_mib);
                             inputs.network_cache.set_maximum(network_cache_default_mib);
                             inputs.local_cache.set_maximum(local_cache_default_mib);
                             inputs.set_quit_with_daemon(default_quit_with_daemon);

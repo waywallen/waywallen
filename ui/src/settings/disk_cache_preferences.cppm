@@ -9,7 +9,7 @@ using rstd::path::PathBuf;
 namespace waywallen::vui_ui {
 export inline constexpr u32 disk_cache_minimum_mib { 0 };
 export inline constexpr u32 disk_cache_maximum_mib { 6144 };
-export inline constexpr u32 disk_cache_step_mib { 256 };
+export inline constexpr u32 disk_cache_step_mib { 512 };
 export inline constexpr u64 disk_cache_mib { 1024 * 1024 };
 export inline constexpr u32 network_cache_default_mib { 1024 };
 export inline constexpr u32 local_cache_default_mib { 512 };
@@ -23,6 +23,7 @@ namespace {
 constexpr auto network_filename = "network-cache.conf"_str;
 constexpr auto local_filename = "local-cache.conf"_str;
 constexpr auto version = "version=1\nmaximum_mib="_str;
+constexpr u32 version_one_step_mib { 256 };
 
 auto config_dir() -> Option<PathBuf> {
     if (auto dirs = rstd::dirs::BaseDirs::detect())
@@ -50,12 +51,20 @@ auto load(ref<Path> path, u32 fallback) -> Option<u32> {
     if (!text || !text->starts_with(version))
         return None();
     auto value = rstd::from_str<u32>(text->get(version.len(), text->len()).unwrap().trim());
-    return value && valid_disk_cache_maximum(*value) ? value.ok() : None<u32>();
+    if (!value || *value > disk_cache_maximum_mib || *value % version_one_step_mib != u32 {})
+        return None();
+    return value.ok();
 }
 
 auto read_preference(ref<str> filename, u32 fallback) -> Option<u32> {
     auto dir = config_dir();
-    return dir ? load(dir->join(filename).as_path(), fallback) : None<u32>();
+    if (!dir)
+        return None();
+    auto value = load(dir->join(filename).as_path(), fallback);
+    if (!value)
+        return None();
+    // Round up so a legacy 256 MiB limit never disables the cache.
+    return Some((*value + disk_cache_step_mib - u32(1)) / disk_cache_step_mib * disk_cache_step_mib);
 }
 
 auto save_preference(ref<str> filename, u32 fallback, u32 mib) -> bool {

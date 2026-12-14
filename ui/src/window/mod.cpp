@@ -86,7 +86,6 @@ namespace mat = vui::material3;
 namespace waywallen::vui_ui {
 namespace {
 using DiscoverTweakCell = vui::state::Cell<DiscoverTweakScope::Ptr>;
-using SetImageCache = cx::Action<void(ImageCacheBudget, u32)>;
 enum class CopyFeedback { Shared,
                           Discover };
 
@@ -95,9 +94,7 @@ struct LibraryFolderRequest {
     Option<cx::Action<void(String)>> receive;
 };
 
-auto make_discover_tweak_scope(vui::state::Graph &owner, ref<str> source_id,
-                               vui::state::Value<ImageCachePreferences> image_caches,
-                               const SetImageCache &set_image_cache) -> DiscoverTweakScope::Ptr {
+auto make_discover_tweak_scope(vui::state::Graph &owner, ref<str> source_id) -> DiscoverTweakScope::Ptr {
     LibraryViewOptions loaded;
     String load_error;
     auto saved = read_discover_view_options(source_id);
@@ -125,22 +122,18 @@ auto make_discover_tweak_scope(vui::state::Graph &owner, ref<str> source_id,
                                                              (void)view.get()->set(next);
                                                              (void)error.get()->set(String {});
                                                          } },
-                                                         .image_caches = image_caches,
-                                                         .set_image_cache = set_image_cache,
                                                      },
                                                  })
         .to_const();
 }
 
 auto activate_discover_tweak_scope(vui::state::Graph &owner, DiscoverTweakCell &selected,
-                                   const DiscoverTweakCell &other, ref<str> id,
-                                   vui::state::Value<ImageCachePreferences> image_caches,
-                                   const SetImageCache &set_image_cache) -> bool {
+                                   const DiscoverTweakCell &other, ref<str> id) -> bool {
     if (auto current = vui::state::read(selected.value()); current && current->value()->source_id.as_str() == id)
         return true;
     if (auto reused = vui::state::read(other.value()); reused && reused->value()->source_id.as_str() == id)
         return selected.set(reused->value()).is_ok();
-    return selected.set(make_discover_tweak_scope(owner, id, image_caches, set_image_cache)).is_ok();
+    return selected.set(make_discover_tweak_scope(owner, id)).is_ok();
 }
 
 constexpr auto image_cache_bytes(u32 mib) -> vui::Serial {
@@ -500,7 +493,7 @@ auto run_window(WindowOptions options) -> int {
     auto image_caches = state.cell(cache_preferences).unwrap();
     auto network_cache = state.cell(NetworkThumbnailCacheView {}).unwrap();
     auto local_cache = state.cell(LocalThumbnailCacheView {}).unwrap();
-    auto set_image_cache = SetImageCache {
+    auto set_image_cache = cx::Action<void(ImageCacheBudget, u32)> {
         [&app, &thumbnails, &image_caches](ImageCacheBudget budget, u32 mib) {
             auto current = vui::state::read(image_caches.value());
             if (!current)
@@ -515,7 +508,7 @@ auto run_window(WindowOptions options) -> int {
                 rstd::io::eprintln("{}", saved.unwrap_err().as_str());
         }
     };
-    const auto initial_scope = make_discover_tweak_scope(state, ""_str, image_caches.value(), set_image_cache);
+    const auto initial_scope = make_discover_tweak_scope(state, ""_str);
     auto discover_scope = state.cell(initial_scope, &DiscoverTweakScope::Ptr::ptr_eq).unwrap();
     auto artist_scope = state.cell(initial_scope, &DiscoverTweakScope::Ptr::ptr_eq).unwrap();
     using DiscoverTweakPrefs = rstd::sync::Arc<DiscoverTweakState>;
@@ -907,8 +900,6 @@ auto run_window(WindowOptions options) -> int {
                                       (void)library_view.set(options);
                                       (void)library_view_error.set(String {});
                                   } },
-                                  .image_caches = image_caches.value(),
-                                  .set_image_cache = set_image_cache,
                               },
                           },
                           .management = {
@@ -1274,6 +1265,8 @@ auto run_window(WindowOptions options) -> int {
                                   (void)runtime.spawn(show_containing_folder(rstd::move(uri).unwrap()));
                           } },
                           .exclusion_targets = targets.value(),
+                          .image_caches = image_caches.value(),
+                          .set_image_cache = set_image_cache,
                           .network_cache = {
                               .view = network_cache.value(),
                               .clear = cx::Action<void()> { [&thumbnails] {
@@ -1602,7 +1595,7 @@ auto run_window(WindowOptions options) -> int {
                 }
             }
             if (auto view = discover.get()->drain()) {
-                if (!activate_discover_tweak_scope(state, discover_scope, artist_scope, (*view)->source_id.as_str(), image_caches.value(), set_image_cache))
+                if (!activate_discover_tweak_scope(state, discover_scope, artist_scope, (*view)->source_id.as_str()))
                     return Err(vui::UiError::InvalidValue);
                 if (source_labels.set((*view)->value_labels.clone()).is_err())
                     return Err(vui::UiError::InvalidValue);
@@ -1610,7 +1603,7 @@ auto run_window(WindowOptions options) -> int {
                     return Err(vui::UiError::InvalidValue);
             }
             if (auto view = artist_feed.get()->drain()) {
-                if (!activate_discover_tweak_scope(state, artist_scope, discover_scope, (*view)->source_id.as_str(), image_caches.value(), set_image_cache))
+                if (!activate_discover_tweak_scope(state, artist_scope, discover_scope, (*view)->source_id.as_str()))
                     return Err(vui::UiError::InvalidValue);
                 if (artist_results.set(rstd::move(view).unwrap()).is_err())
                     return Err(vui::UiError::InvalidValue);

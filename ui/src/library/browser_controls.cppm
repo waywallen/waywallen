@@ -4,7 +4,6 @@ import :library.filter_settings;
 import :icons.slots;
 import :library.view_options;
 import :l10n.library;
-import :settings.image_cache_preferences;
 import rstd;
 import vui;
 import vui.material3;
@@ -30,8 +29,6 @@ export struct TweakControlsInputs {
     vui::state::Value<LibraryViewOptions> view;
     vui::state::Value<String> view_error;
     cx::Action<void(LibraryViewOptions)> save_view;
-    vui::state::Value<ImageCachePreferences> image_caches;
-    cx::Action<void(ImageCacheBudget, u32)> set_image_cache;
 };
 
 export struct LibraryControlsInputs {
@@ -158,17 +155,26 @@ auto view_choice(String caption, slice<Choice<T>> choices, T LibraryViewOptions:
 }
 
 [[vui::compose]]
-auto tweak_value_slider(String caption, Option<String> description, u32 value, u32 minimum,
-                        u32 maximum, u32 step, String (words::Messages::*display_value)(i64) const,
-                        mat::ValueAction changed, const mat::Theme &theme) -> cx::Element {
+auto view_slider(String caption, u32 LibraryViewOptions::*field, const LibraryViewOptions &current,
+                 const TweakControlsInputs &inputs, u32 minimum, u32 maximum,
+                 const mat::Theme &theme) -> cx::Element {
+    const auto value = current.*field;
+    const auto step = field == &LibraryViewOptions::item_size ? Scalar(8) : Scalar(1);
     auto slider =
         mat::slider({
                         .label = caption.clone(),
                         .value = Scalar(value.to_primitive()),
-                        .on_change = rstd::move(changed),
+                        .on_change = mat::ValueAction { [field, view = inputs.view, save = inputs.save_view](Scalar next_value) {
+                            auto previous = vui::state::read(view);
+                            if (!previous)
+                                return;
+                            auto next = previous->value();
+                            next.*field = u32(static_cast<unsigned>(next_value + 0.5));
+                            save(next);
+                        } },
                         .input = { .minimum = Scalar(minimum.to_primitive()),
                                    .maximum = Scalar(maximum.to_primitive()),
-                                   .step = Scalar(step.to_primitive()) },
+                                   .step = step },
                         .style = Some(mat::slider_style(theme, mat::SliderSize::ExtraSmall)),
                         .label_visibility = mat::SliderLabelVisibility::Floating,
                     })
@@ -176,8 +182,8 @@ auto tweak_value_slider(String caption, Option<String> description, u32 value, u
     auto format = theme.typography.get(mat::TypographyRole::LabelMedium).format();
     format.max_lines = 1;
     const auto messages = words::messages();
-    const auto value_text = (messages.*display_value)(i64(value.to_primitive()));
-    const auto maximum_text = (messages.*display_value)(i64(maximum.to_primitive()));
+    const auto value_text = messages.browse_pixels(i64(value.to_primitive()));
+    const auto maximum_text = messages.browse_pixels(i64(maximum.to_primitive()));
     auto metric = cx::text(maximum_text.as_str()).format(format).style(NodeStyleBuilder {}.opacity(0).hit_test_visible(false).build());
     auto number = cx::text(value_text.as_str()).format(format).color(theme.colors.on_surface_variant).style(NodeStyleBuilder {}.horizontal(Alignment::End).vertical(Alignment::Center).hit_test_visible(false).build());
     auto readout_spacer = cx::native(vui::LayoutKind::Leaf)
@@ -188,44 +194,7 @@ auto tweak_value_slider(String caption, Option<String> description, u32 value, u
             .gap(8)
             .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()),
     });
-    if (description) {
-        items.push(label(description->as_str(), mat::TypographyRole::BodySmall, theme.colors.on_surface_variant, theme)
-                       .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
-    }
     return cx::column(rstd::move(items)).gap(4).style(NodeStyleBuilder {}.width(256).build());
-}
-
-[[vui::compose]]
-auto view_slider(String caption, u32 LibraryViewOptions::*field, const LibraryViewOptions &current,
-                 const TweakControlsInputs &inputs, u32 minimum, u32 maximum,
-                 const mat::Theme &theme) -> cx::Element {
-    const bool preview_size = field == &LibraryViewOptions::item_size;
-    return tweak_value_slider(rstd::move(caption), None(), current.*field, minimum, maximum, preview_size ? u32(8) : u32(1), &words::Messages::browse_pixels, mat::ValueAction { [field, view = inputs.view, save = inputs.save_view](Scalar value) {
-                                  auto previous = vui::state::read(view);
-                                  if (!previous)
-                                      return;
-                                  auto next = previous->value();
-                                  next.*field = u32(static_cast<unsigned>(value + 0.5));
-                                  save(next);
-                              } },
-                              theme);
-}
-
-[[vui::compose]]
-auto cache_slider(ImageCacheBudget budget, const ImageCachePreferences &values,
-                  const TweakControlsInputs &inputs, const mat::Theme &theme) -> cx::Element {
-    const bool decode = budget == ImageCacheBudget::Decode;
-    return tweak_value_slider(decode ? words::browse_decode_cache() : words::browse_gpu_cache(),
-                              Some(decode ? words::browse_decode_cache_hint() : words::browse_gpu_cache_hint()),
-                              decode ? values.decode_mib : values.texture_mib,
-                              u32 {},
-                              image_cache_limit_mib(budget),
-                              image_cache_step_mib,
-                              &words::Messages::browse_mib,
-                              mat::ValueAction { [budget, set = inputs.set_image_cache](Scalar value) {
-                                  set(budget, normalize_image_cache_mib(f64(value), budget));
-                              } },
-                              theme);
 }
 
 [[vui::compose]]
@@ -249,13 +218,6 @@ auto view_form(const TweakControlsInputs &inputs, const cx::Content &badges, boo
     items.push(cx::flow_row(cx::elements({
                                 view_slider(words::browse_item_size(), &LibraryViewOptions::item_size, view, inputs, u32(112), u32(260), theme),
                                 view_slider(words::browse_spacing(), &LibraryViewOptions::spacing, view, inputs, u32(0), u32(16), theme),
-                            }),
-                            flow)
-                   .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
-    const auto values = cx::read(inputs.image_caches);
-    items.push(cx::flow_row(cx::elements({
-                                cache_slider(ImageCacheBudget::Decode, values, inputs, theme),
-                                cache_slider(ImageCacheBudget::Texture, values, inputs, theme),
                             }),
                             flow)
                    .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
