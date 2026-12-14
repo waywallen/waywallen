@@ -454,7 +454,11 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
                 // Load Lua entries on the blocking pool; each ref carries
                 // the owning plugin domain id and entry ABI version.
                 tokio::task::spawn_blocking(move || {
-                    for r in &entry_refs {
+                    // Same order as a reload: the built-in Workshop source
+                    // must own its name before any package can claim it.
+                    let mut ordered = entry_refs;
+                    ordered.sort_by_key(plugin::renderer_registry::source_load_rank);
+                    for r in &ordered {
                         if let Err(e) = source_mgr.load_entry(r) {
                             log::warn!("load entry {}: {e:#}", r.entry.display());
                         }

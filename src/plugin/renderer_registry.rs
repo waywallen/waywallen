@@ -1029,6 +1029,18 @@ fn resolve_rel(base: &Path, p: PathBuf) -> PathBuf {
     normalize_path(&if p.is_relative() { base.join(p) } else { p })
 }
 
+/// Load order for Lua sources: the built-in Workshop source first, then a
+/// packaged plugin before a user copy. A directory listing has no defined
+/// order, so without this the built-in source could lose its own name to the
+/// legacy package and be skipped as a duplicate.
+pub fn source_load_rank(entry: &EntryRef) -> (bool, bool, String) {
+    (
+        entry.plugin_id != crate::plugin::BUILTIN_WORKSHOP_PLUGIN,
+        !entry.plugin_system,
+        entry.plugin_id.clone(),
+    )
+}
+
 pub fn scan_plugin_roots(roots: &[PluginRoot]) -> PluginScan {
     let mut scan = PluginScan::default();
     for system in [true, false] {
