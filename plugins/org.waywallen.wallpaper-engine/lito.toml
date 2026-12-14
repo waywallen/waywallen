@@ -1,0 +1,3 @@
+[package]
+name = "waywallen-wallpaper-engine-plugin"
+version.workspace = true
