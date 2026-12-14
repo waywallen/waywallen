@@ -51,6 +51,7 @@ auto unchanged(const WallpaperRecord &row, const control::M_WallpaperEntry &entr
     return row.name.as_str() == entry.f_name.as_str() &&
            row.wp_type.as_str() == entry.f_wp_type.as_str() &&
            row.preview.as_str() == entry.f_preview.as_str() &&
+           row.preview_request.resource() == thumbnail_resource(entry) &&
            row.resource.as_str() == entry.f_resource.as_str() && row.width == entry.f_width &&
            row.height == entry.f_height && row.removal == wallpaper_removal(entry) &&
            row.supports_item_unsubscribe == entry.f_supports_item_unsubscribe;

@@ -67,9 +67,16 @@ struct WallpaperRecord {
     bool hidden {};
 };
 
+inline auto thumbnail_resource(const p_waywallen::p_control::p_v1::M_WallpaperEntry &entry) -> ThumbnailResource {
+    using Wire = p_waywallen::p_control::p_v1::E_WallpaperSubType;
+    return static_cast<Wire>(entry.f_sub_type.to_primitive()) == Wire::v_WALLPAPER_SUB_TYPE_TIMELINE
+               ? ThumbnailResource::Timeline
+               : ThumbnailResource::Image;
+}
+
 inline auto take_wallpaper_record(p_waywallen::p_control::p_v1::M_WallpaperEntry &entry) -> WallpaperRecord {
     const auto fallback = entry.f_wp_type.as_str() == "image"_str ? entry.f_resource.as_str() : ref<str>();
-    auto preview = ThumbnailRequest::from_sources(entry.f_preview.as_str(), fallback, 512);
+    auto preview = ThumbnailRequest::from_sources(entry.f_preview.as_str(), fallback, 512, {}, thumbnail_resource(entry));
     return { .id = rstd::move(entry.f_id), .name = rstd::move(entry.f_name), .wp_type = rstd::move(entry.f_wp_type), .preview = rstd::move(entry.f_preview), .resource = rstd::move(entry.f_resource), .preview_request = rstd::move(preview), .content_rating = rstd::move(entry.f_content_rating), .tags = rstd::move(entry.f_tags), .width = entry.f_width, .height = entry.f_height, .removal = wallpaper_removal(entry), .supports_item_unsubscribe = entry.f_supports_item_unsubscribe, .update_available = entry.f_update_available, .hidden = entry.f_hidden };
 }
 

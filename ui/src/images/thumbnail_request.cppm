@@ -56,11 +56,14 @@ auto extent_bucket(vui::Scalar pixels) -> vui::Index {
     return thumbnail_extent;
 }
 
+export enum class ThumbnailResource { Image, Timeline };
+
 export class ThumbnailRequest {
     struct Sources {
         String preview, fallback;
         Vec<ThumbnailHttpHeader> headers;
         bool remote_preview, remote_fallback;
+        ThumbnailResource resource;
     };
     using Shared = rstd::sync::Arc<Sources>;
     Shared sources_;
@@ -70,7 +73,8 @@ export class ThumbnailRequest {
 
   public:
     static auto from_sources(ref<str> preview, ref<str> fallback, vui::Scalar pixels,
-                             slice<ThumbnailHttpHeader> headers = {}) -> ThumbnailRequest {
+                             slice<ThumbnailHttpHeader> headers = {},
+                             ThumbnailResource resource = ThumbnailResource::Image) -> ThumbnailRequest {
         if (fallback == preview)
             fallback = {};
         const bool remote_preview = remote_thumbnail_input(preview);
@@ -92,7 +96,7 @@ export class ThumbnailRequest {
                 break;
             }
         }
-        auto sources = Shared::make(Sources { String::make(preview), String::make(fallback), copy_headers(headers), remote_preview && !preview.is_empty(), remote_fallback });
+        auto sources = Shared::make(Sources { String::make(preview), String::make(fallback), copy_headers(headers), remote_preview && !preview.is_empty(), remote_fallback, resource });
         return { rstd::move(sources), extent_bucket(pixels) };
     }
 
@@ -100,6 +104,7 @@ export class ThumbnailRequest {
         return extent_ && (!sources_->preview.is_empty() || has_fallback());
     }
     auto extent() const -> vui::Index { return extent_; }
+    auto resource() const -> ThumbnailResource { return sources_->resource; }
     auto has_fallback() const -> bool { return !sources_->fallback.is_empty(); }
     auto input(bool fallback) const -> ref<str> {
         return fallback ? sources_->fallback.as_str() : sources_->preview.as_str();
@@ -119,7 +124,7 @@ export class ThumbnailRequest {
             return false;
         if (Shared::ptr_eq(sources_, other.sources_))
             return true;
-        return sources_->preview == other.sources_->preview && sources_->fallback == other.sources_->fallback &&
+        return resource() == other.resource() && sources_->preview == other.sources_->preview && sources_->fallback == other.sources_->fallback &&
                same_headers(sources_->headers.as_slice(), other.sources_->headers.as_slice());
     }
 };

@@ -8,6 +8,7 @@ default = true
 
 [dependencies]
 waywallen-control = { workspace = true }
+waywallen-image-definition = { workspace = true }
 waywallen-plugin-i18n = { path = "../tools/i18n/po" }
 waywallen-xml = { workspace = true }
 dbusto = { version = "0.1.0" }

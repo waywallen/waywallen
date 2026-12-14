@@ -688,6 +688,7 @@ dependencies = [
   "vui-material3",
   "vui-tools",
   "waywallen-control",
+  "waywallen-image-definition",
   "waywallen-plugin-i18n",
   "waywallen-xml",
 ]

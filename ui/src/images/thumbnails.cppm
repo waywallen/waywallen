@@ -3,6 +3,7 @@ export import :images.thumbnail_request;
 export import :images.thumbnail_local;
 import :images.thumbnail_disk;
 import :images.thumbnail_decode;
+import :images.thumbnail_timeline;
 import :settings.disk_cache_preferences;
 import licrypto;
 import ncrequest;
@@ -52,14 +53,11 @@ constexpr usize network_proof_limit { 2048 };
 struct ThumbnailCacheKey {};
 
 auto thumbnail_source_key(ref<str> source, slice<ThumbnailHttpHeader> headers, vui::Serial generation,
-                          const Option<LocalThumbnailVersion> &version, bool retain_gpu) -> vui::ImageKey {
+                          ref<str> version, bool retain_gpu) -> vui::ImageKey {
     auto identity = rstd::format("{}:{}", source.len(), source);
     for (const auto &h : headers)
         identity.push_str(rstd::format("{}:{}{}:{}", h.name.len(), h.name.as_str(), h.value.len(), h.value.as_str()));
-    if (version) {
-        const auto modified = version->modified.as_unix_time();
-        identity.push_str(rstd::format("|{}:{}:{}:{}.{}", version->device, version->inode, version->size, modified.seconds, modified.nanoseconds));
-    }
+    identity.push_str(version);
     auto digest = licrypto::sha256_hex(identity.as_str()).unwrap_or_else([&](auto) {
         return rstd::format("unshared:{}", vui::new_session());
     });
@@ -139,11 +137,13 @@ export class ThumbnailStore {
               cache(rstd::move(response.cache)), generation(id), from_disk(response.from_cache) {}
     };
     struct Prepared {
-        vui::AsyncImageInput input;
         Option<Arc<Encoded>> encoded;
-        Option<Arc<rstd::fs::File>> check;
-        Option<LocalThumbnailVersion> version;
+        Option<Arc<LocalThumbnailSource>> local;
         bool retain_cpu {}, retain_gpu {};
+
+        auto input() const -> vui::AsyncImageInput {
+            return local ? (*local)->first.input.clone() : vui::AsyncImageInput((*encoded)->bytes.clone());
+        }
     };
     struct StaticImage {
         vui::ImageKey key;
@@ -165,7 +165,7 @@ export class ThumbnailStore {
     };
     struct SourceOutcome {
         Ticket entry;
-        Option<LocalThumbnailSource> source;
+        Option<Arc<LocalThumbnailSource>> source;
     };
     enum class CacheWork { Open,
                            Refresh,
@@ -462,8 +462,8 @@ export class ThumbnailStore {
     }
 
     void revoke(const NetworkProof &proof) {
-        loader_.invalidate(thumbnail_source_key(proof.url.as_str(), {}, proof.generation, None(), true));
-        loader_.invalidate(thumbnail_source_key(proof.url.as_str(), {}, proof.generation, None(), false));
+        loader_.invalidate(thumbnail_source_key(proof.url.as_str(), {}, proof.generation, {}, true));
+        loader_.invalidate(thumbnail_source_key(proof.url.as_str(), {}, proof.generation, {}, false));
     }
 
     void observe_resource(Flight &flight) {
@@ -507,14 +507,23 @@ export class ThumbnailStore {
         if (prepared) {
             Option<Box<Validate>> validate;
             Option<Box<vui::AsyncImageSource::Lookup>> lookup;
-            if (prepared->check && prepared->version) {
-                validate = Some(Box<Validate>::make([file = (*prepared->check).clone(), version = *prepared->version] {
-                    return LocalThumbnailSource::validate(file, version);
+            Option<Box<vui::AsyncImageSource::Decode>> decode;
+            if (prepared->local) {
+                const auto &local = *prepared->local;
+                validate = Some(Box<Validate>::make([local = local.clone()] {
+                    return local->validate();
                 }));
-                lookup = local_cache_.lookup(key.source());
+                if (local->reusable())
+                    lookup = local_cache_.lookup(key.source());
+                if (local->timeline())
+                    decode = Some(Box<vui::AsyncImageSource::Decode>::make(
+                        [local = local.clone()](const vui::AsyncImageInput &input, const vui::ImageDecodeSpec &spec,
+                                                SharedAllocator working, const vui::AsyncImageCancellation &cancel) {
+                            return local->decode(input, spec, rstd::move(working), cancel);
+                        }));
             }
             source = Some(vui::AsyncImageSource {
-                .open = Box<OpenImage>::make([input = prepared->input.clone()](vui::AsyncImageCancellation cancel)
+                .open = Box<OpenImage>::make([input = prepared->input()](vui::AsyncImageCancellation cancel)
                                                  -> coro<Result<vui::AsyncImageInput, vui::ImageReadError>> {
                     if (cancel.cancelled())
                         co_return Err(vui::ImageReadError { vui::ImageReadStage::Cancelled });
@@ -525,6 +534,7 @@ export class ThumbnailStore {
                 .retain_gpu = prepared->retain_gpu,
                 .validate = rstd::move(validate),
                 .lookup = rstd::move(lookup),
+                .decode = rstd::move(decode),
             });
         }
         const auto request = entry.image_request(entry.pixels_only());
@@ -547,7 +557,7 @@ export class ThumbnailStore {
         if (!index || !network_proofs_[*index].version.fresh())
             return false;
         const auto &proof = network_proofs_[*index];
-        auto key = thumbnail_source_key(entry.input(), {}, proof.generation, None(), !entry.fallback);
+        auto key = thumbnail_source_key(entry.input(), {}, proof.generation, {}, !entry.fallback);
         auto sample = loader_.sample(key, entry.image_request(entry.pixels_only()));
         if (sample.status != vui::AsyncImageState::Ready || !sample.sufficient)
             return false;
@@ -570,8 +580,9 @@ export class ThumbnailStore {
             (void)inbox_->wake.request();
             return false;
         }
-        auto job = runtime_.spawn_blocking([inbox = inbox_.clone(), path = String::make(entry.input()), ticket = entry.ticket, cancel = cancel->clone()] {
-            auto source = open_local_thumbnail(path.as_str(), cancel).ok();
+        const auto resource = entry.fallback ? entry.request.resource() : ThumbnailResource::Image;
+        auto job = runtime_.spawn_blocking([inbox = inbox_.clone(), path = String::make(entry.input()), resource, ticket = entry.ticket, cancel = cancel->clone()] {
+            auto source = open_local_thumbnail(path.as_str(), resource, cancel);
             inbox->sources.lock().unwrap()->push({ ticket, rstd::move(source) });
             (void)inbox->wake.request();
         });
@@ -600,15 +611,15 @@ export class ThumbnailStore {
                     entry.use_next_input();
                     break;
                 }
-                auto &source = *result.source;
-                const bool reusable = bool(source.version);
+                const auto &source = **result.source;
+                const bool reusable = source.reusable();
                 const bool gpu = reusable && !entry.fallback;
-                auto key = thumbnail_source_key(entry.input(), {}, reusable ? 0 : entry.ticket, source.version, gpu);
+                auto key = thumbnail_source_key(entry.input(), {}, reusable ? 0 : entry.ticket, source.identity.as_str(), gpu);
                 if (auto sample = loader_.sample(key, entry.image_request(entry.pixels_only()));
                     sample.status == vui::AsyncImageState::Ready && sample.sufficient) {
                     start_pixels(entry, rstd::move(key), None());
                 } else {
-                    start_pixels(entry, rstd::move(key), Some(Prepared { rstd::move(source.input), None(), rstd::move(source.check), source.version, reusable, gpu }));
+                    start_pixels(entry, rstd::move(key), Some(Prepared { None(), rstd::move(result.source), reusable, gpu }));
                 }
                 break;
             }
@@ -712,8 +723,8 @@ export class ThumbnailStore {
                 break;
             const bool reusable = body->version && body->version->fresh();
             const bool gpu = reusable && !entry.fallback;
-            auto key = thumbnail_source_key(entry.input(), entry.headers(), body->generation, None(), gpu);
-            start_pixels(entry, rstd::move(key), Some(Prepared { vui::AsyncImageInput(body->bytes.clone()), Some(body.clone()), None(), None(), reusable, gpu }));
+            auto key = thumbnail_source_key(entry.input(), entry.headers(), body->generation, {}, gpu);
+            start_pixels(entry, rstd::move(key), Some(Prepared { Some(body.clone()), None(), reusable, gpu }));
             entry.flight = None();
         }
     }
@@ -743,7 +754,7 @@ export class ThumbnailStore {
         auto cancel = initial ? ThumbnailCancellation::make() : Some(entry.playback->cancel.clone());
         if (!cancel)
             return false;
-        auto prepared = initial ? Some(entry.image->prepared->input.clone()) : None<vui::AsyncImageInput>();
+        auto prepared = initial ? Some(entry.image->prepared->input()) : None<vui::AsyncImageInput>();
         auto playback = entry.playback.take();
         auto job = runtime_.spawn_blocking([inbox = inbox_.clone(), ticket = entry.ticket, initial, prepared = rstd::move(prepared), playback = rstd::move(playback), spec = animation_spec(entry.request.extent()), working = working_memory_.clone(), stop = cancel->clone(), slot = Some(rstd::move(permit).unwrap())]() mutable {
             AnimationOutcome outcome { .ticket = ticket, .initial = initial };

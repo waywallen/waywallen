@@ -37,6 +37,10 @@ export struct LocalThumbnailVersion {
     u64 device, inode, size;
     SystemTime modified;
 
+    void append_to(String &identity) const {
+        const auto time = modified.as_unix_time();
+        identity.push_str(rstd::format("|{}:{}:{}:{}.{}", device, inode, size, time.seconds, time.nanoseconds));
+    }
     auto operator==(const LocalThumbnailVersion &) const -> bool = default;
 };
 
@@ -52,7 +56,7 @@ using Stage = vui::ImageReadStage;
 
 auto error(vui::ImageReadStage stage) -> vui::ImageReadError { return { stage, {}, {} }; }
 
-auto version_of(const Metadata &metadata) -> Option<LocalThumbnailVersion> {
+export auto version_of(const Metadata &metadata) -> Option<LocalThumbnailVersion> {
     auto modified = metadata.modified();
     if (!modified || metadata.ino() == u64())
         return None();
@@ -90,36 +94,35 @@ export struct OpenedThumbnail {
     Option<ThumbnailPlayback> playback;
 };
 
-export struct LocalThumbnailSource {
+export struct LocalThumbnailFile {
     vui::AsyncImageInput input;
     Option<Arc<File>> check;
     Option<LocalThumbnailVersion> version;
 
-    static auto validate(const Arc<File> &file, const LocalThumbnailVersion &version)
-        -> Result<empty, vui::ImageReadError> {
-        auto metadata = file->metadata();
-        if (!metadata || version_of(*metadata) != Some(version))
-            return Err(error(Stage::Cancelled));
-        return Ok(empty {});
+    bool current() const {
+        if (!check)
+            return true;
+        auto metadata = (*check)->metadata();
+        return metadata && version_of(*metadata) == version;
     }
 };
 
+export auto local_thumbnail_path(ref<str> name) -> Option<PathBuf> {
+    auto path = PathBuf::from(name);
+    if (path.as_path().is_absolute())
+        return Some(rstd::move(path));
+    auto url = lihttpto::Url::parse(name);
+    if (!url)
+        return None();
+    return url->to_file_path().ok();
+}
+
 // Open nonblocking in case the path resolves to a FIFO; only regular files are inputs.
-export auto open_local_thumbnail(ref<str> name, const ThumbnailCancellation &cancellation)
-    -> Result<LocalThumbnailSource, vui::ImageReadError> {
+export auto open_thumbnail_file(ref<rstd::path::Path> path, const ThumbnailCancellation &cancellation)
+    -> Result<LocalThumbnailFile, vui::ImageReadError> {
     if (cancellation.cancelled())
         return Err(error(Stage::Cancelled));
-    auto path = PathBuf::from(name);
-    if (!path.as_path().is_absolute()) {
-        auto url = lihttpto::Url::parse(name);
-        if (url.is_err())
-            return Err(error(Stage::InvalidInput));
-        auto local = url->to_file_path();
-        if (local.is_err())
-            return Err(error(Stage::Unsupported));
-        path = rstd::move(local).unwrap();
-    }
-    auto file = File::options().read(true).custom_flags(i32(O_NONBLOCK)).open(path.as_path());
+    auto file = File::options().read(true).custom_flags(i32(O_NONBLOCK)).open(path);
     if (!file)
         return Err(error(Stage::Io));
     auto metadata = file->metadata();
@@ -143,7 +146,7 @@ export auto open_local_thumbnail(ref<str> name, const ThumbnailCancellation &can
     auto range = rstd::io::ReadRange::make(rstd::move(owner).unwrap(), u64(), metadata->len());
     if (!range)
         return Err(error(Stage::InvalidInput));
-    return Ok(LocalThumbnailSource { vui::AsyncImageInput(rstd::move(range).unwrap()), rstd::move(check), version });
+    return Ok(LocalThumbnailFile { vui::AsyncImageInput(rstd::move(range).unwrap()), rstd::move(check), version });
 }
 
 export auto open_thumbnail_animation(const vui::AsyncImageInput &input, const vui::ImageDecodeSpec &spec,
