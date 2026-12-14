@@ -1147,6 +1147,25 @@ export auto thumbnail_watch_keys(ThumbnailStore *store, const ThumbnailRequest &
                                  cx::StableValue<ThumbnailRequest> { request.clone() } });
 }
 
+export [[vui::compose]]
+auto inline_thumbnail(ThumbnailStore *store, const ThumbnailRequest &request) -> Option<DecodedThumbnail> {
+    auto keys = thumbnail_watch_keys(store, request);
+    if (!keys)
+        return None();
+    const auto revision = cx::state(vui::Serial {});
+    (void)cx::snapshot(revision.value());
+    auto frame = store->sample_frame(request);
+    const auto seen = frame ? frame->image.id() : 0;
+    cx::effect(rstd::move(keys).unwrap(), [store, request = request.clone(), seen, revision](cx::CommittedContext &) {
+        return store->watch(request, seen, cx::Action<void()> { [revision] {
+                                (void)revision.update([](vui::Serial value) {
+                                    return value + 1;
+                                });
+                            } });
+    });
+    return frame;
+}
+
 export struct ThumbnailViewport {
     cx::LazyState scroll;
     vui::Index index;

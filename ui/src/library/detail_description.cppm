@@ -153,25 +153,13 @@ auto detail_description(Arc<DescriptionMarkup> markup, ThumbnailStore *images,
         }
         const auto demand = cx::state(rstd::move(initial));
         const auto seen = cx::snapshot(demand.value());
-        const auto revision = cx::state(vui::Serial {});
-        (void)cx::snapshot(revision.value());
         Vec<Option<DecodedThumbnail>> frames;
         for (usize i {}; i < markup->images.len(); ++i) {
             auto image_group = cx::group(cx::Key { vui::Serial(i.to_primitive()) });
             Option<DecodedThumbnail> frame;
             if (seen.value()[i]) {
                 const auto request = ThumbnailRequest::from_sources(markup->images[i].source.as_str(), {}, 512);
-                if (auto keys = thumbnail_watch_keys(images, request)) {
-                    frame = images->sample_frame(request);
-                    const auto previous = frame ? frame->image.id() : 0;
-                    cx::effect(rstd::move(keys).unwrap(), [images, request = request.clone(), previous, revision](cx::CommittedContext &) {
-                        return images->watch(request, previous, cx::Action<void()> { [revision] {
-                                                 (void)revision.update([](vui::Serial v) {
-                                                     return v + 1;
-                                                 });
-                                             } });
-                    });
-                }
+                frame = inline_thumbnail(images, request);
             }
             frames.push(rstd::move(frame));
         }

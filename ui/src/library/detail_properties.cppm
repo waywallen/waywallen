@@ -102,7 +102,8 @@ auto section_header(WallpaperPropertyProjection::Ptr model, bool builtin, bool e
 }
 
 [[vui::compose]]
-auto group_header(String caption, bool expanded, mat::ClickAction toggle, const mat::Theme &theme) -> cx::Element {
+auto group_header(String caption, bool expanded, mat::ClickAction toggle, const mat::Theme &theme,
+                  ThumbnailStore *images) -> cx::Element {
     auto shape = mat::list_item_shapes(theme);
     shape.normal = shape.selected = shape.pressed = shape.hovered = mat::ShapeSpec::rounded(8);
     auto colors = mat::list_item_colors(theme);
@@ -123,14 +124,14 @@ auto group_header(String caption, bool expanded, mat::ClickAction toggle, const 
                            20,
                            scope.color);
                    } }),
-                   .content = Some(mat::ListItemSlot { [typography, caption = rstd::move(caption)](
+                   .content = Some(mat::ListItemSlot { [typography, images, caption = rstd::move(caption)](
                                                            const mat::ListItemScope &scope) {
                        return rich_label(
                            caption.clone(),
                            typography,
                            scope.color,
                            RichTextSource::Html,
-                           false);
+                           { .interactive = false, .remote_images = images });
                    } }),
                })
         .layout({ .min_height = 40, .horizontal = Alignment::Stretch });
@@ -314,10 +315,12 @@ auto property_image(ThumbnailStore *images, ref<str> path, bool fit, Scalar widt
 
 [[vui::compose]]
 auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Ptr translations, usize index,
-                  ref<str> locale, u64 revision, bool enabled, Edit edit, const mat::Theme &theme) -> cx::Element {
+                  ref<str> locale, u64 revision, bool enabled, Edit edit, const mat::Theme &theme,
+                  ThumbnailStore *images) -> cx::Element {
     const auto &row = model->schema->rows[index];
     auto caption = property_caption(row, *translations, locale);
-    auto name = rich_label(caption.clone(), theme.typography.get(Role::LabelMedium), theme.colors.on_surface);
+    auto name = rich_label(caption.clone(), theme.typography.get(Role::LabelMedium), theme.colors.on_surface,
+                           RichTextSource::Html, { .remote_images = images });
     const auto current = model->wire(row);
     const auto set = Set { [edit, key = row.key.clone()](String value) {
         edit({ .key = key.clone(), .value = Some(rstd::move(value)) });
@@ -459,7 +462,7 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
             children.push(group_header(property_caption(row, *translations, locale.as_str()), expanded, mat::ClickAction { [open, expanded]() mutable {
                                            (void)open.set(!expanded);
                                        } },
-                                       theme));
+                                       theme, images));
             if (!expanded)
                 i += row.group_size;
         } else if (row.kind == WallpaperPropertyKind::Image) {
@@ -470,7 +473,7 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
                                       : theme.colors.on_surface_variant;
             children.push(property_divider(row.divider.harmonic_drift, accent));
         } else {
-            children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision, enabled, edit, theme));
+            children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision, enabled, edit, theme, images));
         }
     }
     return cx::column(rstd::move(children)).layout({ .gap = 2, .horizontal = Alignment::Stretch });
