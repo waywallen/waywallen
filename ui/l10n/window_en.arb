@@ -1,5 +1,11 @@
 {
   "@@locale": "en",
+  "previous_wallpaper": "Previous wallpaper",
+  "next_wallpaper": "Next wallpaper",
+  "resume_all": "Resume all",
+  "collapse_playback": "Hide playlist status",
+  "playlist_status": "Playlist status",
+  "waiting_video_end": "Waiting for video to end",
   "menu": "Menu",
   "wallpapers": "Wallpapers",
   "discover": "Discover",

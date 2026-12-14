@@ -1,5 +1,11 @@
 {
   "@@locale": "uk",
+  "previous_wallpaper": "Попередні шпалери",
+  "next_wallpaper": "Наступні шпалери",
+  "resume_all": "Відновити все",
+  "collapse_playback": "Сховати стан списків відтворення",
+  "playlist_status": "Стан списків відтворення",
+  "waiting_video_end": "Очікування завершення відео",
   "menu": "Меню",
   "wallpapers": "Шпалери",
   "discover": "Огляд",

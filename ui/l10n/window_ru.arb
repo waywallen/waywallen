@@ -1,5 +1,11 @@
 {
   "@@locale": "ru",
+  "previous_wallpaper": "Предыдущие обои",
+  "next_wallpaper": "Следующие обои",
+  "resume_all": "Возобновить всё",
+  "collapse_playback": "Скрыть состояние плейлистов",
+  "playlist_status": "Состояние плейлистов",
+  "waiting_video_end": "Ожидание конца видео",
   "menu": "Меню",
   "wallpapers": "Обои",
   "discover": "Обзор",

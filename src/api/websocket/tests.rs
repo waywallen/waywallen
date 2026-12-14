@@ -1,6 +1,29 @@
 use super::*;
 
 #[test]
+fn playback_step_only_accepts_previous_and_next() {
+    use prost::Message;
+    for delta in [i32::MIN, -2, -1, 0, 1, 2, i32::MAX] {
+        let request = pb::Request {
+            request_id: 42,
+            payload: Some(pb::request::Payload::PlaybackStep(
+                pb::PlaybackStepRequest { delta },
+            )),
+        };
+        let decoded = pb::Request::decode(request.encode_to_vec().as_slice()).unwrap();
+        let Some(pb::request::Payload::PlaybackStep(step)) = decoded.payload else {
+            panic!("expected playback step");
+        };
+        let result = playback_step_from_pb(step);
+        if matches!(delta, -1 | 1) {
+            assert_eq!(result.unwrap(), delta);
+        } else {
+            assert!(matches!(result, Err(Error::InvalidArgument(_))));
+        }
+    }
+}
+
+#[test]
 fn timeline_preview_remains_an_optional_path_on_the_wire() {
     use prost::Message;
     for preview in ["", "/wallpapers/metadata.json", "/backgrounds/entry.xml"] {

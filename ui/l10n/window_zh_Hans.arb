@@ -1,5 +1,11 @@
 {
   "@@locale": "zh-Hans",
+  "previous_wallpaper": "上一张壁纸",
+  "next_wallpaper": "下一张壁纸",
+  "resume_all": "全部继续",
+  "collapse_playback": "收起播放列表状态",
+  "playlist_status": "播放列表状态",
+  "waiting_video_end": "等待视频结束",
   "menu": "菜单",
   "wallpapers": "壁纸",
   "discover": "发现",

@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:playlists.edit_feed;
+export import :playlists.mode;
 export import :playlists.smart_selection;
 import :backend.transport;
 import :library.model;
@@ -16,9 +17,7 @@ using rstd::sync::Mutex;
 using rstd::time::Duration;
 
 namespace waywallen::vui_ui {
-export enum class PlaylistEditMode { Sequential,
-                                     Shuffle,
-                                     Random };
+export using PlaylistEditMode = PlaylistMode;
 
 export struct PlaylistEditDraft {
     i64 id, revision;
@@ -93,24 +92,6 @@ auto poll(Option<Pending> &pending) -> Option<EditReply> {
     return answer;
 }
 
-auto model_mode(i32 wire) -> PlaylistEditMode {
-    using Mode = control::E_PlaylistMode;
-    const auto mode = control::known_E_PlaylistMode(wire);
-    if (mode && *mode == Mode::v_SHUFFLE)
-        return PlaylistEditMode::Shuffle;
-    if (mode && *mode == Mode::v_RANDOM)
-        return PlaylistEditMode::Random;
-    return PlaylistEditMode::Sequential;
-}
-
-auto wire_mode(PlaylistEditMode mode) -> i32 {
-    using Wire = control::E_PlaylistMode;
-    const auto value = mode == PlaylistEditMode::Shuffle  ? Wire::v_SHUFFLE
-                       : mode == PlaylistEditMode::Random ? Wire::v_RANDOM
-                                                          : Wire::v_SEQUENTIAL;
-    return i32(static_cast<int>(value));
-}
-
 auto project(control::M_PlaylistSummary &playlist, control::M_PlaylistGetResponse &response)
     -> Result<PlaylistEditContent::Ptr, String> {
     Vec<LibrarySnapshot::Row> rows;
@@ -135,7 +116,7 @@ auto project(control::M_PlaylistSummary &playlist, control::M_PlaylistGetRespons
         .baseline = { .id = playlist.f_id,
                       .revision = playlist.f_revision,
                       .name = rstd::move(playlist.f_name),
-                      .mode = model_mode(playlist.f_mode),
+                      .mode = playlist_mode_from_wire(playlist.f_mode),
                       .interval_secs = playlist.f_interval_secs,
                       .synchronized_selection = playlist.f_synchronized_selection,
                       .advance_on_video_end = playlist.f_advance_on_video_end,
@@ -354,7 +335,7 @@ export class PlaylistEditFeed {
         if (creating_) {
             auto request = Box<control::M_PlaylistCreateRequest>::make();
             request->f_name = rstd::move(draft.name);
-            request->f_mode = wire_mode(draft.mode);
+            request->f_mode = playlist_mode_to_wire(draft.mode);
             request->f_interval_secs = draft.interval_secs;
             request->f_synchronized_selection = draft.synchronized_selection;
             request->f_advance_on_video_end = draft.advance_on_video_end;
@@ -367,7 +348,7 @@ export class PlaylistEditFeed {
         request->f_id = draft.id;
         request->f_expected_revision = draft.revision;
         request->f_name = rstd::move(draft.name);
-        request->f_mode = wire_mode(draft.mode);
+        request->f_mode = playlist_mode_to_wire(draft.mode);
         request->f_interval_secs = draft.interval_secs;
         request->f_synchronized_selection = draft.synchronized_selection;
         request->f_advance_on_video_end = Some(bool(draft.advance_on_video_end));

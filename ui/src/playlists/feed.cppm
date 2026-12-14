@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:playlists.feed;
+export import :playlists.mode;
 import :backend.transport;
 import :library.model;
 import :presentation.targets;
@@ -13,6 +14,7 @@ using rstd::async::coro;
 using rstd::async::RuntimeHandle;
 using rstd::sync::Arc;
 using rstd::sync::Mutex;
+using rstd::time::Instant;
 
 namespace waywallen::vui_ui {
 export enum class PlaylistPane { Closed,
@@ -40,11 +42,41 @@ export struct PlaylistRow {
     bool smart;
 };
 
+export struct PlaylistTiming {
+    u32 interval_secs, remaining_secs;
+    Instant observed_at;
+
+    auto operator==(const PlaylistTiming &) const -> bool = default;
+    auto progress(Instant now) const -> float {
+        if (interval_secs == u32())
+            return 0;
+        const auto elapsed = now > observed_at ? (now - observed_at).as_secs_f64() : 0.0;
+        const auto left = rstd::cmp::max(0.0, remaining_secs.to_primitive() - elapsed);
+        return static_cast<float>(rstd::cmp::max(0.0, 1.0 - left / interval_secs.to_primitive()));
+    }
+};
+
 export struct PlaylistDisplay {
     u64 display;
     i64 active;
-    bool waiting;
+    String name, current_id;
+    PlaylistMode mode;
+    u32 position, count;
+    u32 interval_secs, remaining_secs;
+    Instant observed_at;
+    bool waiting, waiting_for_video_end;
     String error;
+
+    auto timed() const -> bool {
+        return active > i64() && !waiting && !waiting_for_video_end && !current_id.is_empty() &&
+               interval_secs > u32();
+    }
+
+    auto timing() const -> PlaylistTiming {
+        return { timed() ? interval_secs : u32(), remaining_secs, observed_at };
+    }
+
+    auto progress(Instant now) const -> float { return timing().progress(now); }
 };
 
 export struct PlaylistSnapshot {
@@ -75,6 +107,20 @@ export struct PlaylistSnapshot {
             if (status.display == id)
                 return rstd::addressof(status);
         return nullptr;
+    }
+
+    auto find_playlist(i64 id) const -> const PlaylistRow * {
+        for (const auto &row : *playlists)
+            if (row->id == id)
+                return rstd::addressof(*row);
+        return nullptr;
+    }
+
+    auto display_name(const PlaylistDisplay &display) const -> ref<str> {
+        if (!display.name.is_empty())
+            return display.name.as_str();
+        const auto *row = find_playlist(display.active);
+        return row ? row->name.as_str() : ""_str;
     }
 
     auto plays_on(const PresentationTarget &target, i64 playlist) const -> bool {
@@ -186,11 +232,29 @@ export class PlaylistFeed {
                 send(Payload::make_playlist_status(Box<control::M_PlaylistStatusRequest>::make())));
     }
 
-    void update_status(auto &rows) {
+    void update_status(const auto &rows) {
+        const auto now = Instant::now();
         Vec<PlaylistDisplay> next;
-        for (auto &row : rows)
-            next.push(
-                { row->f_display_id, row->f_active_id, row->f_waiting, rstd::move(row->f_error) });
+        for (const auto &row : rows) {
+            next.push(PlaylistDisplay {
+                .display = row->f_display_id,
+                .active = row->f_active_id,
+                .name = row->f_playlist_name.clone(),
+                .current_id = row->f_current_id.clone(),
+                .mode = playlist_mode_from_wire(row->f_mode),
+                .position = row->f_position,
+                .count = row->f_count,
+                .interval_secs = row->f_interval_secs,
+                .remaining_secs = row->f_remaining_secs,
+                .observed_at = now,
+                .waiting = row->f_waiting,
+                .waiting_for_video_end = row->f_waiting_for_video_end,
+                .error = row->f_error.clone(),
+            });
+            if (row->f_playlist_name.is_empty() && row->f_active_id > i64() && !list_ &&
+                !view_.find_playlist(row->f_active_id))
+                wants_choices_ = true;
+        }
         view_.displays = PlaylistSnapshot::Displays::make(rstd::move(next));
         dirty_ = true;
     }
@@ -330,12 +394,21 @@ export class PlaylistFeed {
         changed();
     }
 
+    void step(int delta) {
+        if (!session_ || playback_ || (delta != -1 && delta != 1))
+            return;
+        auto request = Box<control::M_PlaybackStepRequest>::make();
+        request->f_delta = i32(delta);
+        playback_ = Some(send(Payload::make_playback_step(rstd::move(request))));
+        changed();
+    }
+
     void create(ref<str> name, u32 default_interval) {
         if (!session_ || mutation_ || view_.pane != PlaylistPane::List || name.is_empty())
             return;
         auto request = Box<control::M_PlaylistCreateRequest>::make();
         request->f_name = String::make(name);
-        request->f_mode = i32(static_cast<int>(control::E_PlaylistMode::v_SEQUENTIAL));
+        request->f_mode = playlist_mode_to_wire(PlaylistMode::Sequential);
         request->f_interval_secs = default_interval;
         request->f_synchronized_selection = true;
         creating_ = true;
@@ -385,13 +458,8 @@ export class PlaylistFeed {
         const auto &payload = *event.o_payload;
         if (payload.is_playlist_changed()) {
             status_ = None();
-            Vec<PlaylistDisplay> next;
-            for (const auto &row : payload.as_playlist_changed()->f_displays)
-                next.push(
-                    { row->f_display_id, row->f_active_id, row->f_waiting, row->f_error.clone() });
-            view_.displays = PlaylistSnapshot::Displays::make(rstd::move(next));
+            update_status(payload.as_playlist_changed()->f_displays);
             refresh_list_ = true;
-            changed();
         }
         if (payload.is_wallpaper_hidden_changed() || payload.is_wallpaper_sync_finished())
             refresh_hidden();
@@ -431,9 +499,10 @@ export class PlaylistFeed {
             dirty_ = true;
         }
         if (auto result = poll(playback_)) {
-            if (result->is_ok())
-                request_status();
-            else
+            if (result->is_ok()) {
+                if (!(*result)->o_payload->is_playback_step())
+                    request_status();
+            } else
                 notices_.push({ Notice::PlaybackFailed, rstd::move(*result).unwrap_err().message });
             dirty_ = true;
         }

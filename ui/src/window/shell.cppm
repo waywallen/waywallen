@@ -55,6 +55,7 @@ import :ui.sheet;
 import :ui.window_insets;
 import :window.navigation;
 import :window.now_playing;
+import :window.playback_island;
 import rstd;
 import vui;
 import vui.host.chrome;
@@ -125,6 +126,7 @@ export struct DiscoverRouteInputs {
 
 export struct PlaylistWindowInputs {
     vui::state::Value<PlaylistSnapshot::Ptr> state;
+    cx::Action<void(int)> step;
     cx::Action<void(PlaylistPane)> set_pane;
     PlaylistActions actions;
     vui::state::Value<PlaylistEditSnapshot::Ptr> editor;
@@ -878,20 +880,35 @@ auto shell(vui::host::WindowCaption *caption, vui::state::Value<vui::Size> viewp
         set_dialog(ShellDialog::None);
     } };
     const auto chrome = cx::read(caption->value());
-    const auto caption_height = chrome.visible ? mat::window_title_bar_height : 0;
+    const Scalar caption_height = chrome.visible ? 44 : 0;
     cx::OptionalContent title_bar;
-    if (chrome.visible)
-        title_bar = [caption, chrome, width = size.width, show_plugins, show_settings] [[vui::compose]] {
+    if (chrome.visible) {
+        PlaybackIslandInputs playback {
+            .playlists = playlists.state,
+            .playing = library.now_playing,
+            .daemon = connection,
+            .status = diagnostics.state,
+            .images = library.images,
+            .step = playlists.step,
+            .toggle = diagnostics.toggle,
+        };
+        title_bar = [caption, chrome, caption_height, size, playback, show_plugins, show_settings] [[vui::compose]] {
             Vec<mat::WindowTitleBarAction> actions;
             actions.push({ l10n::plugins::title(), icons::extension(), show_plugins });
             actions.push({ l10n::window::settings(), icons::settings(), show_settings });
             return mat::window_title_bar({
                 .title = "Waywallen"_Str,
-                .width = width,
+                .width = size.width,
                 .controls = caption->controls(chrome),
                 .actions = rstd::move(actions),
+                .center = [playback, size] [[vui::compose]] (Scalar available) {
+                    return playback_island(playback, available, size);
+                },
+                .height = caption_height,
+                .center_min_width = playback_island_min_width,
             });
         };
+    }
     diagnostics.open_plugins = show_plugins;
     diagnostics.show_window_actions = !chrome.visible;
     diagnostics.open_settings = show_settings;

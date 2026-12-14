@@ -114,6 +114,7 @@ message Request {
     WallpaperPresetRequest      wallpaper_preset = 100;
     RemoteWallpaperLookupRequest remote_wallpaper_lookup = 101;
     PlaybackStreamListRequest playback_stream_list = 102;
+    PlaybackStepRequest playback_step = 103;
   }
 }
 
@@ -215,6 +216,7 @@ message Response {
     WallpaperPresetResponse      wallpaper_preset = 100;
     RemoteWallpaperLookupResponse remote_wallpaper_lookup = 101;
     PlaybackStreamListResponse playback_stream_list = 102;
+    Empty                      playback_step = 103;
   }
 }
 
@@ -452,6 +454,10 @@ message FramePacing {
 
 message RendererPlayRequest  { string renderer_id = 1; }
 message RendererPauseRequest { string renderer_id = 1; }
+// Step all active playlists, falling back to the global queue when none are active.
+message PlaybackStepRequest {
+  int32 delta = 1; // -1 for previous, 1 for next.
+}
 message GlobalPauseToggleRequest {}
 message GlobalPauseToggleResponse { bool paused = 1; }
 message GlobalPauseSetRequest { bool paused = 1; }
@@ -2264,12 +2270,13 @@ message PlaylistDisplayStatus {
   PlaylistMode mode = 3;
   uint32 interval_secs = 4;
   string current_id = 5;
-  uint32 position = 6;
+  uint32 position = 6; // Zero-based index in the playlist, including in shuffle mode.
   uint32 count = 7;
-  uint32 remaining_secs = 8;
+  uint32 remaining_secs = 8; // Remaining interval, rounded up to the next second.
   bool waiting = 9;
   string error = 10;
   bool waiting_for_video_end = 11;
+  string playlist_name = 12;
 }
 
 message PlaylistStatusRequest {}

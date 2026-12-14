@@ -50,6 +50,7 @@ pub struct Activation {
 pub struct DisplayStatus {
     pub display_id: DisplayId,
     pub active_id: i64,
+    pub playlist_name: String,
     pub mode: Mode,
     pub interval_secs: u32,
     pub current_id: Option<String>,
@@ -787,12 +788,11 @@ impl Engine {
             .values()
             .cloned()
             .collect::<Vec<_>>();
-        let now = Instant::now();
         let mut statuses = Vec::new();
         for session in sessions {
             let data = session.data.lock().await;
+            let now = Instant::now();
             let interval_secs = data.definition.interval_secs;
-            let synchronized = data.definition.synchronized();
             for target in data.targets.values() {
                 let clock = if data.definition.shared_timing() {
                     &data.shared_clock
@@ -801,21 +801,20 @@ impl Engine {
                 };
                 let remaining_secs = clock
                     .deadline()
-                    .map(|deadline| deadline.saturating_duration_since(now).as_secs() as u32)
+                    .map(|deadline| {
+                        let left = deadline.saturating_duration_since(now);
+                        left.as_secs() as u32 + u32::from(left.subsec_nanos() != 0)
+                    })
                     .unwrap_or(0);
-                let position = if synchronized {
-                    data.synchronized_cursor.pos as u32
-                } else {
-                    target.cursor.pos as u32
-                };
                 for display_id in &target.display_ids {
                     statuses.push(DisplayStatus {
                         display_id: *display_id,
                         active_id: data.definition.id,
+                        playlist_name: data.definition.name.clone(),
                         mode: data.definition.mode,
                         interval_secs,
                         current_id: target.current.clone(),
-                        position,
+                        position: target.cursor.pos as u32,
                         count: data.definition.items.len() as u32,
                         remaining_secs,
                         waiting_for_video_end: clock.waiting_for_video_end(),
@@ -1325,13 +1324,14 @@ mod tests {
         assert_eq!(requests[0].source, ApplySource::Activation);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn manual_step_uses_playlist_direction_and_targets() {
         let engine = Engine::new();
         let (port, applied) = capture_port();
         let (_shutdown_tx, shutdown) = watch::channel(false);
         let mut definition = definition(1, false);
         definition.mode = Mode::Sequential;
+        definition.interval_secs = 30;
         engine
             .activate(
                 Activation {
@@ -1348,6 +1348,15 @@ mod tests {
         applied.lock().await.clear();
 
         assert!(engine.step(-1, port).await.unwrap());
+        tokio::time::advance(Duration::from_millis(100)).await;
+        let displays = engine.status().await;
+        assert_eq!(displays.len(), 2);
+        for status in displays {
+            assert_eq!(status.playlist_name, "Playlist 1");
+            assert_eq!(status.position, 2);
+            assert_eq!(status.current_id.as_deref(), Some("c"));
+            assert_eq!(status.remaining_secs, 30);
+        }
 
         let requests = applied.lock().await;
         assert_eq!(requests.len(), 1);

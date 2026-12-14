@@ -1105,6 +1105,9 @@ auto run_window(WindowOptions options) -> int {
                       },
                       {
                           .state = playlist_state.value(),
+                          .step = cx::Action<void(int)> { [playlists](int delta) mutable {
+                              playlists.get()->step(delta);
+                          } },
                           .set_pane = cx::Action<void(PlaylistPane)> { [playlists](PlaylistPane pane) mutable {
                               playlists.get()->set_pane(pane);
                           } },

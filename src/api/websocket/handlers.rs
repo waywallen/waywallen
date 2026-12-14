@@ -216,6 +216,11 @@ pub(super) async fn dispatch_inner(
             Res::RendererPause(pb::Empty {})
         }
 
+        Req::PlaybackStep(r) => {
+            application::step_active(state, playback_step_from_pb(r)?).await?;
+            Res::PlaybackStep(pb::Empty {})
+        }
+
         Req::GlobalPauseToggle(_) => {
             let paused = application::toggle_pause_all(state).await?;
             Res::GlobalPauseToggle(pb::GlobalPauseToggleResponse { paused })

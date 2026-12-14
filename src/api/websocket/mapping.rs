@@ -1478,12 +1478,22 @@ pub(super) fn display_backend_status_to_pb(
     }
 }
 
+pub(super) fn playback_step_from_pb(request: pb::PlaybackStepRequest) -> crate::error::Result<i32> {
+    match request.delta {
+        -1 | 1 => Ok(request.delta),
+        _ => Err(Error::InvalidArgument(
+            "playback step must be -1 or 1".into(),
+        )),
+    }
+}
+
 pub(super) fn playlist_display_status_to_pb(
     d: crate::playback::playlist::DisplayStatus,
 ) -> pb::PlaylistDisplayStatus {
     pb::PlaylistDisplayStatus {
         display_id: d.display_id,
         active_id: d.active_id,
+        playlist_name: d.playlist_name,
         mode: queue_mode_to_pb_playlist(d.mode),
         interval_secs: d.interval_secs,
         current_id: d.current_id.unwrap_or_default(),

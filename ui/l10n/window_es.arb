@@ -1,5 +1,11 @@
 {
   "@@locale": "es",
+  "previous_wallpaper": "Fondo anterior",
+  "next_wallpaper": "Fondo siguiente",
+  "resume_all": "Reanudar todo",
+  "collapse_playback": "Ocultar estado de las listas",
+  "playlist_status": "Estado de las listas",
+  "waiting_video_end": "Esperando a que termine el vídeo",
   "menu": "Menú",
   "wallpapers": "Fondos",
   "discover": "Descubrir",

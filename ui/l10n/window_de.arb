@@ -1,5 +1,11 @@
 {
   "@@locale": "de",
+  "previous_wallpaper": "Vorheriges Hintergrundbild",
+  "next_wallpaper": "Nächstes Hintergrundbild",
+  "resume_all": "Alle fortsetzen",
+  "collapse_playback": "Wiedergabelistenstatus ausblenden",
+  "playlist_status": "Wiedergabelistenstatus",
+  "waiting_video_end": "Warten auf das Videoende",
   "menu": "Menü",
   "wallpapers": "Hintergrundbilder",
   "discover": "Entdecken",
