@@ -12,6 +12,7 @@ import :presentation.target_layout;
 import :presentation.targets;
 import rstd;
 import vui;
+import vui.controls;
 import vui.material3;
 
 using namespace rstd::prelude;
@@ -1336,14 +1337,15 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs &inp
     const bool horizontal = available_width >= expanded_width;
     const auto split_extent = max(Scalar {}, (horizontal ? available_width : available_height) - mat::SplitDividerExtent);
     const auto leading = split_extent * (horizontal ? 5.f / 6.f : 5.f / 9.f);
-    const auto trailing = min(horizontal ? Scalar(320) : Scalar(160), split_extent / 2);
+    // Limit the canvas through the details minimum so it can fill the space during the slide.
+    const auto trailing = min(split_extent / 2, max(split_extent - leading, horizontal ? Scalar(320) : Scalar(160)));
     auto splitter = mat::split_view({
                                         .leading = canvas_pane(snapshot.clone(), selected, selection, editor, inputs, commands->busy, theme),
                                         .trailing = details_pane(snapshot.clone(), display, canvas, selection, editing, editor, inputs, commands->busy, layout, theme),
                                         .control = {
                                             .layout = {
                                                 .axis = {
-                                                    .leading = { .minimum = show_details ? split_extent / 2 : 0, .preferred = leading, .maximum = show_details ? Some(Scalar(leading)) : None<Scalar>() },
+                                                    .leading = { .minimum = split_extent / 2, .preferred = leading },
                                                     .trailing = { .minimum = trailing, .preferred = trailing },
                                                     .divider = mat::SplitDividerExtent,
                                                 },
@@ -1351,6 +1353,7 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs &inp
                                             },
                                             .trailing_expanded = show_details,
                                             .transition = Some(vui::SpringSpec { .stiffness = 250, .damping_ratio = 0.65f }),
+                                            .pane_motion = vui::SplitPaneMotion::Slide,
                                         },
                                     })
                         .layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch });
