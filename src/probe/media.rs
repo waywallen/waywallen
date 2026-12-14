@@ -18,7 +18,16 @@ use tokio::task::JoinSet;
 use super::stat::{self, Dependency};
 use crate::process_stdio::ChildStderrCapture;
 
-const MAX_LINE: usize = 2 * 1024 * 1024;
+// One configure line carries a single probe program, so this bounds the
+// serialized size of one program rather than the sum of every installed
+// plugin. Program::open caps the Lua path text at 256 KiB; the worker's input
+// buffer (tools/probe/probe.cpp) uses the same limit.
+pub(super) const MAX_CONFIGURE_LINE: usize = 2 * 1024 * 1024;
+// A result can legitimately carry up to 8192 dependency snapshots. With
+// PATH_MAX-sized paths that is roughly 32 MiB before JSON escaping and the
+// stat fields, so keep a higher bound for worker responses and report the
+// actual size when it is exceeded.
+pub(super) const MAX_RESPONSE_LINE: usize = 64 * 1024 * 1024;
 const START_TIMEOUT: Duration = Duration::from_secs(3);
 const ITEM_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -378,27 +387,67 @@ impl Worker {
             worker.stop().await;
             bail!("unsupported probe handshake: {ready}");
         }
-        let mut configuration =
-            serde_json::to_vec(&serde_json::json!({"event":"configure", "programs":programs}))?;
-        configuration.push(b'\n');
-        if configuration.len() > MAX_LINE {
-            worker.stop().await;
-            bail!("probe configuration exceeds message limit");
-        }
+        let chunked = ready["configure_chunks"] == true;
         let configure = async {
-            worker
-                .input
-                .as_mut()
-                .unwrap()
-                .write_all(&configuration)
-                .await?;
+            if chunked {
+                if programs.is_empty() {
+                    let mut message = serde_json::to_vec(
+                        &serde_json::json!({"event":"configure", "programs":[], "final":true}),
+                    )?;
+                    message.push(b'\n');
+                    worker.input.as_mut().unwrap().write_all(&message).await?;
+                } else {
+                    for (index, program) in programs.iter().enumerate() {
+                        let mut message = serde_json::to_vec(&serde_json::json!({
+                            "event":"configure",
+                            "programs":[program],
+                            "final": index + 1 == programs.len(),
+                        }))?;
+                        message.push(b'\n');
+                        if message.len() > MAX_CONFIGURE_LINE {
+                            return Err(protocol(format!(
+                                "probe program configuration is {} bytes, exceeding the {} byte limit",
+                                message.len(),
+                                MAX_CONFIGURE_LINE
+                            )));
+                        }
+                        worker.input.as_mut().unwrap().write_all(&message).await?;
+                    }
+                }
+            } else {
+                let mut configuration = serde_json::to_vec(
+                    &serde_json::json!({"event":"configure", "programs":programs}),
+                )?;
+                configuration.push(b'\n');
+                if configuration.len() > MAX_CONFIGURE_LINE {
+                    return Err(protocol(format!(
+                        "probe configuration is {} bytes, exceeding the {} byte limit; probe worker does not support chunked configuration",
+                        configuration.len(),
+                        MAX_CONFIGURE_LINE
+                    )));
+                }
+                worker
+                    .input
+                    .as_mut()
+                    .unwrap()
+                    .write_all(&configuration)
+                    .await?;
+            }
             worker.message().await
         };
         match tokio::time::timeout(START_TIMEOUT, configure).await {
             Ok(Ok(message)) if message["event"] == "configured" => {}
-            outcome => {
+            Ok(Ok(message)) => {
                 worker.stop().await;
-                bail!("probe configuration failed: {outcome:?}");
+                bail!("probe configuration failed: unexpected message {message}");
+            }
+            Ok(Err(error)) => {
+                worker.stop().await;
+                bail!("probe configuration failed: {error:#}");
+            }
+            Err(error) => {
+                worker.stop().await;
+                bail!("probe configuration failed: {error}");
             }
         }
         Ok(worker)
@@ -413,8 +462,12 @@ impl Worker {
             }
             let end = buffer.iter().position(|b| *b == b'\n').map(|i| i + 1);
             let count = end.unwrap_or(buffer.len());
-            if bytes.len() + count > MAX_LINE {
-                return Err(protocol("message exceeds limit"));
+            if bytes.len() + count > MAX_RESPONSE_LINE {
+                return Err(protocol(format!(
+                    "probe response exceeds the {} byte limit ({} bytes read)",
+                    MAX_RESPONSE_LINE,
+                    bytes.len() + count
+                )));
             }
             bytes.extend_from_slice(&buffer[..count]);
             self.output.consume(count);

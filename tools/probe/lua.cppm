@@ -374,7 +374,7 @@ class LuaPrograms {
 public:
     bool configure(const Value& input) {
         auto entries = input["programs"_str].as_array();
-        if (! entries || (*entries)->len() > usize(256)) return false;
+        if (! entries || programs.len() + (*entries)->len() > usize(256)) return false;
         for (const auto& entry : **entries) {
             if (entry["version"_str].as_i64() != Some(i64(1)) ||
                 text(entry, "key"_str).is_empty() ||
