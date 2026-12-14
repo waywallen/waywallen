@@ -44,10 +44,12 @@ struct DriftPattern {
     static auto make(Scalar width) -> DriftPattern {
         constexpr Color white { 1, 1, 1, 1 };
         constexpr vui::GradientStop stops[] {
-            { 0, white, 0 }, { .14, white, .3f }, { .86, white, .3f }, { 1, white, 0 },
+            { 0, white, 0 },
+            { .14, white, .3f },
+            { .86, white, .3f },
+            { 1, white, 0 },
         };
-        return { width, DriftLine::make(width, 7, 2, 6), DriftLine::make(width, 16, 5, 12),
-                 vui::Gradient::linear({ 0, 0 }, { width, 0 }, slice<vui::GradientStop>::from_array(stops)).unwrap() };
+        return { width, DriftLine::make(width, 7, 2, 6), DriftLine::make(width, 16, 5, 12), vui::Gradient::linear({ 0, 0 }, { width, 0 }, slice<vui::GradientStop>::from_array(stops)).unwrap() };
     }
 };
 
@@ -79,7 +81,7 @@ struct HarmonicDrift {
             if (!motion)
                 return Err(cx::ComposeError(cx::ComposeStage::Effect, Some(vui::UiError::Limit)));
             auto geometry = context.on_layout_changed([weak = rstd::move(weak), &runtime, id = motion->id](
-                                                         const Option<vui::ModifierCoordinates> &coordinates) {
+                                                          const Option<vui::ModifierCoordinates> &coordinates) {
                 const bool visible = coordinates && coordinates->visible_bounds;
                 if (auto live = weak.upgrade(); live && live->get()->visible != visible) {
                     live->get()->visible = visible;

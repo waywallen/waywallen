@@ -164,8 +164,7 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
     const auto pattern = cx::snapshot(editors->pattern.value());
     const auto badge = cx::snapshot(editors->badge.value());
     const bool editing = !current.value().id.is_empty();
-    const bool can_submit = settings.value()->can_upsert(current.value().id.as_str(), current.value().field,
-                                                       current.value().match_value(pattern.value().text.text()), badge.value().text.text());
+    const bool can_submit = settings.value()->can_upsert(current.value().id.as_str(), current.value().field, current.value().match_value(pattern.value().text.text()), badge.value().text.text());
 
     auto help = theme.typography.get(mat::TypographyRole::BodySmall).format();
     help.wrap = vui::TextWrap::Word;

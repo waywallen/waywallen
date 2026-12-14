@@ -36,6 +36,16 @@ default-members = [
 [workspace.package]
 version = "0.7.0"
 
+[profile.appimage]
+inherits = "release"
+lto = "thin"
+debug = "line-tables-only"
+strip = "none"
+
+[profile.flatpak]
+inherits = "relwithdebinfo"
+lto = "thin"
+
 [workspace.dependencies]
 waywallen-image-definition = { path = "plugins/org.waywallen.image/definition" }
 waywallen-bridge = { path = "bridge" }

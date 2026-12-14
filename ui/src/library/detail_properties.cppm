@@ -297,20 +297,20 @@ auto property_image(ThumbnailStore *images, ref<str> path, bool fit, Scalar widt
     -> cx::Element {
     const auto request = ThumbnailRequest::from_sources(path, {}, width * scale);
     return with_thumbnail(images, request, ThumbnailContent { [width, fit](ThumbnailPresentation frame) -> cx::Element {
-        if (!frame.frame && !frame.resident.valid())
-            return {};
-        const auto natural_width = Scalar(frame.intrinsic_width().to_primitive());
-        const auto natural_height = Scalar(frame.intrinsic_height().to_primitive());
-        auto artwork = thumbnail_artwork(rstd::move(frame), vui::ImageFit::Contain);
-        if (natural_width <= 0 || natural_height <= 0)
-            return rstd::move(artwork).hit_test_visible(false);
-        const auto w = fit ? width : min(width, natural_width);
-        const auto h = w * natural_height / natural_width;
-        return cx::Stack { rstd::move(artwork).width(w).height(h).align_x(Alignment::Center) }
-            .layout({ .horizontal = Alignment::Stretch })
-            .modifier(cx::Modifier {}.padding(vui::Insets { 0, 10, 0, 10 }))
-            .hit_test_visible(false);
-    } });
+                              if (!frame.frame && !frame.resident.valid())
+                                  return {};
+                              const auto natural_width = Scalar(frame.intrinsic_width().to_primitive());
+                              const auto natural_height = Scalar(frame.intrinsic_height().to_primitive());
+                              auto artwork = thumbnail_artwork(rstd::move(frame), vui::ImageFit::Contain);
+                              if (natural_width <= 0 || natural_height <= 0)
+                                  return rstd::move(artwork).hit_test_visible(false);
+                              const auto w = fit ? width : min(width, natural_width);
+                              const auto h = w * natural_height / natural_width;
+                              return cx::Stack { rstd::move(artwork).width(w).height(h).align_x(Alignment::Center) }
+                                  .layout({ .horizontal = Alignment::Stretch })
+                                  .modifier(cx::Modifier {}.padding(vui::Insets { 0, 10, 0, 10 }))
+                                  .hit_test_visible(false);
+                          } });
 }
 
 [[vui::compose]]
@@ -319,8 +319,7 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
                   ThumbnailStore *images) -> cx::Element {
     const auto &row = model->schema->rows[index];
     auto caption = property_caption(row, *translations, locale);
-    auto name = rich_label(caption.clone(), theme.typography.get(Role::LabelMedium), theme.colors.on_surface,
-                           RichTextSource::Html, { .remote_images = images });
+    auto name = rich_label(caption.clone(), theme.typography.get(Role::LabelMedium), theme.colors.on_surface, RichTextSource::Html, { .remote_images = images });
     const auto current = model->wire(row);
     const auto set = Set { [edit, key = row.key.clone()](String value) {
         edit({ .key = key.clone(), .value = Some(rstd::move(value)) });
@@ -462,7 +461,8 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
             children.push(group_header(property_caption(row, *translations, locale.as_str()), expanded, mat::ClickAction { [open, expanded]() mutable {
                                            (void)open.set(!expanded);
                                        } },
-                                       theme, images));
+                                       theme,
+                                       images));
             if (!expanded)
                 i += row.group_size;
         } else if (row.kind == WallpaperPropertyKind::Image) {

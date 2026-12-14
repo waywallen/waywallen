@@ -22,6 +22,7 @@ jobs:
         uses: hypengw/lito-action@v0.1.4
         with:
           command: format-check
+          lito-version: v0.8.19
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check

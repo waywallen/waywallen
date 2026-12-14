@@ -12,6 +12,7 @@ build
 /install/
 /*.AppImage
 /*.zsync
+/*.debug.tar.zst
 CMakeUserPresets.json
 /waywallen-test*.md
 /.cargo

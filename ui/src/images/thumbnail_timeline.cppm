@@ -56,7 +56,8 @@ auto compose_preview(DecodedImage light, const vui::ImageData &dark, const Async
             const auto column = static_cast<unsigned>(dx + (x + 0.5) * scale);
             const auto *pixel = right + 4 * (row * dark.width() + column);
             const double coverage = x + 0.5 - boundary;
-            const unsigned weight = coverage <= 0 ? 0 : coverage >= 1 ? 256 : static_cast<unsigned>(coverage * 256);
+            const unsigned weight = coverage <= 0 ? 0 : coverage >= 1 ? 256
+                                                                      : static_cast<unsigned>(coverage * 256);
             for (unsigned channel = 0; channel < 4; ++channel)
                 *out++ = static_cast<unsigned char>((*left++ * (256 - weight) + pixel[channel] * weight + 128) / 256);
         }
@@ -113,8 +114,7 @@ export auto open_local_thumbnail(ref<str> name, ThumbnailResource resource, cons
     String identity;
     if (resource == ThumbnailResource::Timeline) {
         String reason;
-        auto definition = ww_image::ImageDefinition::open(path->as_path().to_string_lossy(), reason, nullptr,
-                                                          { &definitions, DefinitionStamp::observe });
+        auto definition = ww_image::ImageDefinition::open(path->as_path().to_string_lossy(), reason, nullptr, { &definitions, DefinitionStamp::observe });
         if (!definition || cancel.cancelled())
             return None();
         identity.push_str("|timeline-v1"_str);
@@ -146,6 +146,6 @@ export auto open_local_thumbnail(ref<str> name, ThumbnailResource resource, cons
         identity.clear();
     }
     return Some(Arc<LocalThumbnailSource>::make_in(vui::image_allocator(vui::ImageMemoryKind::Control),
-                                                  LocalThumbnailSource { first.take().unwrap(), rstd::move(second), rstd::move(definitions), rstd::move(identity) }));
+                                                   LocalThumbnailSource { first.take().unwrap(), rstd::move(second), rstd::move(definitions), rstd::move(identity) }));
 }
 } // namespace waywallen::vui_ui
