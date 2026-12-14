@@ -61,8 +61,12 @@ pub fn spawn(state: Arc<DaemonContext>, restore_last: bool) {
                                 log::warn!("display connection notification failed: {e}");
                             }
                         }
+                        Ok(GlobalEvent::PlaylistChanged | GlobalEvent::SettingsChanged) => {
+                            crate::system::tray::dbusmenu::notify_menu_changed(&state).await;
+                        }
                         Ok(_) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            crate::system::tray::dbusmenu::notify_menu_changed(&state).await;
                             if !recall_started && state.events.is_sources_ready() {
                                 spawn_wallpaper_recall(state.clone());
                                 recall_started = true;

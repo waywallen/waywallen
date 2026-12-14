@@ -180,7 +180,10 @@ pub async fn watch_hotplug(app: Arc<DaemonContext>) {
                         }
                     }
                     Ok(RouterEvent::DisplayRemoved(id)) => {
-                        app.playlists.drop_display(id).await;
+                        let _edit = app.playlist_mutation.lock().await;
+                        if app.playlists.drop_display(id).await {
+                            app.events.publish(crate::events::GlobalEvent::PlaylistChanged);
+                        }
                         known.remove(&id);
                         remove_pending_display(&mut pending, id);
                     }

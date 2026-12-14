@@ -2526,8 +2526,8 @@ pub(super) async fn dispatch_inner(
         Req::PlaylistUpdate(r) => {
             let mode = pb_playlist_mode_to_queue(r.mode);
             let source = playlist_source_from_pb(r.source.as_ref(), &r.entry_ids)?;
-            let changes = repo::playlists::update_with_source(
-                &state.db,
+            application::update_playlist(
+                state,
                 r.id,
                 repo::playlists::Edit {
                     name: &r.name,
@@ -2538,21 +2538,8 @@ pub(super) async fn dispatch_inner(
                     source: &source,
                 },
                 (r.expected_revision > 0).then_some(r.expected_revision),
-                tasks::now_ms(),
             )
             .await?;
-            if changes.mode_changed
-                || changes.items_changed
-                || changes.synchronized_selection_changed
-                || changes.advance_on_video_end_changed
-            {
-                application::rebuild_for_playlist(&state, r.id).await;
-            } else if changes.interval_changed {
-                application::set_interval_for_playlist(&state, r.id, r.interval_secs).await;
-            }
-            if changes != crate::model::repo::playlists::UpdateChanges::default() {
-                state.events.publish(GlobalEvent::PlaylistChanged);
-            }
             Res::PlaylistUpdate(pb::Empty {})
         }
 
@@ -2584,9 +2571,7 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::PlaylistRename(r) => {
-            crate::model::repo::playlists::rename(&state.db, r.id, &r.name, tasks::now_ms())
-                .await?;
-            state.events.publish(GlobalEvent::PlaylistChanged);
+            application::rename_playlist(state, r.id, &r.name).await?;
             Res::PlaylistRename(pb::Empty {})
         }
 
@@ -2605,23 +2590,12 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::PlaylistSetMode(r) => {
-            let mode = pb_playlist_mode_to_queue(r.mode);
-            crate::model::repo::playlists::set_mode(&state.db, r.id, mode, tasks::now_ms()).await?;
-            application::rebuild_for_playlist(&state, r.id).await;
-            state.events.publish(GlobalEvent::PlaylistChanged);
+            application::set_playlist_mode(state, r.id, pb_playlist_mode_to_queue(r.mode)).await?;
             Res::PlaylistSetMode(pb::Empty {})
         }
 
         Req::PlaylistSetInterval(r) => {
-            crate::model::repo::playlists::set_interval(
-                &state.db,
-                r.id,
-                r.interval_secs,
-                tasks::now_ms(),
-            )
-            .await?;
-            application::set_interval_for_playlist(&state, r.id, r.interval_secs).await;
-            state.events.publish(GlobalEvent::PlaylistChanged);
+            application::set_playlist_interval(state, r.id, r.interval_secs).await?;
             Res::PlaylistSetInterval(pb::Empty {})
         }
 

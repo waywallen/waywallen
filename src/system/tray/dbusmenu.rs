@@ -2,11 +2,12 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
+use tokio::sync::Mutex;
 use zbus::{interface, zvariant};
 use zvariant::{OwnedValue, StructureBuilder, Value};
 
 use super::i18n::tr;
-use crate::application;
+use crate::application::{self, PlaybackAction, PlaybackControls};
 use crate::DaemonContext;
 
 /// Monotonically-increasing revision used in `GetLayout` replies and
@@ -36,6 +37,7 @@ const ID_ROT_1M: i32 = 23;
 const ID_ROT_5M: i32 = 24;
 const ID_ROT_15M: i32 = 25;
 const ID_ROT_1H: i32 = 26;
+const ID_ROT_CUSTOM: i32 = 28;
 const ID_SEP_PL: i32 = 12;
 const ID_PAUSE: i32 = 5;
 const ID_MUTE: i32 = 27;
@@ -43,6 +45,7 @@ const ID_SEP2: i32 = 7;
 const ID_RESCAN: i32 = 8;
 const ID_SEP3: i32 = 9;
 const ID_QUIT: i32 = 10;
+const PLAYLIST_ID_STRIDE: i32 = 32;
 
 /// Rotate submenu presets in display order. The leaf id and the
 /// matching interval-in-seconds for `set_rotation_interval`.
@@ -57,13 +60,72 @@ fn rotate_options() -> &'static [(i32, &'static str, u32)] {
     ]
 }
 
+#[derive(Clone)]
 pub struct DBusMenu {
     app: Arc<DaemonContext>,
+    model: Arc<Mutex<MenuModel>>,
 }
 
 impl DBusMenu {
     pub fn new(app: Arc<DaemonContext>) -> Self {
-        Self { app }
+        Self {
+            app,
+            model: Arc::default(),
+        }
+    }
+
+    async fn tree(&self) -> Item {
+        self.model.lock().await.snapshot(&self.app).await
+    }
+
+    async fn dispatch_click(&self, id: i32) {
+        let app = &self.app;
+        match id {
+            ID_OPEN_UI => {
+                if !crate::open_or_raise_ui(app).await {
+                    log::warn!("tray: open_ui failed");
+                }
+            }
+            ID_NEXT => {
+                if let Err(e) = application::step_active(app, 1).await {
+                    log::warn!("tray next: {e}");
+                }
+            }
+            ID_PREV => {
+                if let Err(e) = application::step_active(app, -1).await {
+                    log::warn!("tray previous: {e}");
+                }
+            }
+            ID_PAUSE => {
+                if let Err(e) = application::toggle_pause_all(app).await {
+                    log::warn!("tray toggle pause: {e}");
+                }
+            }
+            ID_MUTE => {
+                if let Err(e) = application::toggle_mute_all(app).await {
+                    log::warn!("tray toggle mute: {e}");
+                }
+            }
+            ID_RESCAN => {
+                if let Err(e) = application::rescan(app).await {
+                    log::warn!("tray rescan: {e}");
+                }
+            }
+            ID_QUIT => app.shutdown_now(),
+            _ => {
+                let tree = self.tree().await;
+                if let Some(Kind::Toggle {
+                    playlist, action, ..
+                }) = tree.find(id).map(|item| &item.kind)
+                {
+                    if let Err(e) =
+                        application::change_active_playback(app, *playlist, *action).await
+                    {
+                        log::warn!("tray playback: {e}");
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -91,25 +153,17 @@ impl DBusMenu {
         Vec::new()
     }
 
-    /// Return the whole tree; `parent_id` and `recursion_depth` are
-    /// honoured loosely — the menu is tiny so we always serve the root.
     async fn get_layout(
         &self,
         parent_id: i32,
-        _recursion_depth: i32,
+        recursion_depth: i32,
         _property_names: Vec<String>,
     ) -> zbus::fdo::Result<(u32, ItemStruct)> {
-        let revision = current_revision();
-        let menu = snapshot_menu_state(&self.app).await;
-        if parent_id == ID_ROOT {
-            Ok((revision, build_root(&menu)))
-        } else if parent_id == ID_ROTATE {
-            Ok((revision, build_rotate_submenu(&menu)))
-        } else {
-            let props = props_for(parent_id, &menu)
-                .ok_or_else(|| zbus::fdo::Error::Failed(format!("unknown id {parent_id}")))?;
-            Ok((revision, (parent_id, props, Vec::new())))
-        }
+        let tree = self.tree().await;
+        let item = tree
+            .find(parent_id)
+            .ok_or_else(|| zbus::fdo::Error::Failed(format!("unknown id {parent_id}")))?;
+        Ok((current_revision(), item.layout(recursion_depth)))
     }
 
     async fn get_group_properties(
@@ -117,16 +171,20 @@ impl DBusMenu {
         ids: Vec<i32>,
         _property_names: Vec<String>,
     ) -> Vec<(i32, HashMap<String, OwnedValue>)> {
-        let menu = snapshot_menu_state(&self.app).await;
+        let tree = self.tree().await;
+        if ids.is_empty() {
+            return tree.all_properties();
+        }
         ids.into_iter()
-            .filter_map(|id| props_for(id, &menu).map(|p| (id, p)))
+            .filter_map(|id| tree.find(id).map(|item| (id, item.props())))
             .collect()
     }
 
     async fn get_property(&self, id: i32, name: String) -> zbus::fdo::Result<OwnedValue> {
-        let menu = snapshot_menu_state(&self.app).await;
-        props_for(id, &menu)
-            .and_then(|mut p| p.remove(&name))
+        self.tree()
+            .await
+            .find(id)
+            .and_then(|item| item.props().remove(&name))
             .ok_or_else(|| zbus::fdo::Error::Failed(format!("no such property {name}/{id}")))
     }
 
@@ -137,58 +195,8 @@ impl DBusMenu {
         _data: OwnedValue,
         _timestamp: u32,
     ) -> zbus::fdo::Result<()> {
-        if event_id != "clicked" {
-            return Ok(());
-        }
-        let app = self.app.clone();
-        match id {
-            ID_OPEN_UI => {
-                if !crate::open_or_raise_ui(&app).await {
-                    log::warn!("tray: open_ui failed");
-                }
-            }
-            ID_NEXT => {
-                if let Err(e) = application::step_active(&app, 1).await {
-                    log::warn!("tray next: {e}");
-                }
-            }
-            ID_PREV => {
-                if let Err(e) = application::step_active(&app, -1).await {
-                    log::warn!("tray previous: {e}");
-                }
-            }
-            ID_PAUSE => {
-                if let Err(e) = application::toggle_pause_all(&app).await {
-                    log::warn!("tray toggle pause: {e}");
-                }
-            }
-            ID_MUTE => {
-                if let Err(e) = application::toggle_mute_all(&app).await {
-                    log::warn!("tray toggle mute: {e}");
-                }
-            }
-            ID_RESCAN => {
-                if let Err(e) = application::rescan(&app).await {
-                    log::warn!("tray rescan: {e}");
-                }
-            }
-            ID_SHUFFLE => {
-                let was_on = matches!(app.queue.lock().await.mode, crate::playback::Mode::Shuffle);
-                application::set_shuffle(&app, !was_on).await;
-            }
-            ID_ROT_OFF | ID_ROT_30S | ID_ROT_1M | ID_ROT_5M | ID_ROT_15M | ID_ROT_1H => {
-                if let Some((_, _, secs)) = rotate_options()
-                    .iter()
-                    .copied()
-                    .find(|(rid, _, _)| *rid == id)
-                {
-                    application::set_rotation_interval(&app, secs).await;
-                }
-            }
-            ID_QUIT => {
-                app.shutdown_now();
-            }
-            _ => {}
+        if event_id == "clicked" {
+            self.dispatch_click(id).await;
         }
         Ok(())
     }
@@ -197,19 +205,14 @@ impl DBusMenu {
         &self,
         events: Vec<(i32, String, OwnedValue, u32)>,
     ) -> zbus::fdo::Result<Vec<i32>> {
-        // Acknowledge every event synchronously.
-        // Actual dispatch still happens for clicked events.
-        let app = self.app.clone();
-        for (id, kind, _, _) in events.iter() {
-            if kind != "clicked" {
-                continue;
+        let menu = self.clone();
+        tokio::spawn(async move {
+            for (id, kind, _, _) in events {
+                if kind == "clicked" {
+                    menu.dispatch_click(id).await;
+                }
             }
-            let id_copy = *id;
-            let app = app.clone();
-            tokio::spawn(async move {
-                let _ = dispatch_click(&app, id_copy).await;
-            });
-        }
+        });
         Ok(Vec::new())
     }
 
@@ -243,32 +246,6 @@ impl DBusMenu {
     ) -> zbus::Result<()>;
 }
 
-// ---------------------------------------------------------------------------
-// Live menu state
-
-/// Snapshot of mutable state needed at menu-render time.
-/// Captured synchronously so menu building holds no locks.
-struct MenuState {
-    is_shuffle: bool,
-    rotation_secs: u32,
-    manual_paused: bool,
-    manual_muted: bool,
-}
-
-async fn snapshot_menu_state(app: &Arc<DaemonContext>) -> MenuState {
-    // Settings owns persisted menu choices; router owns live lifecycle state.
-    let g = app.settings.global();
-    let lifecycle = app.router.manual_lifecycle_state().await;
-    MenuState {
-        is_shuffle: g.queue_mode == "shuffle",
-        rotation_secs: g.rotation_secs,
-        manual_paused: lifecycle.paused,
-        manual_muted: lifecycle.muted,
-    }
-}
-
-/// Best-effort `LayoutUpdated` emission. Called from `application::*`
-/// helpers when state that affects checkmark / radio rendering changes
 pub async fn notify_menu_changed(app: &Arc<DaemonContext>) {
     // The menu lives on the tray's own connection; no tray, no menu.
     let conn = match app
@@ -290,199 +267,230 @@ pub async fn notify_menu_changed(app: &Arc<DaemonContext>) {
         Err(_) => return,
     };
 
-    // Push changed props for hosts that don't fully rebuild on LayoutUpdated.
-    let menu = snapshot_menu_state(app).await;
-    let mut updates: Vec<(i32, HashMap<String, OwnedValue>)> = Vec::new();
-    {
-        let mut p: HashMap<String, OwnedValue> = HashMap::new();
-        p.insert(
-            "toggle-state".into(),
-            OwnedValue::try_from(Value::from(if menu.is_shuffle { 1i32 } else { 0i32 })).unwrap(),
-        );
-        updates.push((ID_SHUFFLE, p));
+    let menu = iface.get().await;
+    let mut model = menu.model.lock().await;
+    let tree = model.snapshot(app).await;
+    if model.last_notified.as_ref() == Some(&tree) {
+        return;
     }
-    for (id, _label, secs) in rotate_options().iter().copied() {
-        let mut p: HashMap<String, OwnedValue> = HashMap::new();
-        p.insert(
-            "toggle-state".into(),
-            OwnedValue::try_from(Value::from(if menu.rotation_secs == secs {
-                1i32
-            } else {
-                0i32
-            }))
-            .unwrap(),
-        );
-        updates.push((id, p));
-    }
-    updates.push((
-        ID_PAUSE,
-        menu_action_props(pause_action_label(menu.manual_paused)),
-    ));
-    updates.push((
-        ID_MUTE,
-        menu_action_props(mute_action_label(menu.manual_muted)),
-    ));
+    let updates = tree.all_properties();
+    model.last_notified = Some(tree);
+    let revision = bump_revision();
     let _ = DBusMenu::items_properties_updated(iface.signal_context(), updates, Vec::new()).await;
-
-    // Bump the revision + emit LayoutUpdated as a fallback for hosts
-    // that don't honor ItemsPropertiesUpdated. The revision must
-    let rev = bump_revision();
-    let _ = DBusMenu::layout_updated(iface.signal_context(), rev, ID_ROOT).await;
+    let _ = DBusMenu::layout_updated(iface.signal_context(), revision, ID_ROOT).await;
 }
 
-pub async fn notify_language_changed(app: &Arc<DaemonContext>) {
-    let conn = match app
-        .tray
-        .lock()
-        .await
-        .as_ref()
-        .map(|t| t.connection().clone())
-    {
-        Some(c) => c,
-        None => return,
-    };
-    let iface = match conn
-        .object_server()
-        .interface::<_, DBusMenu>(super::MENU_PATH)
-        .await
-    {
-        Ok(i) => i,
-        Err(_) => return,
-    };
+#[derive(Default)]
+struct MenuModel {
+    playlist_bases: HashMap<i64, i32>,
+    next_base: i32,
+    last_notified: Option<Item>,
+}
 
-    const LABEL_IDS: &[i32] = &[
-        ID_OPEN_UI, ID_NEXT, ID_PREV, ID_SHUFFLE, ID_ROTATE, ID_ROT_OFF, ID_ROT_30S, ID_ROT_1M,
-        ID_ROT_5M, ID_ROT_15M, ID_ROT_1H, ID_PAUSE, ID_MUTE, ID_RESCAN, ID_QUIT,
-    ];
+impl MenuModel {
+    async fn snapshot(&mut self, app: &Arc<DaemonContext>) -> Item {
+        let controls = application::active_playback(app).await;
+        let lifecycle = app.router.manual_lifecycle_state().await;
+        self.build(controls, lifecycle.paused, lifecycle.muted)
+    }
 
-    let menu = snapshot_menu_state(app).await;
-    let mut updates = Vec::new();
-    for &id in LABEL_IDS {
-        if let Some(mut props) = props_for(id, &menu) {
-            props.retain(|name, _| name == "label");
-            if !props.is_empty() {
-                updates.push((id, props));
+    fn build(&mut self, controls: Vec<PlaybackControls>, paused: bool, muted: bool) -> Item {
+        let mut items = vec![
+            Item::leaf(ID_OPEN_UI, tr("Open UI")),
+            Item::leaf(ID_NEXT, tr("Next")),
+            Item::leaf(ID_PREV, tr("Previous")),
+            Item::separator(ID_SEP1),
+        ];
+        let grouped = controls.len() > 1;
+        let mut bases = HashMap::new();
+        for control in controls {
+            let playlist = control.playlist.as_ref().map(|(id, _)| *id);
+            // Never reuse a retired DBusMenu id for another playlist or the global queue.
+            let base = playlist.map_or(0, |id| {
+                let base = self.playlist_bases.get(&id).copied().unwrap_or_else(|| {
+                    self.next_base += PLAYLIST_ID_STRIDE;
+                    self.next_base
+                });
+                bases.insert(id, base);
+                base
+            });
+            let shuffle = Item::toggle(
+                base + ID_SHUFFLE,
+                tr("Shuffle"),
+                playlist,
+                PlaybackAction::ToggleShuffle,
+                control.shuffle,
+            );
+            let mut options = Vec::new();
+            for &(id, label, secs) in rotate_options() {
+                options.push(Item::toggle(
+                    base + id,
+                    tr(label),
+                    playlist,
+                    PlaybackAction::SetInterval(secs),
+                    control.interval_secs == secs,
+                ));
             }
+            if !rotate_options()
+                .iter()
+                .any(|&(_, _, secs)| secs == control.interval_secs)
+            {
+                let secs = control.interval_secs;
+                let label = format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
+                options.push(Item::toggle(
+                    base + ID_ROT_CUSTOM,
+                    label,
+                    playlist,
+                    PlaybackAction::SetInterval(secs),
+                    true,
+                ));
+            }
+            let rotate = Item::submenu(base + ID_ROTATE, tr("Rotate"), options);
+            if let Some((_, name)) = control.playlist.filter(|_| grouped) {
+                items.push(Item::submenu(base, name, vec![shuffle, rotate]));
+            } else {
+                items.extend([shuffle, rotate]);
+            }
+        }
+        self.playlist_bases = bases;
+        items.extend([
+            Item::separator(ID_SEP_PL),
+            Item::leaf(ID_PAUSE, pause_action_label(paused)),
+            Item::leaf(ID_MUTE, mute_action_label(muted)),
+            Item::separator(ID_SEP2),
+            Item::leaf(ID_RESCAN, tr("Rescan")),
+            Item::separator(ID_SEP3),
+            Item::leaf(ID_QUIT, tr("Quit")),
+        ]);
+        Item::submenu(ID_ROOT, "", items)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Item {
+    id: i32,
+    label: String,
+    kind: Kind,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Kind {
+    Action,
+    Separator,
+    Submenu(Vec<Item>),
+    Toggle {
+        playlist: Option<i64>,
+        action: PlaybackAction,
+        checked: bool,
+    },
+}
+
+impl Item {
+    fn leaf(id: i32, label: &str) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            kind: Kind::Action,
         }
     }
 
-    let _ = DBusMenu::items_properties_updated(iface.signal_context(), updates, Vec::new()).await;
-    let rev = bump_revision();
-    let _ = DBusMenu::layout_updated(iface.signal_context(), rev, ID_ROOT).await;
-}
-
-// ---------------------------------------------------------------------------
-// Static menu tree
-
-fn build_root(menu: &MenuState) -> ItemStruct {
-    let children: Vec<OwnedValue> = vec![
-        item_to_value(make_leaf(ID_OPEN_UI, tr("Open UI"), None)),
-        item_to_value(make_leaf(ID_NEXT, tr("Next"), None)),
-        item_to_value(make_leaf(ID_PREV, tr("Previous"), None)),
-        item_to_value(make_leaf(ID_SEP1, "", Some("separator"))),
-        item_to_value(make_checkmark(ID_SHUFFLE, tr("Shuffle"), menu.is_shuffle)),
-        item_to_value(make_submenu_parent(ID_ROTATE, tr("Rotate"))),
-        item_to_value(make_leaf(ID_SEP_PL, "", Some("separator"))),
-        item_to_value(make_leaf(
-            ID_PAUSE,
-            pause_action_label(menu.manual_paused),
-            None,
-        )),
-        item_to_value(make_leaf(
-            ID_MUTE,
-            mute_action_label(menu.manual_muted),
-            None,
-        )),
-        item_to_value(make_leaf(ID_SEP2, "", Some("separator"))),
-        item_to_value(make_leaf(ID_RESCAN, tr("Rescan wallpapers"), None)),
-        item_to_value(make_leaf(ID_SEP3, "", Some("separator"))),
-        item_to_value(make_leaf(ID_QUIT, tr("Quit"), None)),
-    ];
-    (ID_ROOT, root_props(), children)
-}
-
-fn build_rotate_submenu(menu: &MenuState) -> ItemStruct {
-    let children: Vec<OwnedValue> = rotate_options()
-        .iter()
-        .map(|(id, label, secs)| {
-            item_to_value(make_radio(*id, tr(label), menu.rotation_secs == *secs))
-        })
-        .collect();
-    let mut props = HashMap::new();
-    props.insert(
-        "label".into(),
-        OwnedValue::try_from(Value::from(tr("Rotate"))).unwrap(),
-    );
-    props.insert(
-        "children-display".into(),
-        OwnedValue::try_from(Value::from("submenu")).unwrap(),
-    );
-    props.insert(
-        "enabled".into(),
-        OwnedValue::try_from(Value::from(true)).unwrap(),
-    );
-    props.insert(
-        "visible".into(),
-        OwnedValue::try_from(Value::from(true)).unwrap(),
-    );
-    (ID_ROTATE, props, children)
-}
-
-fn root_props() -> HashMap<String, OwnedValue> {
-    let mut m = HashMap::new();
-    m.insert(
-        "children-display".into(),
-        OwnedValue::try_from(Value::from("submenu")).unwrap(),
-    );
-    m
-}
-
-fn make_leaf(id: i32, label: &str, kind: Option<&str>) -> ItemStruct {
-    let mut p = HashMap::new();
-    if let Some(k) = kind {
-        p.insert("type".into(), OwnedValue::try_from(Value::from(k)).unwrap());
+    fn separator(id: i32) -> Self {
+        Self {
+            id,
+            label: String::new(),
+            kind: Kind::Separator,
+        }
     }
-    if !label.is_empty() {
-        p.insert(
-            "label".into(),
-            OwnedValue::try_from(Value::from(label)).unwrap(),
-        );
+
+    fn submenu(id: i32, label: impl Into<String>, items: Vec<Item>) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            kind: Kind::Submenu(items),
+        }
     }
-    p.insert(
-        "enabled".into(),
-        OwnedValue::try_from(Value::from(true)).unwrap(),
-    );
-    p.insert(
-        "visible".into(),
-        OwnedValue::try_from(Value::from(true)).unwrap(),
-    );
-    (id, p, Vec::new())
-}
 
-fn make_checkmark(id: i32, label: &str, on: bool) -> ItemStruct {
-    let mut item = make_leaf(id, label, None);
-    item.1.insert(
-        "toggle-type".into(),
-        OwnedValue::try_from(Value::from("checkmark")).unwrap(),
-    );
-    item.1.insert(
-        "toggle-state".into(),
-        OwnedValue::try_from(Value::from(if on { 1i32 } else { 0i32 })).unwrap(),
-    );
-    item
-}
+    fn toggle(
+        id: i32,
+        label: impl Into<String>,
+        playlist: Option<i64>,
+        action: PlaybackAction,
+        checked: bool,
+    ) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            kind: Kind::Toggle {
+                playlist,
+                action,
+                checked,
+            },
+        }
+    }
 
-fn make_radio(id: i32, label: &str, on: bool) -> ItemStruct {
-    let mut item = make_leaf(id, label, None);
-    item.1.insert(
-        "toggle-type".into(),
-        OwnedValue::try_from(Value::from("radio")).unwrap(),
-    );
-    item.1.insert(
-        "toggle-state".into(),
-        OwnedValue::try_from(Value::from(if on { 1i32 } else { 0i32 })).unwrap(),
-    );
-    item
+    fn children(&self) -> &[Item] {
+        match &self.kind {
+            Kind::Submenu(items) => items,
+            _ => &[],
+        }
+    }
+
+    fn find(&self, id: i32) -> Option<&Item> {
+        if self.id == id {
+            return Some(self);
+        }
+        self.children().iter().find_map(|item| item.find(id))
+    }
+
+    fn props(&self) -> HashMap<String, OwnedValue> {
+        let mut props = HashMap::new();
+        let mut set = |key: &str, value: Value<'_>| {
+            props.insert(key.to_owned(), OwnedValue::try_from(value).unwrap());
+        };
+        if self.id != ID_ROOT {
+            set("enabled", true.into());
+            set("visible", true.into());
+        }
+        if !self.label.is_empty() {
+            set("label", self.label.as_str().into());
+        }
+        match self.kind {
+            Kind::Separator => set("type", "separator".into()),
+            Kind::Submenu(_) => set("children-display", "submenu".into()),
+            Kind::Toggle {
+                action, checked, ..
+            } => {
+                let kind = match action {
+                    PlaybackAction::ToggleShuffle => "checkmark",
+                    PlaybackAction::SetInterval(_) => "radio",
+                };
+                set("toggle-type", kind.into());
+                set("toggle-state", i32::from(checked).into());
+            }
+            Kind::Action => {}
+        }
+        props
+    }
+
+    fn all_properties(&self) -> Vec<(i32, HashMap<String, OwnedValue>)> {
+        let mut props = vec![(self.id, self.props())];
+        for item in self.children() {
+            props.extend(item.all_properties());
+        }
+        props
+    }
+
+    fn layout(&self, depth: i32) -> ItemStruct {
+        let children = if depth == 0 {
+            Vec::new()
+        } else {
+            self.children()
+                .iter()
+                .map(|item| item_to_value(item.layout(depth.saturating_sub(1))))
+                .collect()
+        };
+        (self.id, self.props(), children)
+    }
 }
 
 fn pause_action_label(paused: bool) -> &'static str {
@@ -501,48 +509,6 @@ fn mute_action_label(muted: bool) -> &'static str {
     }
 }
 
-fn menu_action_props(label: &str) -> HashMap<String, OwnedValue> {
-    let mut p = HashMap::new();
-    p.insert(
-        "label".into(),
-        OwnedValue::try_from(Value::from(label)).unwrap(),
-    );
-    p
-}
-
-fn make_submenu_parent(id: i32, label: &str) -> ItemStruct {
-    let mut item = make_leaf(id, label, None);
-    item.1.insert(
-        "children-display".into(),
-        OwnedValue::try_from(Value::from("submenu")).unwrap(),
-    );
-    item
-}
-
-fn props_for(id: i32, menu: &MenuState) -> Option<HashMap<String, OwnedValue>> {
-    match id {
-        ID_ROOT => Some(root_props()),
-        ID_OPEN_UI => Some(make_leaf(id, tr("Open UI"), None).1),
-        ID_NEXT => Some(make_leaf(id, tr("Next"), None).1),
-        ID_PREV => Some(make_leaf(id, tr("Previous"), None).1),
-        ID_SEP1 | ID_SEP2 | ID_SEP3 | ID_SEP_PL => Some(make_leaf(id, "", Some("separator")).1),
-        ID_SHUFFLE => Some(make_checkmark(id, tr("Shuffle"), menu.is_shuffle).1),
-        ID_ROTATE => Some(make_submenu_parent(id, tr("Rotate")).1),
-        ID_ROT_OFF | ID_ROT_30S | ID_ROT_1M | ID_ROT_5M | ID_ROT_15M | ID_ROT_1H => {
-            let (_, label, secs) = rotate_options()
-                .iter()
-                .copied()
-                .find(|(rid, _, _)| *rid == id)?;
-            Some(make_radio(id, tr(label), menu.rotation_secs == secs).1)
-        }
-        ID_PAUSE => Some(make_leaf(id, pause_action_label(menu.manual_paused), None).1),
-        ID_MUTE => Some(make_leaf(id, mute_action_label(menu.manual_muted), None).1),
-        ID_RESCAN => Some(make_leaf(id, tr("Rescan wallpapers"), None).1),
-        ID_QUIT => Some(make_leaf(id, tr("Quit"), None).1),
-        _ => None,
-    }
-}
-
 fn item_to_value(item: ItemStruct) -> OwnedValue {
     let s = StructureBuilder::new()
         .add_field(item.0)
@@ -552,43 +518,83 @@ fn item_to_value(item: ItemStruct) -> OwnedValue {
     OwnedValue::try_from(Value::from(s)).unwrap()
 }
 
-async fn dispatch_click(app: &Arc<DaemonContext>, id: i32) -> zbus::fdo::Result<()> {
-    match id {
-        ID_OPEN_UI => {
-            let _ = crate::open_or_raise_ui(app).await;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn controls(id: i64, name: &str, shuffle: bool, interval_secs: u32) -> PlaybackControls {
+        PlaybackControls {
+            playlist: Some((id, name.to_owned())),
+            shuffle,
+            interval_secs,
         }
-        ID_NEXT => {
-            let _ = application::step_active(app, 1).await;
-        }
-        ID_PREV => {
-            let _ = application::step_active(app, -1).await;
-        }
-        ID_PAUSE => {
-            let _ = application::toggle_pause_all(app).await;
-        }
-        ID_MUTE => {
-            let _ = application::toggle_mute_all(app).await;
-        }
-        ID_RESCAN => {
-            let _ = application::rescan(app).await;
-        }
-        ID_SHUFFLE => {
-            let was_on = matches!(app.queue.lock().await.mode, crate::playback::Mode::Shuffle);
-            application::set_shuffle(app, !was_on).await;
-        }
-        ID_ROT_OFF | ID_ROT_30S | ID_ROT_1M | ID_ROT_5M | ID_ROT_15M | ID_ROT_1H => {
-            if let Some((_, _, secs)) = rotate_options()
-                .iter()
-                .copied()
-                .find(|(rid, _, _)| *rid == id)
-            {
-                application::set_rotation_interval(app, secs).await;
-            }
-        }
-        ID_QUIT => {
-            app.shutdown_now();
-        }
-        _ => {}
     }
-    Ok(())
+
+    fn checked(item: &Item) -> bool {
+        i32::try_from(item.props().remove("toggle-state").unwrap()).unwrap() == 1
+    }
+
+    #[test]
+    fn playlist_controls_follow_identity_across_grouping_and_removal() {
+        let mut model = MenuModel::default();
+        let a = controls(5, "A", true, 30);
+        let b = controls(i64::MAX, "B", false, 0);
+        let one = model.build(vec![a.clone()], false, false);
+        let shuffle_a = &one.children()[4];
+        assert!(checked(shuffle_a));
+        assert!(one.find(ID_SHUFFLE).is_none());
+
+        let both = model.build(vec![a, b.clone()], false, false);
+        let groups = &both.children()[4..6];
+        assert_eq!(groups[0].label, "A");
+        assert_eq!(groups[1].label, "B");
+        assert_eq!(&groups[0].children()[0], shuffle_a);
+        assert!(checked(&groups[0].children()[1].children()[1]));
+        let shuffle_b = &groups[1].children()[0];
+        assert!(!checked(shuffle_b));
+        assert!(checked(&groups[1].children()[1].children()[0]));
+        assert!(matches!(
+            shuffle_b.kind,
+            Kind::Toggle {
+                playlist: Some(i64::MAX),
+                action: PlaybackAction::ToggleShuffle,
+                ..
+            }
+        ));
+        assert_eq!(both.layout(1).2.len(), both.children().len());
+        assert_eq!(groups[0].layout(1).2.len(), 2);
+
+        let remaining = model.build(vec![b], false, false);
+        assert!(remaining.find(shuffle_a.id).is_none());
+        assert_eq!(&remaining.children()[4], shuffle_b);
+
+        let global = model.build(
+            vec![PlaybackControls {
+                playlist: None,
+                shuffle: false,
+                interval_secs: 300,
+            }],
+            false,
+            false,
+        );
+        assert!(global.find(shuffle_b.id).is_none());
+        assert!(!checked(global.find(ID_SHUFFLE).unwrap()));
+        assert!(checked(global.find(ID_ROT_5M).unwrap()));
+    }
+
+    #[test]
+    fn custom_interval_has_one_checked_radio_and_rename_keeps_the_target() {
+        let mut model = MenuModel::default();
+        let b = controls(4, "Same", false, 0);
+        let both = model.build(vec![controls(3, "Same", true, 90), b.clone()], false, false);
+        let first = &both.children()[4];
+        let options = first.children()[1].children();
+        assert_eq!(options.iter().filter(|item| checked(item)).count(), 1);
+        let custom = options.last().unwrap();
+        assert!(checked(custom));
+        assert_eq!(custom.label, "00:01:30");
+        let renamed = model.build(vec![controls(3, "New", true, 60), b], false, false);
+        assert_eq!(renamed.find(first.id).unwrap().label, "New");
+        assert!(renamed.find(custom.id).is_none());
+    }
 }

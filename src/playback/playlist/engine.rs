@@ -8,6 +8,7 @@ use tokio::time::Instant;
 
 use super::cursor::PlaylistCursor;
 use super::port::{ApplyAssignment, ApplyPort, ApplyRequest, ApplySource, Target, TargetId};
+use super::Playlist;
 use crate::error::{Error, Result};
 use crate::playback::Mode;
 use crate::wallframe::scheduler::DisplayId;
@@ -18,6 +19,7 @@ use rotation::{run_playlist_rotator, Clock};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Definition {
     pub id: i64,
+    pub name: String,
     pub mode: Mode,
     pub interval_secs: u32,
     pub synchronized_selection: bool,
@@ -420,6 +422,33 @@ impl Engine {
         self.state.lock().await.by_display.keys().copied().collect()
     }
 
+    pub async fn active_playlists(&self) -> Vec<Playlist> {
+        let sessions = self
+            .state
+            .lock()
+            .await
+            .by_playlist
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut playlists = Vec::with_capacity(sessions.len());
+        for session in sessions {
+            let data = session.data.lock().await;
+            if !data.targets.is_empty() {
+                playlists.push(Playlist {
+                    id: data.definition.id,
+                    name: data.definition.name.clone(),
+                    mode: data.definition.mode,
+                    interval_secs: data.definition.interval_secs,
+                    synchronized_selection: data.definition.synchronized_selection,
+                    advance_on_video_end: data.definition.advance_on_video_end,
+                });
+            }
+        }
+        playlists.sort_unstable_by_key(|playlist| playlist.id);
+        playlists
+    }
+
     pub async fn is_owned(&self, display_id: DisplayId) -> bool {
         self.state.lock().await.by_display.contains_key(&display_id)
     }
@@ -433,17 +462,17 @@ impl Engine {
             .map(|(playlist_id, _)| *playlist_id)
     }
 
-    async fn remove_display_inner(&self, display_id: DisplayId) {
+    async fn remove_display_inner(&self, display_id: DisplayId) -> bool {
         let mapping = {
             let mut state = self.state.lock().await;
             let Some((playlist_id, target_id)) = state.by_display.remove(&display_id) else {
-                return;
+                return false;
             };
             let session = state.by_playlist.get(&playlist_id).cloned();
             (playlist_id, target_id, session)
         };
         let (playlist_id, target_id, Some(session)) = mapping else {
-            return;
+            return false;
         };
         let empty = {
             let mut data = session.data.lock().await;
@@ -461,6 +490,7 @@ impl Engine {
                 state.by_playlist.remove(&playlist_id);
             }
         }
+        true
     }
 
     pub async fn activate(
@@ -798,9 +828,9 @@ impl Engine {
         statuses
     }
 
-    pub async fn drop_display(&self, display_id: DisplayId) {
+    pub async fn drop_display(&self, display_id: DisplayId) -> bool {
         let _operation = self.operations.lock().await;
-        self.remove_display_inner(display_id).await;
+        self.remove_display_inner(display_id).await
     }
 
     pub async fn shutdown(&self) {
@@ -948,17 +978,31 @@ impl Engine {
     }
 
     pub async fn set_interval(&self, playlist_id: i64, interval_secs: u32) {
-        if let Some(session) = self
+        self.update_metadata(playlist_id, None, Some(interval_secs))
+            .await;
+    }
+
+    pub async fn update_metadata(
+        &self,
+        playlist_id: i64,
+        name: Option<&str>,
+        interval_secs: Option<u32>,
+    ) {
+        let session = self
             .state
             .lock()
             .await
             .by_playlist
             .get(&playlist_id)
-            .cloned()
-        {
-            let mut data = session.data.lock().await;
-            if data.definition.interval_secs != interval_secs {
-                data.definition.interval_secs = interval_secs;
+            .cloned();
+        let Some(session) = session else { return };
+        let mut data = session.data.lock().await;
+        if let Some(name) = name {
+            name.clone_into(&mut data.definition.name);
+        }
+        if let Some(secs) = interval_secs {
+            if data.definition.interval_secs != secs {
+                data.definition.interval_secs = secs;
                 data.reschedule_intervals();
                 session.changed.send_replace(());
             }
@@ -975,6 +1019,7 @@ mod tests {
     fn definition(id: i64, synchronized_selection: bool) -> Definition {
         Definition {
             id,
+            name: format!("Playlist {id}"),
             mode: Mode::Shuffle,
             interval_secs: 0,
             synchronized_selection,
@@ -1117,6 +1162,18 @@ mod tests {
                 .await
                 .unwrap();
         }
+        engine.update_metadata(4, Some("Renamed"), Some(300)).await;
+        assert_eq!(
+            engine.active_playlists().await,
+            vec![Playlist {
+                id: 4,
+                name: "Renamed".into(),
+                mode: Mode::Shuffle,
+                interval_secs: 300,
+                synchronized_selection: false,
+                advance_on_video_end: false,
+            }]
+        );
         let state = engine.state.lock().await;
         assert_eq!(state.by_playlist.len(), 1);
         assert_eq!(state.by_display.len(), 2);
@@ -1241,6 +1298,7 @@ mod tests {
                 Activation {
                     definition: Definition {
                         id: 1,
+                        name: "Example".into(),
                         mode: Mode::Sequential,
                         interval_secs: 0,
                         synchronized_selection: true,
