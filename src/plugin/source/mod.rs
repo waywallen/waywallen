@@ -32,6 +32,8 @@ mod image_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]
+mod pixiv_tests;
+#[cfg(test)]
 mod prepare_tests;
 #[cfg(test)]
 mod sketchfab_tests;

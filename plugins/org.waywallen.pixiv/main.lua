@@ -90,7 +90,8 @@ M.source = {}
 function M.source.remove(ctx, item)
     local path = item.resource or item.path
     if type(path) ~= "string" or path == "" then error("Pixiv item path is missing") end
-    ctx.remove_remote_artifact(path)
+    ctx.remove_file(path)
+    ctx.remove_file(path .. ".json")
 end
 
 return M
