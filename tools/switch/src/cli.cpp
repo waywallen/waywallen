@@ -25,6 +25,8 @@ enum class Command
     PropertyReset,
     Displays,
     Renderers,
+    PluginCatalog,
+    PluginInstall,
     Canvases,
     Playlists,
     PlaylistStatus,
@@ -287,6 +289,24 @@ Examples:
         "List renderers with the arrival cadence of their frames"_str,
         0);
     root.add_subcommand(rstd::move(renderer_command));
+    // Renderers are separate packages; this is how one gets installed without
+    // leaving the terminal.
+    auto plugin_command = ap::Command::make("plugin"_str);
+    plugin_command.about("List and install renderer plugins"_str).require_subcommand();
+    add(plugin_command,
+        Some(plugin_command.key()),
+        Command::PluginCatalog,
+        "catalog"_str,
+        "List renderer plugins that can be installed"_str,
+        0);
+    add(plugin_command,
+        Some(plugin_command.key()),
+        Command::PluginInstall,
+        "install"_str,
+        "Download and install a renderer plugin from the catalog"_str,
+        0,
+        "ID"_str);
+    root.add_subcommand(rstd::move(plugin_command));
     auto canvas = ap::Command::make("canvas"_str);
     canvas.about("Inspect canvases"_str).require_subcommand();
     add(canvas,
@@ -534,6 +554,16 @@ auto make_request(const Invocation& invocation) -> pb::M_Request {
         request.o_payload =
             Some(Payload::make_renderer_list(Box<pb::M_RendererListRequest>::make()));
         break;
+    case Command::PluginCatalog:
+        request.o_payload =
+            Some(Payload::make_plugin_catalog(Box<pb::M_PluginCatalogRequest>::make()));
+        break;
+    case Command::PluginInstall: {
+        auto value         = Box<pb::M_PluginCatalogInstallRequest>::make();
+        value->f_plugin_id = invocation.arguments[usize(0)].clone();
+        request.o_payload  = Some(Payload::make_plugin_catalog_install(rstd::move(value)));
+        break;
+    }
     case Command::Canvases:
         request.o_payload = Some(Payload::make_canvas_list(Box<pb::M_CanvasListRequest>::make()));
         break;
@@ -651,6 +681,7 @@ auto table_cell(const Value& value) -> String {
 }
 bool human_output(Command command, const Value& result) {
     ref<str>      key = ""_str;
+    String        warning;
     Vec<ref<str>> columns;
     auto          select_columns = [&](auto... names) {
         (columns.push(rstd::move(names)), ...);
@@ -676,6 +707,22 @@ bool human_output(Command command, const Value& result) {
                        "p99_ms"_str,
                        "max_ms"_str,
                        "frames"_str);
+        break;
+    case Command::PluginCatalog:
+        // A failed fetch would otherwise print an empty table, which reads as
+        // "nothing is installable" rather than "the catalog is unreachable".
+        // A partial failure still has rows worth printing, so it becomes a
+        // warning instead of throwing the list away.
+        if (auto error = result["error"_str].as_str(); error.is_some() && ! error->is_empty()) {
+            if ((**result["plugins"_str].as_array()).is_empty()) {
+                auto line = rstd::format("waywallen-switch: {}\n", *error);
+                (void)write_text(line.as_str(), true);
+                return false;
+            }
+            warning = String::make(*error);
+        }
+        key = "plugins"_str;
+        select_columns("id"_str, "name"_str, "types"_str, "installed"_str);
         break;
     case Command::Canvases:
         key = "canvases"_str;
@@ -704,6 +751,10 @@ bool human_output(Command command, const Value& result) {
         }
         line.push_ascii('\n');
         if (! write_text(line.as_str())) return false;
+    }
+    if (! warning.is_empty()) {
+        auto line = rstd::format("waywallen-switch: warning: {}\n", warning);
+        (void)write_text(line.as_str(), true);
     }
     return true;
 }

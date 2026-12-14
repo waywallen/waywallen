@@ -8,16 +8,95 @@ use tokio::io::AsyncWriteExt;
 use crate::error::{Error, Result};
 use crate::plugin::update::PluginUpdateInfo;
 
+/// A plugin package is a few hundred megabytes at most (CEF dominates). The
+/// cap exists so a wrong or hostile url cannot fill the disk.
+const MAX_PACKAGE_BYTES: u64 = 1024 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Where packages are written while they are being installed.
+///
+/// A world-writable temp directory lets another local user pre-create the
+/// directory and swap the archive between the checksum check and the install,
+/// which would defeat the checksum entirely. Prefer the per-session runtime
+/// directory and create it private either way.
+fn download_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .map(|dir| dir.join("waywallen/plugin-install"))
+        .unwrap_or_else(|| std::env::temp_dir().join("waywallen-plugin-updates"))
+}
+
+fn prepare_dir(dir: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("create plugin download directory {}", dir.display()))?;
+    let metadata = std::fs::symlink_metadata(dir)?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err(Error::PluginInstallFailed(format!(
+            "plugin download directory {} is not a plain directory",
+            dir.display()
+        )));
+    }
+    // Somebody else's directory could be replaced while we write into it.
+    let owned = std::os::unix::fs::MetadataExt::uid(&metadata) == nix_uid();
+    if !owned {
+        return Err(Error::PluginInstallFailed(format!(
+            "plugin download directory {} is not owned by this user",
+            dir.display()
+        )));
+    }
+    if metadata.permissions().mode() & 0o077 != 0 {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn nix_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ArchiveSource {
+    InstalledPlugin,
+    Catalog,
+}
+
+impl ArchiveSource {
+    fn request(self, raw_url: &str) -> Result<(reqwest::Client, reqwest::Url)> {
+        let mut builder =
+            reqwest::Client::builder().user_agent("Mozilla/5.0 (X11; Linux x86_64) waywallen");
+        let url = match self {
+            // Updates of an already installed plugin keep the behaviour they
+            // had: a publisher's archive may be large and slow, and reqwest's
+            // timeout covers the whole body, not idle time.
+            Self::InstalledPlugin => reqwest::Url::parse(raw_url)
+                .with_context(|| format!("invalid plugin update URL {raw_url}"))?,
+            Self::Catalog => {
+                builder = builder
+                    .timeout(DOWNLOAD_TIMEOUT)
+                    .redirect(crate::plugin::catalog::redirect_policy());
+                crate::plugin::catalog::checked_url(raw_url).map_err(Error::PluginInstallFailed)?
+            }
+        };
+        Ok((
+            builder.build().context("build plugin download client")?,
+            url,
+        ))
+    }
+}
+
 pub(super) async fn download_archive(
     info: &PluginUpdateInfo,
+    source: ArchiveSource,
     reporter: crate::tasks::ProgressReporter,
 ) -> Result<PathBuf> {
-    let tmp_dir = std::env::temp_dir().join("waywallen-plugin-updates");
-    tokio::fs::create_dir_all(&tmp_dir).await?;
+    let tmp_dir = download_dir();
+    prepare_dir(&tmp_dir)?;
     let unique = uuid::Uuid::new_v4();
     let part = tmp_dir.join(format!("{unique}.part"));
     let archive = tmp_dir.join(format!("{unique}.zip"));
-    let result = download_archive_inner(info, &part, &archive, reporter).await;
+    let result = download_archive_inner(info, source, &part, &archive, reporter).await;
     if result.is_err() {
         let _ = tokio::fs::remove_file(&part).await;
         let _ = tokio::fs::remove_file(&archive).await;
@@ -27,17 +106,15 @@ pub(super) async fn download_archive(
 
 async fn download_archive_inner(
     info: &PluginUpdateInfo,
+    source: ArchiveSource,
     part: &Path,
     archive: &Path,
     reporter: crate::tasks::ProgressReporter,
 ) -> Result<PathBuf> {
     let expected = normalize_sha256(&info.sha256)?;
-    let client = reqwest::Client::builder()
-        .user_agent("Mozilla/5.0 (X11; Linux x86_64) waywallen")
-        .build()
-        .context("build plugin update download client")?;
+    let (client, url) = source.request(&info.zip_url)?;
     let response = client
-        .get(&info.zip_url)
+        .get(url)
         .send()
         .await
         .with_context(|| format!("download plugin update {}", info.zip_url))?
@@ -45,16 +122,30 @@ async fn download_archive_inner(
         .with_context(|| format!("download plugin update response {}", info.zip_url))?;
     let total = response.content_length();
     let mut stream = response.bytes_stream();
-    let mut file = tokio::fs::File::create(part).await?;
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(part)?;
+    }
+    let mut file = tokio::fs::OpenOptions::new().write(true).open(part).await?;
     let mut hasher = Sha256::new();
     let mut received = 0u64;
 
     reporter.report(0.10, "");
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.context("download plugin update chunk")?;
+        received = received.saturating_add(chunk.len() as u64);
+        if received > MAX_PACKAGE_BYTES {
+            return Err(Error::PluginInstallFailed(format!(
+                "plugin '{}' package exceeds {MAX_PACKAGE_BYTES} bytes",
+                info.plugin_id
+            )));
+        }
         file.write_all(&chunk).await?;
         hasher.update(&chunk);
-        received = received.saturating_add(chunk.len() as u64);
         let progress = total
             .filter(|total| *total > 0)
             .map(|total| received as f32 / total as f32)
@@ -96,6 +187,13 @@ fn hex_lower(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_catalog_downloads_require_a_listed_host() {
+        let url = "https://publisher.example.invalid/plugin.zip";
+        assert!(super::ArchiveSource::InstalledPlugin.request(url).is_ok());
+        assert!(super::ArchiveSource::Catalog.request(url).is_err());
+    }
+
     use super::*;
 
     #[test]
