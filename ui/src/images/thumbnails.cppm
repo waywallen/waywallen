@@ -73,6 +73,8 @@ constexpr vui::ImageReadOptions thumbnail_options {
 constexpr auto local_thumbnail_options() -> vui::ImageReadOptions {
     auto options = thumbnail_options;
     options.max_encoded_bytes = 256 * 1024 * 1024;
+    // A 4096x4096 WebP needs 64 MiB for RGBA plus the VP8 decoder's YUV planes.
+    options.max_working_bytes = 128 * 1024 * 1024;
     options.max_source_pixels = 256 * 1024 * 1024;
     options.max_png_image_bytes = 1024 * 1024 * 1024;
     return options;
