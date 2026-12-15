@@ -254,7 +254,6 @@ auto selector_chip(String label, cx::NodeRef anchor, DialogState dialog, Dialog 
                    .enabled = enabled,
                    .content_padding = Some(vui::Insets { 12, 0, 8, 0 }),
                    .spacing = Some(Scalar(4)),
-                   .minimum_interactive_size = Some(Scalar(32)),
                    .trailing = Some(mat::ChipSlot { [](const mat::ChipContentScope &scope) {
                        return dropdown_mark(scope.icon_size, scope.color);
                    } }),

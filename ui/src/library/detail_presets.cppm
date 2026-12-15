@@ -426,7 +426,6 @@ auto wallpaper_preset_trigger(const WallpaperPresetMenu &menu, cx::State<bool> e
                 } },
                 .enabled = menu.enabled,
                 .spacing = Some(Scalar(4)),
-                .minimum_interactive_size = Some(Scalar(32)),
                 .trailing = Some(mat::ChipSlot { [](const mat::ChipContentScope &scope) {
                     return icons::render(icons::arrow_drop_down(), scope.icon_size, scope.color);
                 } }),

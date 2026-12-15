@@ -187,6 +187,7 @@ auto resolve_theme(const AppearancePreferences &preferences, const SystemAppeara
                       (preferences.theme == ThemePreference::System && desktop.dark &&
                        *desktop.dark);
     auto theme = dark ? mat::dark_theme() : mat::light_theme();
+    theme.minimum_interactive_size = 32;
     auto rgb = default_accent_rgb;
     if (preferences.accent == AccentPreference::Custom)
         rgb = preferences.accent_rgb;

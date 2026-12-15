@@ -100,7 +100,6 @@ auto target_choices(TargetSnapshot::Ptr snapshot, bool enabled, const DetailPage
             .selected = selected_targets.all,
             .on_click = inputs.select_all_targets,
             .enabled = enabled,
-            .minimum_interactive_size = Some(Scalar(32)),
             .show_selection_indicator = true,
         }),
     });
@@ -120,7 +119,6 @@ auto target_choices(TargetSnapshot::Ptr snapshot, bool enabled, const DetailPage
                     toggle(key.as_str());
                 } },
             .enabled = enabled,
-            .minimum_interactive_size = Some(Scalar(32)),
             .show_selection_indicator = true,
             .trailing = Some(rstd::move(trailing)),
         });
@@ -164,7 +162,6 @@ auto renderer_choices(RendererPluginsSnapshot::Ptr plugins, ref<str> type, cx::S
                            .on_click = mat::ClickAction { [choice, name = candidate.name.clone()] {
                                (void)choice.set(name.clone());
                            } },
-                           .minimum_interactive_size = Some(Scalar(32)),
                            .show_selection_indicator = true,
                        })
                        .key(key));

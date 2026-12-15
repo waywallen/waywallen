@@ -315,7 +315,6 @@ auto select_chip(String text, u64 key, MenuKind kind, MenuState state, bool enab
                        (void)state.set(Some(RuleMenu(open)));
                    } },
                    .enabled = enabled,
-                   .minimum_interactive_size = Some(Scalar(32)),
                })
         .reference(anchor)
         .style(NodeStyleBuilder {}.max_width(width).vertical(Alignment::Center).build());
@@ -339,7 +338,6 @@ auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool ena
                                        (void)editing.set(true);
                                    } },
                                    .enabled = enabled,
-                                   .minimum_interactive_size = Some(Scalar(32)),
                                })
             .style(NodeStyleBuilder {}.max_width(width).build());
     }
@@ -383,7 +381,6 @@ auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool ena
                                } },
                                .enabled = enabled,
                                .content_padding = Some(vui::Insets { 12, 0, 0, 0 }),
-                               .minimum_interactive_size = Some(Scalar(32)),
                                .content = Some(rstd::move(content)),
                            })
         .style(NodeStyleBuilder {}.max_width(width).build());

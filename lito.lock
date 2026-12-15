@@ -613,7 +613,7 @@ dependencies = [
 [[packages]]
 name = "vui-material3"
 version = "0.1.1"
-source = "git+https://github.com/vecren/vui-material3.git#9c906ee90eb18d87f9200ec2ba539871c3d03e39"
+source = "git+https://github.com/vecren/vui-material3.git#10f10eab8df5ecb5a46fc9a943f34b15ce18469e"
 dependencies = [
   "licolor",
   "rstd-macro",
