@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:images.thumbnail_http;
+import :images.thumbnail_types;
 import ncrequest;
 import lifetchto;
 import rstd;
@@ -12,15 +13,7 @@ using rstd::sync::Arc;
 using rstd::time::Duration;
 
 export namespace waywallen::vui_ui {
-using ThumbnailHttpHeader = vui::ImageHttpHeader;
-using ThumbnailResourceVersion = vui::ImageHttpVersion;
 using ThumbnailHttpResponse = vui::ImageHttpResponse;
-
-auto thumbnail_http_url(ref<str> url) -> bool { return vui::image_http_url(url); }
-
-auto thumbnail_public_cacheable(ref<str> url, slice<ThumbnailHttpHeader> headers) -> bool {
-    return vui::image_http_public_cacheable(url, headers);
-}
 
 auto make_thumbnail_http(RuntimeHandle runtime, Option<Arc<rstd::dyn<lifetchto::http::CacheStore>>> store = {})
     -> Option<Arc<ncrequest::Session>> {

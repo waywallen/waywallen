@@ -1,5 +1,5 @@
 export module waywallen.vui_ui:images.thumbnail_request;
-export import :images.thumbnail_http;
+export import :images.thumbnail_types;
 import rstd;
 import vui;
 
@@ -7,6 +7,12 @@ using namespace rstd::prelude;
 using namespace rstd::literals;
 
 namespace waywallen::vui_ui {
+export auto thumbnail_http_url(ref<str> url) -> bool { return vui::image_http_url(url); }
+
+export auto thumbnail_public_cacheable(ref<str> url, slice<ThumbnailHttpHeader> headers) -> bool {
+    return vui::image_http_public_cacheable(url, headers);
+}
+
 inline constexpr vui::Index thumbnail_extent = 512;
 inline constexpr usize thumbnail_byte_limit { thumbnail_extent * thumbnail_extent * 4 };
 
@@ -56,7 +62,8 @@ auto extent_bucket(vui::Scalar pixels) -> vui::Index {
     return thumbnail_extent;
 }
 
-export enum class ThumbnailResource { Image, Timeline };
+export enum class ThumbnailResource { Image,
+                                      Timeline };
 
 export class ThumbnailRequest {
     struct Sources {

@@ -1,6 +1,5 @@
 export module waywallen.vui_ui:library.detail_description;
 import :images.thumbnails;
-import :images.thumbnail_decode;
 import :l10n.library;
 import :library.description_markup;
 import rstd;

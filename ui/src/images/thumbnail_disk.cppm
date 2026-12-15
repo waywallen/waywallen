@@ -18,25 +18,6 @@ using rstd::async::coro;
 namespace waywallen::vui_ui {
 export using ThumbnailDiskCache = lifetchto::http::DiskCache;
 
-export enum class ThumbnailCacheNotice { None,
-                                         Cleared,
-                                         Failed };
-
-export template <unsigned DefaultMiB>
-struct ThumbnailCacheView {
-    u64 bytes_used {};
-    u32 maximum_mib { DefaultMiB };
-    bool available {}, busy {};
-
-    auto operator==(const ThumbnailCacheView &) const -> bool = default;
-};
-
-export template <class View>
-struct ThumbnailCacheUpdate {
-    View view;
-    ThumbnailCacheNotice notice { ThumbnailCacheNotice::None };
-};
-
 namespace {
 auto open_cache_dir(const Dir &parent, ref<str> name) -> Option<Dir> {
     auto path = PathBuf::from(name);

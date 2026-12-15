@@ -1,7 +1,6 @@
 export module waywallen.vui_ui:ui.rich_text;
 import :desktop.external_link;
 import :images.thumbnails;
-import :images.thumbnail_decode;
 import rstd;
 import vui.material3;
 import vui.rich_text;

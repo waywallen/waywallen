@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:images.thumbnail_local;
+import :images.thumbnail_cache;
 import :images.thumbnail_disk;
 import :images.thumbnail_jpeg;
 import :images.thumbnail_request;
@@ -22,10 +23,6 @@ using rstd::sync::atomic::Atomic;
 using rstd::sync::atomic::Ordering;
 
 namespace waywallen::vui_ui {
-export using LocalThumbnailCacheNotice = ThumbnailCacheNotice;
-export using LocalThumbnailCacheView = ThumbnailCacheView<local_cache_default_mib.to_primitive()>;
-export using LocalThumbnailCacheUpdate = ThumbnailCacheUpdate<LocalThumbnailCacheView>;
-
 namespace {
 auto reduced_thumbnail(const vui::DecodedImage &frame) -> bool {
     return frame.intrinsic_width >= frame.image.width() && frame.intrinsic_height >= frame.image.height() &&

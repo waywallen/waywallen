@@ -1,9 +1,6 @@
 export module waywallen.vui_ui:images.thumbnails;
 export import :images.thumbnail_request;
-export import :images.thumbnail_local;
-import :images.thumbnail_disk;
-import :images.thumbnail_decode;
-import :settings.disk_cache_preferences;
+export import :images.thumbnail_cache;
 import rstd;
 import vui.compose;
 import vui;
@@ -37,10 +34,6 @@ export struct ThumbnailPresentation {
                  animated };
     }
 };
-
-export using NetworkThumbnailCacheView = ThumbnailCacheView<network_cache_default_mib.to_primitive()>;
-export using NetworkThumbnailCacheNotice = ThumbnailCacheNotice;
-export using NetworkThumbnailCacheUpdate = ThumbnailCacheUpdate<NetworkThumbnailCacheView>;
 } // namespace waywallen::vui_ui
 
 template <>

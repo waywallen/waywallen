@@ -2,7 +2,7 @@ export module waywallen.vui_ui:discover.detail_feed;
 import :backend.transport;
 import :backend.plugin_translation;
 import :discover.model;
-import :images.thumbnail_http;
+import :images.thumbnail_types;
 import rstd;
 import vui;
 import waywallen.control;

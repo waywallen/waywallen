@@ -2,6 +2,7 @@ module;
 #include <fcntl.h>
 
 export module waywallen.vui_ui:images.thumbnail_decode;
+import :images.thumbnail_types;
 import lihttpto;
 import rstd;
 import vui;
@@ -14,7 +15,6 @@ using rstd::path::PathBuf;
 using rstd::sync::Arc;
 using rstd::sync::atomic::Atomic;
 using rstd::sync::atomic::Ordering;
-using rstd::time::Duration;
 using rstd::time::SystemTime;
 
 namespace waywallen::vui_ui {
@@ -42,14 +42,6 @@ export struct LocalThumbnailVersion {
         identity.push_str(rstd::format("|{}:{}:{}:{}.{}", device, inode, size, time.seconds, time.nanoseconds));
     }
     auto operator==(const LocalThumbnailVersion &) const -> bool = default;
-};
-
-export struct DecodedThumbnail {
-    vui::ImageData image;
-    u32 intrinsic_width;
-    u32 intrinsic_height;
-    bool animated {};
-    Duration duration;
 };
 
 using Stage = vui::ImageReadStage;

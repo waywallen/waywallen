@@ -3,6 +3,7 @@ import :window;
 import :window.shell;
 import :backend.connection;
 import :backend.plugin_translation;
+import :backend.plugin_translation_feed;
 import :backend.renderer_plugins;
 import :desktop.external_link;
 import :desktop.file_picker;

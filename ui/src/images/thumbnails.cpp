@@ -1,6 +1,7 @@
 module waywallen.vui_ui;
 import :images.thumbnails;
 import :images.thumbnail_request;
+import :images.thumbnail_http;
 import :images.thumbnail_local;
 import :images.thumbnail_disk;
 import :images.thumbnail_decode;
