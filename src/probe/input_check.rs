@@ -2,6 +2,40 @@ use super::stat::{self, Dependency};
 use crate::error::{Error, Result};
 use crate::model::repo;
 
+pub(super) async fn cache_hit(
+    state: &repo::ProbeState,
+    kind: &str,
+    root: &Dependency,
+) -> Result<bool> {
+    let Some(signature) = &state.signature else {
+        return Ok(false);
+    };
+    if state.input_kind != kind || state.status.is_none() {
+        return Ok(false);
+    }
+    let Ok(mut saved) = serde_json::from_str::<Vec<Dependency>>(&state.dependencies) else {
+        return Ok(false);
+    };
+    let Some(index) = saved.iter().position(|d| d.path == root.path) else {
+        return Ok(false);
+    };
+    if !stat::valid_signature(kind, &saved, signature)
+        || saved.swap_remove(index).cache_key() != root.cache_key()
+    {
+        return Ok(false);
+    }
+    if saved.is_empty() {
+        return Ok(true);
+    }
+    tokio::task::spawn_blocking(move || {
+        saved
+            .iter()
+            .all(|d| d.cache_key() == stat::snapshot(&d.path).cache_key())
+    })
+    .await
+    .map_err(|e| Error::Internal(e.into()))
+}
+
 pub async fn inputs_changed(
     db: &sea_orm::DatabaseConnection,
     probe: &super::media::ProbeService,
@@ -32,15 +66,7 @@ pub async fn inputs_changed(
         let Some(state) = states.remove(&entry.item_id) else {
             return Ok(true);
         };
-        let dependencies: Vec<Dependency> =
-            serde_json::from_str(&state.dependencies).unwrap_or_default();
-        if dependencies.is_empty() || state.signature.is_none() || state.input_kind != kind {
-            return Ok(true);
-        }
-        let current = tokio::task::spawn_blocking(move || stat::current(&dependencies))
-            .await
-            .map_err(|e| Error::Internal(e.into()))?;
-        if state.signature.as_deref() != Some(stat::signature(&kind, &current).as_str()) {
+        if !cache_hit(&state, &kind, &root).await? {
             return Ok(true);
         }
     }

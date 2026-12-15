@@ -20,8 +20,8 @@ pub struct RemoteDownloadTransfer {
 /// Transient process-wide notifications.
 #[derive(Debug, Clone)]
 pub enum GlobalEvent {
-    /// Source plugins finished loading and the initial DB sync ran.
-    /// Dependent startup work can now read source/plugin state.
+    /// Source plugins finished loading and the initial scan, including media
+    /// probing, has finished or was skipped.
     SourcesReady,
     /// At least one display has registered with the router and is
     /// available to wallpaper assignment.
@@ -107,9 +107,21 @@ pub enum GlobalEvent {
 
 pub struct EventBus {
     bus: broadcast::Sender<GlobalEvent>,
+    wallpaper_recall: watch::Sender<bool>,
     sources_ready: watch::Sender<bool>,
     display_ready: watch::Sender<bool>,
     daemon_ready: watch::Sender<bool>,
+}
+
+pub(crate) async fn wait_until_ready(
+    mut ready: watch::Receiver<bool>,
+    shutdown: &mut watch::Receiver<bool>,
+) -> bool {
+    tokio::select! {
+        biased;
+        _ = shutdown.wait_for(|v| *v) => false,
+        result = ready.wait_for(|v| *v) => result.is_ok(),
+    }
 }
 
 impl Default for EventBus {
@@ -121,11 +133,13 @@ impl Default for EventBus {
 impl EventBus {
     pub fn with_capacity(cap: usize) -> Self {
         let (bus, _) = broadcast::channel(cap);
+        let (wallpaper_recall, _) = watch::channel(false);
         let (sources_ready, _) = watch::channel(false);
         let (display_ready, _) = watch::channel(false);
         let (daemon_ready, _) = watch::channel(false);
         Self {
             bus,
+            wallpaper_recall,
             sources_ready,
             display_ready,
             daemon_ready,
@@ -139,6 +153,8 @@ impl EventBus {
         // fail because we drop the initial receiver immediately.
         match &e {
             GlobalEvent::SourcesReady => {
+                // Also release recall if the scan was skipped or failed before sync.
+                self.allow_wallpaper_recall();
                 self.sources_ready.send_replace(true);
             }
             GlobalEvent::DisplayReady => {
@@ -160,6 +176,15 @@ impl EventBus {
     /// transient events from sites without an EventBus reference.
     pub fn sender(&self) -> broadcast::Sender<GlobalEvent> {
         self.bus.clone()
+    }
+
+    pub(crate) fn allow_wallpaper_recall(&self) {
+        self.wallpaper_recall
+            .send_if_modified(|ready| !std::mem::replace(ready, true));
+    }
+
+    pub(crate) fn watch_wallpaper_recall(&self) -> watch::Receiver<bool> {
+        self.wallpaper_recall.subscribe()
     }
 
     pub fn watch_sources_ready(&self) -> watch::Receiver<bool> {
@@ -193,9 +218,22 @@ mod tests {
     use std::time::Duration;
 
     #[tokio::test]
+    async fn startup_shutdown_takes_priority_over_recall() {
+        let bus = EventBus::default();
+        let (stop, mut shutdown) = watch::channel(false);
+        let waiting = wait_until_ready(bus.watch_wallpaper_recall(), &mut shutdown);
+        tokio::pin!(waiting);
+        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+        stop.send_replace(true);
+        bus.publish(GlobalEvent::SourcesReady);
+        assert!(!waiting.await);
+    }
+
+    #[tokio::test]
     async fn phase_marker_is_latched_for_late_subscribers() {
         let bus = EventBus::default();
         bus.publish(GlobalEvent::SourcesReady);
+        assert!(*bus.watch_wallpaper_recall().borrow());
         let mut rx = bus.watch_sources_ready();
         // Late subscribe still sees the latched value immediately —
         // wait_for returns the borrowed-ref or, if the value already

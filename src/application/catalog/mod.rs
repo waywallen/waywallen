@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 
+use super::scan::Scope;
 use crate::catalog::entry::WallpaperEntry;
 use crate::error::{Error, Result};
 use crate::model::{repo, sync};
@@ -195,28 +196,19 @@ pub async fn refresh_source_plugins(app: &Arc<DaemonContext>) {
     *app.source_plugins.write().await = plugins;
 }
 
+pub(crate) async fn refresh_initial_sources(app: &Arc<DaemonContext>) -> Result<usize> {
+    app.scans.request(app, Scope::Startup).await
+}
+
 pub async fn refresh_sources(app: &Arc<DaemonContext>) -> Result<usize> {
-    refresh_selected_sources(app, None).await
+    app.scans.request(app, Scope::All).await
 }
 
 async fn refresh_source(app: &Arc<DaemonContext>, name: &str) -> Result<usize> {
-    refresh_selected_sources(app, Some(name)).await
+    app.scans.request(app, Scope::Source(name.to_owned())).await
 }
 
-async fn refresh_selected_sources(
-    app: &Arc<DaemonContext>,
-    selected: Option<&str>,
-) -> Result<usize> {
-    let scope = selected.map_or(super::scan::Scope::All, |name| {
-        super::scan::Scope::Source(name.to_owned())
-    });
-    app.scans.request(app, scope).await
-}
-
-pub(super) async fn run_scan_pass(
-    app: &Arc<DaemonContext>,
-    scope: super::scan::Scope,
-) -> Result<usize> {
+pub(super) async fn run_scan_pass(app: &Arc<DaemonContext>, scope: Scope) -> Result<usize> {
     let _scan = app.scan_mutation.lock().await;
     let _invalidate = super::wallpaper_query::InvalidateOnDrop(app.wallpaper_changes.clone());
     use std::sync::atomic::Ordering;
@@ -241,14 +233,13 @@ pub(super) async fn run_scan_pass(
     }
     let _guard = StatusGuard(app);
     let result = match scope {
-        super::scan::Scope::All => refresh_sources_inner(app, None).await,
-        super::scan::Scope::Source(name) => refresh_sources_inner(app, Some(&name)).await,
-        super::scan::Scope::Metadata => {
+        Scope::Metadata => {
             match crate::probe::task::run_pending(&app.db, app.probe.clone()).await {
                 Ok(_) => repo::list_items_all(&app.db).await.map(|items| items.len()),
                 Err(error) => Err(error),
             }
         }
+        scope => refresh_sources_inner(app, scope).await,
     };
 
     app.queue.lock().await.reset_shuffle_round();
@@ -268,12 +259,12 @@ pub(super) async fn run_scan_pass(
 }
 
 pub async fn notify_wallpaper_db_changed(app: &Arc<DaemonContext>, _count: usize) {
-    if let Err(error) = app.scans.request(app, super::scan::Scope::Metadata).await {
+    if let Err(error) = app.scans.request(app, Scope::Metadata).await {
         log::error!("post-change media probe failed: {error:#}");
     }
 }
 
-async fn refresh_sources_inner(app: &Arc<DaemonContext>, selected: Option<&str>) -> Result<usize> {
+async fn refresh_sources_inner(app: &Arc<DaemonContext>, scope: Scope) -> Result<usize> {
     let scan_id = repo::next_scan_id(&app.db).await?;
     let libs_by_plugin = libraries_by_plugin_name(&app.db).await?;
 
@@ -290,13 +281,13 @@ async fn refresh_sources_inner(app: &Arc<DaemonContext>, selected: Option<&str>)
     // A failing source plugin must not discard what the others found, so the
     // scan error is carried alongside the snapshot and only surfaced once the
     // successful entries have been synced.
-    let selected_owned = selected.map(str::to_owned);
+    let scan_scope = scope.clone();
     let (snapshot, scan_error, successful): (
         Vec<WallpaperEntry>,
         Option<Error>,
         std::collections::HashSet<String>,
     ) = tokio::task::spawn_blocking(move || {
-        let (scan_error, successful) = if let Some(name) = selected_owned {
+        let (scan_error, successful) = if let Scope::Source(name) = scan_scope {
             let error = handle
                 .block_on(
                     source_mgr.scan_source(
@@ -389,7 +380,7 @@ async fn refresh_sources_inner(app: &Arc<DaemonContext>, selected: Option<&str>)
     // Scan results are now persisted in the DB (the read source of
     // truth); only the source-plugin list is cached in memory.
     let count = snapshot.len();
-    if selected.is_none() {
+    if !matches!(scope, Scope::Source(_)) {
         for discover in app.source_manager.discover_sources()? {
             if !plugins.iter().any(|source| source.name == discover.name) {
                 probe_sources.insert(discover.name);
@@ -397,24 +388,78 @@ async fn refresh_sources_inner(app: &Arc<DaemonContext>, selected: Option<&str>)
         }
     }
     *app.source_plugins.write().await = plugins;
-    if let Err(error) =
-        crate::probe::task::run_sources(&app.db, app.probe.clone(), Some(&probe_sources)).await
-    {
-        failures.push(format!("{error:#}"));
-    }
-
     if let Some(e) = scan_error {
         failures.push(format!("{e:#}"));
+    }
+
+    let probe = crate::probe::task::run_sources(&app.db, app.probe.clone(), Some(&probe_sources));
+    finish_source_scan(scope, &app.events, probe, failures).await?;
+    Ok(count)
+}
+
+async fn finish_source_scan(
+    scope: Scope,
+    events: &crate::events::EventBus,
+    probe: impl std::future::Future<Output = Result<crate::probe::task::ProbeStats>>,
+    mut failures: Vec<String>,
+) -> Result<()> {
+    if scope == Scope::Startup {
+        events.allow_wallpaper_recall();
+    }
+    if let Err(error) = probe.await {
+        failures.push(format!("{error:#}"));
     }
     if !failures.is_empty() {
         return Err(Error::Internal(anyhow!(failures.join("; "))));
     }
-    Ok(count)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn startup_recall_can_run_while_the_probe_is_pending() {
+        let events = crate::events::EventBus::default();
+        let (_stop, mut shutdown) = tokio::sync::watch::channel(false);
+        let recall =
+            crate::events::wait_until_ready(events.watch_wallpaper_recall(), &mut shutdown);
+        tokio::pin!(recall);
+        assert!(futures_util::poll!(recall.as_mut()).is_pending());
+
+        let (release, blocked) = tokio::sync::oneshot::channel();
+        let probe = async { blocked.await.unwrap() };
+        let scan = finish_source_scan(Scope::Startup, &events, probe, Vec::new());
+        tokio::pin!(scan);
+        assert!(futures_util::poll!(scan.as_mut()).is_pending());
+        assert_eq!(futures_util::poll!(recall), std::task::Poll::Ready(true));
+        let late = events.watch_wallpaper_recall();
+        assert!(*late.borrow());
+        assert!(!events.is_sources_ready());
+
+        release.send(Ok(Default::default())).unwrap();
+        scan.await.unwrap();
+        events.publish(crate::events::GlobalEvent::SourcesReady);
+        assert!(events.is_sources_ready());
+        assert!(!late.has_changed().unwrap());
+    }
+
+    #[tokio::test]
+    async fn manual_scan_preserves_errors_without_releasing_recall() {
+        let events = crate::events::EventBus::default();
+        let error = finish_source_scan(
+            Scope::All,
+            &events,
+            async { Err(Error::Internal(anyhow!("probe failed"))) },
+            vec!["source failed".into()],
+        )
+        .await
+        .unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("source failed") && message.contains("probe failed"));
+        assert!(!*events.watch_wallpaper_recall().borrow());
+    }
 
     #[test]
     fn scan_deduplicates_library_aliases_and_preserves_first_path() {

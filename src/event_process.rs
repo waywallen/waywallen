@@ -17,34 +17,23 @@ struct RecallKey {
     canvas_id: Option<String>,
 }
 
-/// Spawn the dispatcher. `restore_last` mirrors `cli.restore_last` —
-/// when false the wallpaper-recall watcher is never started even
+/// Start the notification dispatcher and optional per-display recall.
 pub fn spawn(state: Arc<DaemonContext>, restore_last: bool) {
     // Subscribe before submitting the task so publishers cannot win the
     // scheduler race and lose a transient event during startup.
     let mut bus = state.events.subscribe();
+    if restore_last {
+        spawn_wallpaper_recall(state.clone());
+    }
     let tasks_h = state.tasks.clone();
     tasks_h.spawn_async(
         tasks::TaskKind::Service,
         "service/event-process",
         async move {
-            let mut recall_started = !restore_last;
             let mut shutdown = state.shutdown_subscribe();
-
-            if !recall_started && state.events.is_sources_ready() {
-                spawn_wallpaper_recall(state.clone());
-                recall_started = true;
-            }
-
             loop {
                 tokio::select! {
                     event = bus.recv() => match event {
-                        Ok(GlobalEvent::SourcesReady) => {
-                            if !recall_started {
-                                spawn_wallpaper_recall(state.clone());
-                                recall_started = true;
-                            }
-                        }
                         Ok(GlobalEvent::DisplayConnectionFailed {
                             client_name,
                             reason,
@@ -67,10 +56,6 @@ pub fn spawn(state: Arc<DaemonContext>, restore_last: bool) {
                         Ok(_) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                             crate::system::tray::dbusmenu::notify_menu_changed(&state).await;
-                            if !recall_started && state.events.is_sources_ready() {
-                                spawn_wallpaper_recall(state.clone());
-                                recall_started = true;
-                            }
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => return Ok(()),
                     },
@@ -93,8 +78,7 @@ fn display_connection_notification_body(client_name: &str, reason: &str) -> Stri
     }
 }
 
-/// Long-lived watcher: re-apply each display's persisted wallpaper as
-/// it becomes visible. Spawned by the dispatcher when `SourcesReady`
+/// Re-apply each display's persisted wallpaper once its entry is available.
 fn spawn_wallpaper_recall(state: Arc<DaemonContext>) {
     let tasks_h = state.tasks.clone();
     tasks_h.spawn_async(
@@ -108,11 +92,16 @@ fn spawn_wallpaper_recall(state: Arc<DaemonContext>) {
             // select loop has a real deadline to wait on without an
             const IDLE_PARK: Duration = Duration::from_secs(3600);
 
+            let mut shutdown = state.shutdown_subscribe();
+            let ready = state.events.watch_wallpaper_recall();
+            if !crate::events::wait_until_ready(ready, &mut shutdown).await {
+                return Ok(());
+            }
+
             let mut seen: HashSet<scheduler::DisplayId> = HashSet::new();
             let mut pending: HashMap<RecallKey, (tokio::time::Instant, Vec<scheduler::DisplayId>)> =
                 HashMap::new();
             let mut events_rx = state.router.subscribe_events();
-            let mut shutdown = state.shutdown_subscribe();
 
             // Initial sweep of already-registered displays.
             for snap in state.router.snapshot_displays().await {

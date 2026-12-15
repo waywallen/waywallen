@@ -500,12 +500,11 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
                     .unwrap_or(false);
                 if skip_refresh {
                     log::debug!("no libraries configured; skipping initial source refresh");
-                } else if let Err(e) = application::refresh_sources(&state_for_task).await {
+                } else if let Err(e) = application::refresh_initial_sources(&state_for_task).await {
                     log::warn!("initial source refresh failed: {e:#}");
                 }
 
-                // Sources and initial DB sync are done; publish the latched
-                // marker for external observers.
+                // Smart playlists need the probe results, including dimensions.
                 state_for_task
                     .events
                     .publish(events::GlobalEvent::SourcesReady);

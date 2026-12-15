@@ -1,4 +1,4 @@
-use super::{media::ProbeService, task};
+use super::{media::ProbeService, stat, task};
 use crate::model::{repo, sync};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -44,6 +44,7 @@ for line in sys.stdin:
         continue
     if data == b'changing':
         with open(path,'wb') as output: output.write(b'image')
+    if data == b'remounted': deps[0]['device'] ^= 1
     time.sleep(0.05)
     result=dict(event='result',request_id=j['request_id'],dependencies=deps,selected_path=path)
     if data.startswith(b'bad'):
@@ -104,14 +105,11 @@ async fn seed_typed(
 #[path = "lua_tests.rs"]
 mod lua_tests;
 
-#[tokio::test]
-async fn prepared_program_keys_are_stable_and_provider_replacements_are_detected() {
-    let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("probe.lua"), "return 1").unwrap();
-    let program = Arc::new(
+fn scene_program(root: &std::path::Path, id: &str) -> Arc<super::program::Program> {
+    Arc::new(
         super::program::Program::open(
-            "test",
-            root.path(),
+            id,
+            root,
             &super::program::Declaration {
                 entry: "probe.lua".into(),
                 version: 1,
@@ -120,7 +118,14 @@ async fn prepared_program_keys_are_stable_and_provider_replacements_are_detected
             &["probe.lua".into()],
         )
         .unwrap(),
-    );
+    )
+}
+
+#[tokio::test]
+async fn prepared_program_keys_are_stable_and_provider_replacements_are_detected() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("probe.lua"), "return 1").unwrap();
+    let program = scene_program(root.path(), "test");
     let service = ProbeService::with_tool(None);
     service.replace_programs([("test".into(), program.clone())].into());
     let first = service.prepare_programs().await.unwrap();
@@ -213,6 +218,136 @@ async fn input_versions_cache_success_and_failure_across_rescans() {
             .count(),
         3
     );
+}
+
+fn legacy_signature(kind: &str, sorted: &[stat::Dependency]) -> String {
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(&(1, kind, sorted)).unwrap();
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+#[tokio::test]
+async fn probe_cache_reuses_legacy_and_current_results_after_remount() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("image.png");
+    let sidecar = root.path().join("sidecar");
+    let optional = root.path().join("thumbnail");
+    std::fs::write(&path, b"good").unwrap();
+    std::fs::write(&sidecar, b"metadata").unwrap();
+    let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
+    let db = crate::model::connect_url("sqlite::memory:").await.unwrap();
+    let id = seed(&db, root.path(), "image.png", "").await;
+    task::run_pending(&db, service.clone()).await.unwrap();
+    let mut state = repo::probe_state(&db, id).await.unwrap().unwrap();
+    let mut saved = [&path, &sidecar, &optional].map(|p| stat::snapshot(p.to_str().unwrap()));
+    let current = stat::signature(&state.input_kind, &saved);
+    for dependency in &mut saved {
+        dependency.device = dependency.device.map(|dev| dev ^ 1);
+    }
+    assert_eq!(current, stat::signature(&state.input_kind, &saved));
+    let legacy = legacy_signature(&state.input_kind, &saved);
+    saved.reverse();
+    state.dependencies = serde_json::to_string(&saved).unwrap();
+    state.attempted_at = Some(1);
+    for signature in [legacy, current] {
+        state.signature = Some(signature);
+        repo::save_probe(&db, &state).await.unwrap();
+        assert!(!task::inputs_changed(&db, &service).await.unwrap());
+        let stats = task::run_pending(&db, service.clone()).await.unwrap();
+        assert_eq!(stats.media_probed, 0);
+        let after = repo::probe_state(&db, id).await.unwrap().unwrap();
+        assert_eq!(after.signature, state.signature);
+        assert_eq!(after.attempted_at, state.attempted_at);
+    }
+    std::fs::write(&optional, b"image").unwrap();
+    assert!(task::inputs_changed(&db, &service).await.unwrap());
+    std::fs::remove_file(&optional).unwrap();
+    std::fs::remove_file(&sidecar).unwrap();
+    assert!(task::inputs_changed(&db, &service).await.unwrap());
+    assert_eq!(
+        task::run_pending(&db, service).await.unwrap().media_probed,
+        1
+    );
+}
+
+#[tokio::test]
+async fn probe_cache_distinguishes_lua_remount_from_program_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let script = root.path().join("probe.lua");
+    let scene = root.path().join("scene.pkg");
+    std::fs::write(&script, "return 1").unwrap();
+    std::fs::write(&scene, b"scene").unwrap();
+    let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
+    service.replace_programs([("image".into(), scene_program(root.path(), "test"))].into());
+    let db = crate::model::connect_url("sqlite::memory:").await.unwrap();
+    let id = seed_typed(&db, root.path(), "scene.pkg", "", "scene").await;
+    task::run_pending(&db, service.clone()).await.unwrap();
+    let mut state = repo::probe_state(&db, id).await.unwrap().unwrap();
+    assert!(state.input_kind.starts_with("lua:"));
+    let mut saved = [&script, &scene].map(|p| stat::snapshot(p.to_str().unwrap()));
+    saved[0].device = saved[0].device.map(|dev| dev ^ 1);
+    state.signature = Some(legacy_signature(&state.input_kind, &saved));
+    state.dependencies = serde_json::to_string(&saved).unwrap();
+    repo::save_probe(&db, &state).await.unwrap();
+    assert!(!task::inputs_changed(&db, &service).await.unwrap());
+    let stats = task::run_pending(&db, service.clone()).await.unwrap();
+    assert_eq!(stats.media_probed, 0);
+
+    rewrite_preserving_stat(&script, b"return 2");
+    assert!(task::inputs_changed(&db, &service).await.unwrap());
+    rewrite_preserving_stat(&script, b"return 1");
+    assert!(!task::inputs_changed(&db, &service).await.unwrap());
+    service.replace_programs([("image".into(), scene_program(root.path(), "other"))].into());
+    assert!(task::inputs_changed(&db, &service).await.unwrap());
+    assert_eq!(
+        task::run_pending(&db, service).await.unwrap().media_probed,
+        1
+    );
+}
+
+#[tokio::test]
+async fn probe_cache_rejects_corrupt_snapshots_and_inode_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("image.png");
+    std::fs::write(&path, b"good").unwrap();
+    let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
+    let db = crate::model::connect_url("sqlite::memory:").await.unwrap();
+    let id = seed(&db, root.path(), "image.png", "").await;
+    task::run_pending(&db, service.clone()).await.unwrap();
+    let state = repo::probe_state(&db, id).await.unwrap().unwrap();
+    let mut invalid = state.clone();
+    invalid.signature = Some("0".repeat(64));
+    let mut malformed = state.clone();
+    malformed.dependencies = "invalid".into();
+    let mut replaced = state;
+    let mut saved = stat::snapshot(path.to_str().unwrap());
+    saved.inode = saved.inode.map(|ino| ino ^ 1);
+    replaced.signature = Some(stat::signature(
+        &replaced.input_kind,
+        std::slice::from_ref(&saved),
+    ));
+    replaced.dependencies = serde_json::to_string(&[saved]).unwrap();
+    for stale in [invalid, malformed, replaced] {
+        repo::save_probe(&db, &stale).await.unwrap();
+        assert!(task::inputs_changed(&db, &service).await.unwrap());
+        let stats = task::run_pending(&db, service.clone()).await.unwrap();
+        assert_eq!(stats.media_probed, 1);
+    }
+}
+
+#[tokio::test]
+async fn probe_cache_discards_results_if_device_changes_during_probe() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("image.png"), b"remounted").unwrap();
+    let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
+    let db = crate::model::connect_url("sqlite::memory:").await.unwrap();
+    let id = seed(&db, root.path(), "image.png", "").await;
+    assert_eq!(
+        task::run_pending(&db, service).await.unwrap().media_probed,
+        0
+    );
+    let state = repo::probe_state(&db, id).await.unwrap().unwrap();
+    assert!(state.signature.is_none() && state.attempted_at.is_none());
 }
 
 #[tokio::test]
