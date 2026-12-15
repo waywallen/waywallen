@@ -84,6 +84,7 @@ jobs:
             waywallen-*-${{ matrix.arch }}.AppImage
             waywallen-*-${{ matrix.arch }}.AppImage.zsync
             waywallen-*-${{ matrix.arch }}.debug.tar.zst
+            waywallen-*-${{ matrix.arch }}.conda-explicit.txt
 
   release:
     name: Release
@@ -119,7 +120,7 @@ jobs:
         uses: ncipollo/release-action@v1
         with:
           tag: ${{ steps.rel.outputs.tag }}
-          artifacts: release-artifacts/*.AppImage*,release-artifacts/*.debug.tar.zst
+          artifacts: release-artifacts/*.AppImage*,release-artifacts/*.debug.tar.zst,release-artifacts/*.conda-explicit.txt
           bodyFile: ${{ steps.release-notes.outputs.path }}
           immutableCreate: true
           skipIfReleaseExists: true

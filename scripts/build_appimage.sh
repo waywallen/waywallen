@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the AppImage, update metadata and separate debug symbols with Lito.
+# Build the AppImage and export its update metadata, debug symbols and Conda environment.
 set -euo pipefail
 umask 022
 
@@ -63,6 +63,7 @@ stage=$(mktemp -d "$TMPDIR/waywallen-appimage.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 export WAYWALLEN_APPIMAGE_ZSYNC="$stage/$WAYWALLEN_APPIMAGE_NAME.zsync"
 export WAYWALLEN_APPIMAGE_DEBUG="$stage/${WAYWALLEN_APPIMAGE_NAME%.AppImage}.debug.tar.zst"
+conda_explicit="$stage/${WAYWALLEN_APPIMAGE_NAME%.AppImage}.conda-explicit.txt"
 
 export XDG_CACHE_HOME=${XDG_CACHE_HOME:-$root/build/.cache}
 export CONDARC=${CONDARC:-$root/build/condarc}
@@ -95,6 +96,7 @@ else
     conda env create -p "$prefix" -f "$env_file"
 fi
 conda activate "$prefix"
+conda list --prefix "$CONDA_PREFIX" --explicit --md5 > "$conda_explicit"
 set -u
 require_commands magick zstd tar strip protoc wayland-scanner
 [[ -n "${CC:-}" && -n "${CXX:-}" ]] || fail "Conda did not activate its C/C++ compilers"
@@ -141,12 +143,18 @@ args=(--no-config --locked --profile appimage --build-dir build/appimage
 )
 info "Building and packing $WAYWALLEN_APPIMAGE_NAME using lito.lock"
 "$LITO_BIN" pack "${args[@]}" -p waywallen-ui --recipe appimage --output "$stage/$WAYWALLEN_APPIMAGE_NAME"
-outputs=("$stage/$WAYWALLEN_APPIMAGE_NAME" "$WAYWALLEN_APPIMAGE_ZSYNC" "$WAYWALLEN_APPIMAGE_DEBUG")
+outputs=(
+    "$stage/$WAYWALLEN_APPIMAGE_NAME"
+    "$WAYWALLEN_APPIMAGE_ZSYNC"
+    "$WAYWALLEN_APPIMAGE_DEBUG"
+    "$conda_explicit"
+)
 for file in "${outputs[@]}"; do
     [[ -f "$file" && -s "$file" ]] || fail "missing or empty output $file"
 done
 [[ -x "${outputs[0]}" ]] || fail "AppImage is not executable"
 mv -- "${outputs[@]}" "$root/"
 info "Build complete"
-printf 'AppImage: %s\nUpdate metadata: %s\nDebug symbols: %s\n' \
-    "$root/$WAYWALLEN_APPIMAGE_NAME" "$root/$WAYWALLEN_APPIMAGE_NAME.zsync" "$root/${WAYWALLEN_APPIMAGE_DEBUG##*/}"
+printf 'AppImage: %s\nUpdate metadata: %s\nDebug symbols: %s\nConda environment: %s\n' \
+    "$root/$WAYWALLEN_APPIMAGE_NAME" "$root/$WAYWALLEN_APPIMAGE_NAME.zsync" \
+    "$root/${WAYWALLEN_APPIMAGE_DEBUG##*/}" "$root/${conda_explicit##*/}"
