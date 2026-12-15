@@ -1,7 +1,7 @@
 local lito = require("@lito")
 local appimage = require("@lito.appimage")
 
-local output = assert(lito.env("WAYWALLEN_APPIMAGE_NAME"), "run scripts/build_appimage_lito.sh")
+local output = assert(lito.env("WAYWALLEN_APPIMAGE_NAME"), "run scripts/build_appimage.sh")
 local lib = assert(lito.env("CONDA_PREFIX")) .. "/lib"
 local display = "../build/appimage/display/release/"
 local id = "org.waywallen.waywallen"
