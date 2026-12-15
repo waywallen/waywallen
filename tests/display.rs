@@ -400,7 +400,9 @@ mod handshake {
                     assert_eq!(code, DisplayErrorCode::VersionUnsupported as u32);
                     assert!(reason.contains("not supported"), "reason={reason:?}");
                     assert!(
-                        reason.contains("You may need to update waywallen-display."),
+                        reason.contains(
+                            "Update waywallen-display, or if it is already up to date, restart your desktop shell (or log out and in)."
+                        ),
                         "reason={reason:?}"
                     );
                 }
