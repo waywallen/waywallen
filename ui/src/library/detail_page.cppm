@@ -42,6 +42,7 @@ export struct DetailPageInputs {
     WallpaperLabelInputs labels;
     cx::Action<void()> close;
     cx::Action<void()> refresh;
+    mat::ClickAction open_plugins;
     cx::Action<void()> select_all_targets;
     cx::Action<void(ref<str>)> toggle_target;
     cx::Action<void(ApplyIntent)> apply;
@@ -177,6 +178,31 @@ auto renderer_choices(RendererPluginsSnapshot::Ptr plugins, ref<str> type, cx::S
 }
 
 [[vui::compose]]
+auto renderer_missing_notice(String type, const mat::Theme &theme, mat::ClickAction open_plugins)
+    -> cx::Element {
+    auto caption = strings::renderer_missing(type.as_str());
+    return cx::Column {
+        cx::Row {
+            icons::render(icons::warning(), 18, theme.colors.primary),
+            label(caption.as_str(), theme, mat::TypographyRole::BodySmall, false).weight(1),
+        }
+            .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Center).gap(8).build()),
+        mat::button({
+            .label = strings::renderer_missing_action(),
+            .on_click = rstd::move(open_plugins),
+            .variant = mat::ButtonVariant::Text,
+        }),
+    }
+        .style(NodeStyleBuilder {}
+                   .horizontal(Alignment::Stretch)
+                   .gap(4)
+                   .padding(12)
+                   .radius(12)
+                   .background(theme.colors.surface_container_high)
+                   .build());
+}
+
+[[vui::compose]]
 auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapshot::Ptr detail,
                   TargetSnapshot::Ptr targets, bool connected, const DetailPageInputs &inputs,
                   DetailDialogs dialogs)
@@ -199,6 +225,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
     const bool has_display_snapshot = targets->displays_known;
     const bool portal = has_display_snapshot && !has_targets && targets->displays.is_empty() &&
                         row->wp_type.as_str() == "image"_str;
+    const bool missing_renderer = renderers_known && !portal && plugins->candidates(wp_type).is_empty();
     bool explicit_valid = false;
     for (const auto &target : targets->targets)
         explicit_valid = explicit_valid || selection.value().contains(target.key.as_str());
@@ -356,7 +383,10 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
         footer_contents.push(target_choices(targets.clone(), connected && !pending, inputs));
     if (renderers_known && plugins->candidates(wp_type).len() >= usize(2))
         footer_contents.push(renderer_choices(plugins.clone(), wp_type, choice));
-    footer_contents.push(rstd::move(apply));
+    if (missing_renderer)
+        footer_contents.push(renderer_missing_notice(detail_type_label(wp_type), theme, inputs.open_plugins));
+    else
+        footer_contents.push(rstd::move(apply));
     auto footer = cx::Stack { cx::column(rstd::move(footer_contents))
                                   .style(NodeStyleBuilder {}.width(panel_w).horizontal(Alignment::Center).gap(8).build()) }
                       .style(NodeStyleBuilder {}.width(size.width).padding(8).build());

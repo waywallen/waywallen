@@ -712,6 +712,18 @@ auto shell(vui::host::WindowCaption *caption, vui::state::Value<vui::Size> viewp
         (void)info_wallpaper.set(InfoWallpaper { Some(rstd::move(item)) });
     } };
     const DetailDialogs dialogs { open_info, request_remove };
+    auto popup = cx::state(ShellDialog::None);
+    auto set_dialog = cx::Action<void(ShellDialog)> { [popup, close_plugins = plugins.close](ShellDialog next) {
+        if (auto current = vui::state::read(popup.value());
+            current && current->value() == ShellDialog::Plugins && next != ShellDialog::Plugins)
+            close_plugins();
+        (void)popup.set(next);
+    } };
+    auto show_plugins = mat::ClickAction { [set_dialog, refresh = plugins.refresh] {
+        refresh();
+        set_dialog(ShellDialog::Plugins);
+    } };
+    library.detail.open_plugins = show_plugins;
     const auto panel = cx::remember_ref<cx::MovableContent>(
         [inputs = library.detail, scale = library.scale, images = library.images, connection, dialogs] {
             return cx::MovableContent { [inputs, scale, images, connection, dialogs] [[vui::compose]] () -> cx::Element {
@@ -788,17 +800,6 @@ auto shell(vui::host::WindowCaption *caption, vui::state::Value<vui::Size> viewp
     };
     const auto close_library_manager = mat::ClickAction { [library_manager_open] {
         (void)library_manager_open.set(false);
-    } };
-    auto popup = cx::state(ShellDialog::None);
-    auto set_dialog = cx::Action<void(ShellDialog)> { [popup, close_plugins = plugins.close](ShellDialog next) {
-        if (auto current = vui::state::read(popup.value());
-            current && current->value() == ShellDialog::Plugins && next != ShellDialog::Plugins)
-            close_plugins();
-        (void)popup.set(next);
-    } };
-    auto show_plugins = mat::ClickAction { [set_dialog, refresh = plugins.refresh] {
-        refresh();
-        set_dialog(ShellDialog::Plugins);
     } };
     auto show_settings = mat::ClickAction { [set_dialog, refresh = settings.refresh] {
         refresh();
