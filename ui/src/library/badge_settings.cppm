@@ -14,7 +14,30 @@ using JsonValue = rstd::json::Value;
 export namespace waywallen::vui_ui {
 enum class BadgeField { Tag,
                         ContentRating,
-                        WallpaperType };
+                        WallpaperType,
+                        Resolution };
+
+inline constexpr BadgeField badge_fields[] { BadgeField::Tag, BadgeField::ContentRating, BadgeField::WallpaperType, BadgeField::Resolution };
+
+struct BadgeResolution {
+    ref<str> name;
+    u32 long_edge, short_edge;
+};
+
+inline constexpr BadgeResolution badge_resolutions[] {
+    { "1080P"_str, u32(1920), u32(1080) },
+    { "2K"_str, u32(2560), u32(1440) },
+    { "4K"_str, u32(3840), u32(2160) },
+    { "5K"_str, u32(5120), u32(2880) },
+    { "8K"_str, u32(7680), u32(4320) },
+};
+
+inline auto badge_resolution(ref<str> name) -> Option<BadgeResolution> {
+    for (const auto &tier : badge_resolutions)
+        if (tier.name == name)
+            return Some(BadgeResolution(tier));
+    return None<BadgeResolution>();
+}
 
 inline constexpr auto badge_value_limit = usize(256);
 inline constexpr auto badge_text_limit = usize(64);
@@ -25,9 +48,11 @@ struct BadgeRule {
     BadgeField field { BadgeField::Tag };
     String value;
     String text;
+    Option<BadgeResolution> resolution;
+    Vec<unsigned> pattern;
 
     auto clone() const -> BadgeRule {
-        return { id.clone(), enabled, field, value.clone(), text.clone() };
+        return { id.clone(), enabled, field, value.clone(), text.clone(), resolution, pattern.clone() };
     }
 };
 } // namespace waywallen::vui_ui
@@ -42,6 +67,7 @@ namespace waywallen::vui_ui {
 namespace {
 constexpr auto settings_file = "wallpaper-badges.json"_str;
 constexpr auto max_file_size = usize(128 * 1024);
+constexpr auto settings_version = u64(2);
 
 auto field_name(BadgeField field) -> ref<str> {
     switch (field) {
@@ -51,12 +77,14 @@ auto field_name(BadgeField field) -> ref<str> {
         return "content_rating"_str;
     case BadgeField::WallpaperType:
         return "wp_type"_str;
+    case BadgeField::Resolution:
+        return "resolution"_str;
     }
     return ""_str;
 }
 
 auto field_from_name(ref<str> name) -> Option<BadgeField> {
-    for (auto field : { BadgeField::Tag, BadgeField::ContentRating, BadgeField::WallpaperType })
+    for (auto field : badge_fields)
         if (field_name(field) == name)
             return Some(field);
     return None<BadgeField>();
@@ -98,6 +126,8 @@ auto valid_string(ref<str> value, usize limit, bool badge_text) -> bool {
 }
 
 auto valid_rule(BadgeField field, ref<str> value, ref<str> text) -> bool {
+    if (field == BadgeField::Resolution)
+        return badge_resolution(value).is_some() && valid_string(text, badge_text_limit, true);
     return !field_name(field).is_empty() && valid_string(value, badge_value_limit, false) &&
            valid_string(text, badge_text_limit, true);
 }
@@ -137,21 +167,50 @@ auto settings_dir() -> Result<PathBuf, String> {
 }
 } // namespace
 
-export auto badge_text_is_blank(ref<str> value) -> bool {
-    return trim_js(value).is_empty();
-}
-
 export class BadgeSettings {
     Vec<BadgeRule> rules_;
-    Vec<Vec<unsigned>> patterns_;
     bool enabled_ { true };
     u64 serial_ {};
 
     explicit BadgeSettings(bool enabled) : enabled_(enabled) {}
 
-    void append(BadgeRule rule) {
-        patterns_.push(lowercase_points(rule.value.as_str()));
-        rules_.push(rstd::move(rule));
+    static auto make_rule(String id, bool enabled, BadgeField field, ref<str> value, ref<str> text) -> BadgeRule {
+        auto rule = BadgeRule { rstd::move(id), enabled, field, String::make(value), String::make(text), {}, {} };
+        if (field == BadgeField::Resolution)
+            rule.resolution = badge_resolution(value);
+        else
+            rule.pattern = lowercase_points(value);
+        return rule;
+    }
+
+    void add_resolution_defaults() {
+        auto add = [&](ref<str> id, ref<str> name) {
+            if (rules_.len() >= max_rules)
+                return;
+            for (const auto &rule : rules_.as_slice())
+                if (rule.id.as_str() == id || rule.text.as_str() == name ||
+                    (rule.resolution && rule.resolution->name == name))
+                    return;
+            rules_.push(make_rule(String::make(id), true, BadgeField::Resolution, name, name));
+        };
+        add("resolution-4k"_str, "4K"_str);
+        add("resolution-8k"_str, "8K"_str);
+    }
+
+    auto best_resolution(u32 width, u32 height) const -> Option<usize> {
+        const auto longer = rstd::cmp::max(width, height);
+        const auto shorter = rstd::cmp::min(width, height);
+        Option<usize> best;
+        for (auto i = usize(0); i < rules_.len(); ++i) {
+            const auto &rule = rules_[i];
+            if (!rule.enabled || !rule.resolution)
+                continue;
+            const auto &tier = *rule.resolution;
+            if (longer >= tier.long_edge && shorter >= tier.short_edge &&
+                (!best || tier.long_edge > rules_[*best].resolution->long_edge))
+                best = Some(i);
+        }
+        return best;
     }
 
     auto find_rule(ref<str> id) const -> Option<usize> {
@@ -179,15 +238,13 @@ export class BadgeSettings {
     static constexpr auto max_rules = usize(32);
 
     BadgeSettings() {
-        append({ "ai"_Str, true, BadgeField::Tag, "AI-generated"_Str, "AI"_Str });
+        rules_.push(make_rule("ai"_Str, true, BadgeField::Tag, "AI-generated"_str, "AI"_str));
+        add_resolution_defaults();
     }
 
     auto clone() const -> BadgeSettings {
         auto result = BadgeSettings(enabled_);
-        result.rules_ = Vec<BadgeRule>::with_capacity(rules_.len());
-        for (const auto &rule : rules_)
-            result.rules_.push(rule.clone());
-        result.patterns_ = patterns_.clone();
+        result.rules_ = rules_.clone();
         result.serial_ = serial_;
         return result;
     }
@@ -201,18 +258,16 @@ export class BadgeSettings {
                valid_rule(field, trim_js(value), trim_js(text));
     }
 
-    auto upsert(ref<str> id, BadgeField field, ref<str> value, ref<str> text, bool enabled = true) -> bool {
+    auto upsert(ref<str> id, BadgeField field, ref<str> value, ref<str> text) -> bool {
         if (!can_upsert(id, field, value, text))
             return false;
         const auto index = find_rule(id);
-        auto next = BadgeRule { id.is_empty() ? create_id() : String::make(id), enabled, field, String::make(trim_js(value)), String::make(trim_js(text)) };
-        if (index) {
-            if (rules_[*index].value.as_str() != next.value.as_str())
-                patterns_[*index] = lowercase_points(next.value.as_str());
+        const bool enabled = !index || rules_[*index].enabled;
+        auto next = make_rule(id.is_empty() ? create_id() : String::make(id), enabled, field, trim_js(value), trim_js(text));
+        if (index)
             rules_[*index] = rstd::move(next);
-        } else {
-            append(rstd::move(next));
-        }
+        else
+            rules_.push(rstd::move(next));
         return true;
     }
 
@@ -220,8 +275,8 @@ export class BadgeSettings {
         const auto index = find_rule(id);
         if (!index)
             return false;
-        const auto &rule = rules_[*index];
-        return upsert(id, rule.field, rule.value.as_str(), rule.text.as_str(), enabled);
+        rules_[*index].enabled = enabled;
+        return true;
     }
 
     auto remove(ref<str> id) -> bool {
@@ -234,24 +289,26 @@ export class BadgeSettings {
             if (rules_[i].id.as_str() != key.as_str())
                 continue;
             rules_.remove(i);
-            patterns_.remove(i);
         }
         return true;
     }
 
-    auto labels_for(slice<String> tags, ref<str> content_rating, ref<str> wallpaper_type) const -> Vec<String> {
+    auto labels_for(slice<String> tags, ref<str> content_rating, ref<str> wallpaper_type, u32 width, u32 height) const -> Vec<String> {
         Vec<String> labels;
         if (!enabled_)
             return labels;
+        const auto resolution = best_resolution(width, height);
         Option<Vec<Vec<unsigned>>> lowered_tags;
         Option<Vec<unsigned>> lowered_rating, lowered_type;
         for (auto i = usize(0); i < rules_.len(); ++i) {
             const auto &rule = rules_[i];
             if (!rule.enabled)
                 continue;
-            auto pattern = patterns_[i].as_slice();
+            auto pattern = rule.pattern.as_slice();
             bool matched = false;
-            if (rule.field == BadgeField::Tag) {
+            if (rule.field == BadgeField::Resolution) {
+                matched = resolution == Some(i);
+            } else if (rule.field == BadgeField::Tag) {
                 if (!lowered_tags) {
                     lowered_tags.insert(Vec<Vec<unsigned>>::with_capacity(tags.len()));
                     for (const auto &tag : tags)
@@ -308,7 +365,9 @@ auto BadgeSettings::load(ref<Path> path) -> Result<BadgeSettings, String> {
     const auto json = rstd::json::from_str(*source);
     if (!json || !json->is_object())
         return Ok(BadgeSettings(true));
-    if (const auto version = json->get("version"_str); version && (**version).as_u64() != Some(u64(1)))
+    const auto version = json->get("version"_str);
+    const auto legacy = !version || (**version).as_u64() == Some(u64(1));
+    if (!legacy && (**version).as_u64() != Some(settings_version))
         return Err("Unknown badge settings version. The file was not changed."_Str);
     auto result = BadgeSettings((*json)["enabled"_str].as_bool().unwrap_or(true));
     const auto rows = (*json)["rules"_str].as_array();
@@ -324,8 +383,10 @@ auto BadgeSettings::load(ref<Path> path) -> Result<BadgeSettings, String> {
         const auto text = item["text"_str].as_str();
         if (!id || id->is_empty() || !field || !value || !text || !valid_rule(*field, *value, *text))
             continue;
-        result.append({ String::make(*id), item["enabled"_str].as_bool().unwrap_or(true), *field, String::make(*value), String::make(*text) });
+        result.rules_.push(make_rule(String::make(*id), item["enabled"_str].as_bool().unwrap_or(true), *field, *value, *text));
     }
+    if (legacy)
+        result.add_resolution_defaults();
     return Ok(rstd::move(result));
 }
 
@@ -356,7 +417,7 @@ export auto save_badge_settings(const BadgeSettings &value) -> Result<empty, Str
         array.push(rstd::move(item));
     }
     auto json = JsonValue::Null();
-    json["version"_str] = JsonValue::Number(rstd::json::Number::from_u64(u64(1)));
+    json["version"_str] = JsonValue::Number(rstd::json::Number::from_u64(settings_version));
     json["enabled"_str] = JsonValue::Bool(value.enabled());
     json["rules"_str] = JsonValue::Array(rstd::move(array));
     const auto output = rstd::json::to_string(json);

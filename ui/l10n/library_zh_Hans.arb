@@ -46,6 +46,7 @@
   "badges_field_rating": "内容分级",
   "badges_field_type": "壁纸类型",
   "badges_help": "规则忽略大小写并匹配完整值。* 匹配任意数量的字符，? 匹配单个字符。标签规则匹配壁纸的任一标签。",
+  "badges_resolution_help": "横竖屏通用，长边和短边都要达到所选尺寸。只显示符合条件的最高已启用档位。",
   "badges_rule": "{field}：{pattern} → {badge}",
   "badges_edit": "编辑",
   "badges_remove": "移除",

@@ -46,6 +46,7 @@
   "badges_field_rating": "Classification par âge",
   "badges_field_type": "Type de fond d'écran",
   "badges_help": "Les règles ignorent la casse et portent sur la valeur entière. * remplace un nombre quelconque de caractères et ? un seul caractère. Une règle de mot-clé s'applique à n'importe quel mot-clé du fond d'écran.",
+  "badges_resolution_help": "Le grand et le petit côté doivent atteindre les dimensions minimales, en portrait comme en paysage. Seule la plus haute résolution activée qui convient est affichée.",
   "badges_rule": "{field} : {pattern} → {badge}",
   "badges_edit": "Modifier",
   "badges_remove": "Retirer",

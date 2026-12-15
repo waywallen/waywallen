@@ -19,6 +19,7 @@
   "badges_field_rating": "Content rating",
   "badges_field_type": "Wallpaper type",
   "badges_help": "Rules ignore case and match the whole value. Use * for any number of characters and ? for one character. A tag rule matches any tag on the wallpaper.",
+  "badges_resolution_help": "Both the long and short sides must meet the minimum dimensions, in either orientation. Only the highest matching enabled resolution is shown.",
   "badges_rule": "{field}: {pattern} → {badge}",
   "@badges_rule": { "placeholders": { "field": { "type": "String" }, "pattern": { "type": "String" }, "badge": { "type": "String" } } },
   "badges_edit": "Edit",

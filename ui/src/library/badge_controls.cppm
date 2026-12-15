@@ -39,12 +39,13 @@ namespace words = l10n::library;
         return words::badges_field_rating();
     case BadgeField::WallpaperType:
         return words::badges_field_type();
+    case BadgeField::Resolution:
+        return words::detail_resolution();
     }
     return words::badges_field_tag();
 }
 
 auto field_key(BadgeField field) -> cx::Key { return cx::Key { vui::Serial(field) }; }
-constexpr BadgeField fields[] { BadgeField::Tag, BadgeField::ContentRating, BadgeField::WallpaperType };
 
 template <class F>
 auto change_badges(const BadgeControls &controls, F edit) -> bool {
@@ -83,7 +84,11 @@ auto badge_switch(String label, bool checked, cx::Action<void(bool)> change) -> 
 struct Draft {
     String id;
     BadgeField field { BadgeField::Tag };
-    bool enabled { true };
+    String resolution { "4K"_Str };
+
+    auto match_value(ref<str> pattern) const -> ref<str> {
+        return field == BadgeField::Resolution ? resolution.as_str() : pattern;
+    }
 
     auto operator==(const Draft &) const -> bool = default;
 };
@@ -94,6 +99,12 @@ struct Editors {
     void load(ref<str> value, ref<str> text) {
         (void)pattern.set_text(value);
         (void)badge.set_text(text);
+    }
+
+    void suggest_badge(ref<str> name, ref<str> previous = ""_str) {
+        auto current = badge.state();
+        if (current && !current->composing && (current->text.text().is_empty() || current->text.text() == previous))
+            (void)badge.set_text(name);
     }
 };
 
@@ -107,8 +118,11 @@ auto rule_row(const BadgeRule &rule, const BadgeControls &controls,
     format.wrap = vui::TextWrap::Word;
     auto label = cx::text(caption.as_str()).format(format).color(theme.colors.on_surface).style(NodeStyleBuilder {}.vertical(Alignment::Center).hit_test_visible(false).build()).weight(1);
     auto edit = mat::ClickAction { [rule = rule.clone(), draft, editors]() mutable {
-        editors.get()->load(rule.value.as_str(), rule.text.as_str());
-        (void)draft.set({ rule.id.clone(), rule.field, rule.enabled });
+        auto next = Draft { rule.id.clone(), rule.field };
+        if (rule.resolution)
+            next.resolution = rule.value.clone();
+        editors.get()->load(rule.resolution ? ""_str : rule.value.as_str(), rule.text.as_str());
+        (void)draft.set(rstd::move(next));
     } };
     auto remove = mat::ClickAction { [id = rule.id.clone(), draft, editors, controls]() mutable {
         if (!change_badges(controls, [&](BadgeSettings &next) {
@@ -150,33 +164,36 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
     const auto pattern = cx::snapshot(editors->pattern.value());
     const auto badge = cx::snapshot(editors->badge.value());
     const bool editing = !current.value().id.is_empty();
-    const bool can_submit = (editing || settings.value()->rules().len() < BadgeSettings::max_rules) &&
-                            !badge_text_is_blank(pattern.value().text.text()) && !badge_text_is_blank(badge.value().text.text());
+    const bool can_submit = settings.value()->can_upsert(current.value().id.as_str(), current.value().field,
+                                                       current.value().match_value(pattern.value().text.text()), badge.value().text.text());
 
     auto help = theme.typography.get(mat::TypographyRole::BodySmall).format();
     help.wrap = vui::TextWrap::Word;
-    auto children = cx::elements({ cx::text(words::badges_help().as_str()).format(help).color(theme.colors.on_surface) });
+    auto explanation = current.value().field == BadgeField::Resolution ? words::badges_resolution_help() : words::badges_help();
+    auto children = cx::elements({ cx::text(explanation.as_str()).format(help).color(theme.colors.on_surface) });
     for (const auto &rule : settings.value()->rules()) {
         auto key = cx::group(cx::Key { rule.id.as_str() });
         children.push(rule_row(rule, controls, draft, editors, theme));
     }
     children.push(cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.height(1).horizontal(Alignment::Stretch).background(theme.colors.outline_variant).hit_test_visible(false).build()));
     Vec<mat::ComboBoxItem> items;
-    for (const auto field : fields)
+    for (const auto field : badge_fields)
         items.push({ field_key(field), field_label(field) });
     children.push(
         mat::combo_box({
                            .label = words::badges_match_field(),
                            .items = rstd::move(items),
                            .selected = Some(field_key(current.value().field)),
-                           .on_selected = cx::Action<void(cx::Key)> { [draft](cx::Key key) {
-                               for (auto field : fields) {
+                           .on_selected = cx::Action<void(cx::Key)> { [draft, editors](cx::Key key) mutable {
+                               for (auto field : badge_fields) {
                                    if (key != field_key(field))
                                        continue;
-                                   if (auto previous = vui::state::read(draft.value()))
-                                       (void)draft.set(Draft { previous->value().id.clone(),
-                                                               field,
-                                                               previous->value().enabled });
+                                   if (auto previous = vui::state::read(draft.value())) {
+                                       const auto &item = previous->value();
+                                       if (field == BadgeField::Resolution)
+                                           editors.get()->suggest_badge(item.resolution.as_str());
+                                       (void)draft.set(Draft { item.id.clone(), field, item.resolution.clone() });
+                                   }
                                    break;
                                }
                            } },
@@ -193,7 +210,29 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
                                })
             .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch });
     };
-    children.push(field(editors->pattern, words::badges_matching_value()));
+    if (current.value().field == BadgeField::Resolution) {
+        Vec<mat::ComboBoxItem> choices;
+        for (const auto &tier : badge_resolutions)
+            choices.push({ cx::Key { tier.name }, rstd::format("{}  ·  {} × {}", tier.name, tier.long_edge, tier.short_edge) });
+        children.push(
+            mat::combo_box({
+                               .label = words::badges_matching_value(),
+                               .items = rstd::move(choices),
+                               .selected = Some(cx::Key { current.value().resolution.as_str() }),
+                               .on_selected = cx::Action<void(cx::Key)> { [draft, editors](cx::Key key) mutable {
+                                   if (auto previous = vui::state::read(draft.value())) {
+                                       const auto &item = previous->value();
+                                       auto name = key.label();
+                                       editors.get()->suggest_badge(name.as_str(), item.resolution.as_str());
+                                       (void)draft.set(Draft { item.id.clone(), item.field, rstd::move(name) });
+                                   }
+                               } },
+                               .size = mat::TextFieldSize::ExtraSmall,
+                           })
+                .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch }));
+    } else {
+        children.push(field(editors->pattern, words::badges_matching_value()));
+    }
     children.push(field(editors->badge, words::badges_badge_text()));
     auto reset = mat::ClickAction { [draft, editors]() mutable {
         editors.get()->load(""_str, ""_str);
@@ -203,11 +242,12 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
         auto pending = vui::state::read(draft.value());
         auto value = editors->pattern.state();
         auto caption = editors->badge.state();
-        if (!pending || !value || !caption || value->composing || caption->composing)
+        if (!pending || !value || !caption || caption->composing ||
+            (pending->value().field != BadgeField::Resolution && value->composing))
             return;
         const auto &item = pending->value();
         if (change_badges(controls, [&](BadgeSettings &next) {
-                return next.upsert(item.id.as_str(), item.field, value->text.text(), caption->text.text(), item.enabled);
+                return next.upsert(item.id.as_str(), item.field, item.match_value(value->text.text()), caption->text.text());
             }))
             reset();
     } };

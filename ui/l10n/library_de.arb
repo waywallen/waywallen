@@ -46,6 +46,7 @@
   "badges_field_rating": "Altersfreigabe",
   "badges_field_type": "Typ des Hintergrundbilds",
   "badges_help": "Regeln ignorieren Groß- und Kleinschreibung und vergleichen den ganzen Wert. * steht für beliebig viele Zeichen, ? für genau ein Zeichen. Eine Schlagwort-Regel greift bei jedem Schlagwort des Hintergrundbilds.",
+  "badges_resolution_help": "Die lange und die kurze Seite müssen im Hoch- und Querformat jeweils die Mindestgröße erreichen. Nur die höchste passende aktivierte Auflösung wird angezeigt.",
   "badges_rule": "{field}: {pattern} → {badge}",
   "badges_edit": "Bearbeiten",
   "badges_remove": "Entfernen",

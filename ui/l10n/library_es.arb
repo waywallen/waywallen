@@ -46,6 +46,7 @@
   "badges_field_rating": "Clasificación de contenido",
   "badges_field_type": "Tipo de fondo de pantalla",
   "badges_help": "Las reglas no distinguen mayúsculas de minúsculas y comparan el valor completo. Usa * para cualquier número de caracteres y ? para uno solo. Una regla de etiqueta coincide con cualquier etiqueta del fondo de pantalla.",
+  "badges_resolution_help": "El lado largo y el corto deben alcanzar las dimensiones mínimas en cualquier orientación. Solo se muestra la resolución activa más alta que cumpla ambos requisitos.",
   "badges_rule": "{field}: {pattern} → {badge}",
   "badges_edit": "Editar",
   "badges_remove": "Quitar",

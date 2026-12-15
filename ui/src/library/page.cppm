@@ -170,7 +170,7 @@ auto wallpaper_card(LibrarySnapshot::Row row, Rc<const OpenWallpaper> open,
     const bool retained = selection->selected(row->id.as_str());
     const auto radius = rstd::cmp::min(retained ? theme.shapes.large.radii.top_left : theme.shapes.extra_small.radii.top_left, spacing);
     const auto badges = cx::read(badge_state);
-    auto labels = badges->labels_for(row->tags.as_slice(), row->content_rating.as_str(), row->wp_type.as_str());
+    auto labels = badges->labels_for(row->tags.as_slice(), row->content_rating.as_str(), row->wp_type.as_str(), row->width, row->height);
     return cx::with_constraints(
         cx::Key { "wallpaper-card-content"_str },
         [row = rstd::move(row), theme, images, title = rstd::move(title), open, picks, retained, selecting = selection->active(), aspect, spacing, fixed_width, radius, is_current, masonry, viewport, current, labels = rstd::move(labels)](
