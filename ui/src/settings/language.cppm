@@ -21,6 +21,7 @@ auto ui_languages() -> slice<UiLanguageChoice> {
         { "de"_str, "Deutsch (Deutschland)"_str },
         { "es"_str, "español de España (España)"_str },
         { "fr"_str, "français (France)"_str },
+        { "pt-BR"_str, "português (Brasil)"_str },
         { "ru"_str, "русский (Россия)"_str },
         { "uk"_str, "українська (Україна)"_str },
         { "zh-Hans"_str, "简体中文 (中国)"_str },

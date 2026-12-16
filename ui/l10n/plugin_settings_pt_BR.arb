@@ -1,0 +1,15 @@
+{
+  "@@locale": "pt-BR",
+  "title": "Configurar {value}",
+  "general": "Geral",
+  "reset": "Redefinir",
+  "apply": "Aplicar",
+  "auto_": "Automático",
+  "custom": "Personalizada",
+  "origin": "Original",
+  "restart": "Requer reinício do renderizador",
+  "back": "Voltar",
+  "driver": "Driver: {value}",
+  "pci": "PCI: {value}",
+  "render_node": "Nó de renderização: {value}"
+}

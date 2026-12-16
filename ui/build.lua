@@ -6,7 +6,7 @@ for _, domain in ipairs({ "window", "settings", "library", "filters", "discover"
   "settings_exclusions", "library_selection", "detail_properties", "detail_presets" }) do
   local inputs = {}
   local args = { "waywallen.vui_ui:l10n." .. domain, "waywallen::vui_ui::l10n::" .. domain, "@OUTPUT@" }
-  for index, locale in ipairs({ "en", "de", "es", "fr", "ru", "uk", "zh_Hans" }) do
+  for index, locale in ipairs({ "en", "de", "es", "fr", "pt_BR", "ru", "uk", "zh_Hans" }) do
     inputs[index] = "l10n/" .. domain .. "_" .. locale .. ".arb"
     args[#args + 1] = "@INPUT:" .. index .. "@"
   end
