@@ -54,16 +54,18 @@ constexpr usize network_proof_limit { 2048 };
 
 struct ThumbnailCacheKey {};
 
-auto thumbnail_source_key(ref<str> source, slice<ThumbnailHttpHeader> headers, vui::Serial generation,
-                          ref<str> version, bool retain_gpu) -> vui::ImageKey {
+auto thumbnail_source_id(ref<str> source, slice<ThumbnailHttpHeader> headers, ref<str> version = {}) -> String {
     auto identity = rstd::format("{}:{}", source.len(), source);
     for (const auto &h : headers)
         identity.push_str(rstd::format("{}:{}{}:{}", h.name.len(), h.name.as_str(), h.value.len(), h.value.as_str()));
     identity.push_str(version);
-    auto digest = licrypto::sha256_hex(identity.as_str()).unwrap_or_else([&](auto) {
+    return licrypto::sha256_hex(identity.as_str()).unwrap_or_else([&](auto) {
         return rstd::format("unshared:{}", vui::new_session());
     });
-    return vui::ImageKey::make<ThumbnailCacheKey>(rstd::move(digest), { generation, vui::Serial(retain_gpu) });
+}
+
+auto thumbnail_source_key(String id, vui::Serial generation, bool retain_gpu) -> vui::ImageKey {
+    return vui::ImageKey::make<ThumbnailCacheKey>(rstd::move(id), { generation, vui::Serial(retain_gpu) });
 }
 
 constexpr vui::ImageReadOptions thumbnail_options {
@@ -154,19 +156,17 @@ class ThumbnailStore::State {
     };
     struct Flight {
         Ticket ticket;
-        String url;
-        Vec<ThumbnailHttpHeader> headers;
+        String source_id;
         Arc<ncrequest::RequestControl> control;
         Option<Arc<Encoded>> encoded;
         bool done {}, bypass_disk {};
 
-        auto accepts(ref<str> value, slice<ThumbnailHttpHeader> request_headers, bool bypass) const -> bool {
-            return url.as_str() == value && bypass_disk == bypass && !control->is_canceled() &&
-                   headers.as_slice() == request_headers;
+        auto accepts(ref<str> id, bool bypass) const -> bool {
+            return source_id.as_str() == id && bypass_disk == bypass && !control->is_canceled();
         }
     };
     struct NetworkProof {
-        String url;
+        String source_id;
         Ticket sequence;
         Ticket generation;
         ThumbnailResourceVersion version;
@@ -187,6 +187,7 @@ class ThumbnailStore::State {
         ThumbnailVector<Watch> watches = thumbnail_vector<Watch>();
         Option<StaticImage> image;
         Option<Ticket> flight;
+        String remote_id;
         Option<ThumbnailCancellation> checking;
         Option<ThumbnailCancellation> animating;
         Ticket animation_ticket {};
@@ -202,6 +203,11 @@ class ThumbnailStore::State {
         bool remote() const { return request.remote(fallback); }
         auto headers() const -> slice<ThumbnailHttpHeader> {
             return request.headers(fallback);
+        }
+        auto remote_source_id() -> const String & {
+            if (remote_id.is_empty())
+                remote_id = thumbnail_source_id(input(), headers());
+            return remote_id;
         }
         bool playing() const {
             for (const auto &watch : watches.as_slice())
@@ -224,6 +230,7 @@ class ThumbnailStore::State {
         void use_next_input() {
             image = None();
             flight = None();
+            remote_id = {};
             bypass_disk = false;
             retried_local = false;
             if (fallback || !request.has_fallback())
@@ -434,24 +441,23 @@ class ThumbnailStore::State {
                 n.watch.changed();
     }
 
-    auto proof_index(ref<str> url) const -> Option<usize> {
+    auto proof_index(ref<str> id) const -> Option<usize> {
         for (usize i; i < network_proofs_.len(); ++i)
-            if (network_proofs_[i].url.as_str() == url)
+            if (network_proofs_[i].source_id.as_str() == id)
                 return Some(i);
         return None();
     }
 
     void revoke(const NetworkProof &proof) {
-        loader_.invalidate(thumbnail_source_key(proof.url.as_str(), {}, proof.generation, {}, true));
-        loader_.invalidate(thumbnail_source_key(proof.url.as_str(), {}, proof.generation, {}, false));
+        loader_.invalidate(thumbnail_source_key(proof.source_id.clone(), proof.generation, true));
+        loader_.invalidate(thumbnail_source_key(proof.source_id.clone(), proof.generation, false));
     }
 
     void observe_resource(Flight &flight) {
-        if (!flight.encoded || flight.control->is_canceled() ||
-            !thumbnail_public_cacheable(flight.url.as_str(), flight.headers.as_slice()))
+        if (!flight.encoded || flight.control->is_canceled())
             return;
         auto body = flight.encoded->get_mut().unwrap();
-        auto index = proof_index(flight.url.as_str());
+        auto index = proof_index(flight.source_id.as_str());
         if (index) {
             auto &proof = network_proofs_[*index];
             if (flight.ticket < proof.sequence) {
@@ -479,7 +485,7 @@ class ThumbnailStore::State {
                     oldest = i;
             (void)network_proofs_.remove(oldest);
         }
-        network_proofs_.push({ flight.url.clone(), flight.ticket, body->generation, *body->version });
+        network_proofs_.push({ flight.source_id.clone(), flight.ticket, body->generation, *body->version });
     }
 
     auto lease(const Entry &entry, const vui::ImageKey &key, const Prepared *prepared) -> vui::AsyncImageLease {
@@ -531,14 +537,14 @@ class ThumbnailStore::State {
         entry.image = Some(StaticImage { rstd::move(key), rstd::move(watch), rstd::move(prepared), {}, pixels });
     }
 
-    bool reuse_public_remote(Entry &entry) {
-        if (entry.bypass_disk || !entry.headers().is_empty())
+    bool reuse_remote(Entry &entry) {
+        if (entry.bypass_disk)
             return false;
-        const auto index = proof_index(entry.input());
+        const auto index = proof_index(entry.remote_source_id().as_str());
         if (!index || !network_proofs_[*index].version.fresh())
             return false;
         const auto &proof = network_proofs_[*index];
-        auto key = thumbnail_source_key(entry.input(), {}, proof.generation, {}, !entry.fallback);
+        auto key = thumbnail_source_key(proof.source_id.clone(), proof.generation, !entry.fallback);
         auto sample = loader_.sample(key, image_request(entry, entry.pixels_only()));
         if (sample.status != vui::AsyncImageState::Ready || !sample.sufficient)
             return false;
@@ -595,7 +601,8 @@ class ThumbnailStore::State {
                 const auto &source = **result.source;
                 const bool reusable = source.reusable();
                 const bool gpu = reusable && !entry.fallback;
-                auto key = thumbnail_source_key(entry.input(), {}, reusable ? 0 : entry.ticket, source.identity.as_str(), gpu);
+                auto id = thumbnail_source_id(entry.input(), {}, source.identity.as_str());
+                auto key = thumbnail_source_key(rstd::move(id), reusable ? 0 : entry.ticket, gpu);
                 if (auto sample = loader_.sample(key, image_request(entry, entry.pixels_only()));
                     sample.status == vui::AsyncImageState::Ready && sample.sufficient) {
                     start_pixels(entry, rstd::move(key), None());
@@ -640,21 +647,20 @@ class ThumbnailStore::State {
     }
 
     auto join_flight(Entry &entry, Local &local) -> Flight * {
+        const auto &id = entry.remote_source_id();
         for (auto &flight : flights_) {
-            if (flight.accepts(entry.input(), entry.headers(), entry.bypass_disk)) {
+            if (flight.accepts(id.as_str(), entry.bypass_disk)) {
                 entry.flight = Some(flight.ticket);
                 return rstd::addressof(flight);
             }
         }
         if (!http_initialized_ || closing_ || flights_.len() >= flight_limit)
             return nullptr;
-        auto url = String::make(entry.input());
-        auto headers = copy_headers(entry.headers());
         auto ticket = ++local.serial;
         auto control = Arc<ncrequest::RequestControl>::make_in(thumbnail_control_memory());
         auto session = http_ ? Some((*http_).clone()) : None<Arc<ncrequest::Session>>();
-        (void)runtime_.spawn(fetch(inbox_.clone(), ticket, url.clone(), copy_headers(headers.as_slice()), rstd::move(session), control.clone(), bool(disk_), entry.bypass_disk));
-        flights_.push({ ticket, rstd::move(url), rstd::move(headers), rstd::move(control), None(), false, entry.bypass_disk });
+        (void)runtime_.spawn(fetch(inbox_.clone(), ticket, String::make(entry.input()), copy_headers(entry.headers()), rstd::move(session), control.clone(), bool(disk_), entry.bypass_disk));
+        flights_.push({ ticket, id.clone(), rstd::move(control), None(), false, entry.bypass_disk });
         entry.flight = Some(ticket);
         return nullptr;
     }
@@ -690,7 +696,7 @@ class ThumbnailStore::State {
                 (void)start_source_check(entry);
                 break;
             }
-            if (!entry.flight && reuse_public_remote(entry))
+            if (!entry.flight && reuse_remote(entry))
                 break;
             auto *flight = entry.flight ? find_flight(*entry.flight) : join_flight(entry, local);
             if (!flight || !flight->done)
@@ -704,7 +710,7 @@ class ThumbnailStore::State {
                 break;
             const bool reusable = body->version && body->version->fresh();
             const bool gpu = reusable && !entry.fallback;
-            auto key = thumbnail_source_key(entry.input(), entry.headers(), body->generation, {}, gpu);
+            auto key = thumbnail_source_key(flight->source_id.clone(), body->generation, gpu);
             start_pixels(entry, rstd::move(key), Some(Prepared { Some(body.clone()), None(), reusable, gpu }));
             entry.flight = None();
         }
@@ -784,7 +790,7 @@ class ThumbnailStore::State {
             const auto &body = *entry.image->prepared->encoded;
             if (body->from_disk && !entry.bypass_disk) {
                 finish_disk(body, false);
-                if (const auto index = proof_index(entry.input()); index && network_proofs_[*index].generation == body->generation) {
+                if (const auto index = proof_index(entry.image->key.source()); index && network_proofs_[*index].generation == body->generation) {
                     revoke(network_proofs_[*index]);
                     (void)network_proofs_.remove(*index);
                 }

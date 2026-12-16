@@ -11,6 +11,7 @@ using rstd::async::coro;
 using rstd::async::RuntimeHandle;
 using rstd::sync::Arc;
 using rstd::time::Duration;
+using vui::ImageHttpCacheMode;
 
 export namespace waywallen::vui_ui {
 using ThumbnailHttpResponse = vui::ImageHttpResponse;
@@ -35,7 +36,9 @@ auto fetch_thumbnail_http(Arc<ncrequest::Session> session, String url,
                           Vec<ThumbnailHttpHeader> headers, Arc<ncrequest::RequestControl> control,
                           bool cache_enabled, bool bypass_cache)
     -> coro<Option<ThumbnailHttpResponse>> {
-    return vui::fetch_image_http(rstd::move(session), rstd::move(url), rstd::move(headers), rstd::move(control), { .private_response_header = String::make("qextra-image-source"_str), .cache_mode = bypass_cache ? vui::ImageHttpCacheMode::Bypass : cache_enabled ? vui::ImageHttpCacheMode::Default
-                                                                                                                                                                                                                                                                    : vui::ImageHttpCacheMode::Disabled });
+    const auto mode = bypass_cache    ? ImageHttpCacheMode::Bypass
+                      : cache_enabled ? ImageHttpCacheMode::Default
+                                      : ImageHttpCacheMode::Disabled;
+    return vui::fetch_image_http(rstd::move(session), rstd::move(url), rstd::move(headers), rstd::move(control), { .cache_mode = mode });
 }
 } // namespace waywallen::vui_ui

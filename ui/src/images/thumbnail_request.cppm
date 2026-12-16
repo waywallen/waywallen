@@ -9,10 +9,6 @@ using namespace rstd::literals;
 namespace waywallen::vui_ui {
 export auto thumbnail_http_url(ref<str> url) -> bool { return vui::image_http_url(url); }
 
-export auto thumbnail_public_cacheable(ref<str> url, slice<ThumbnailHttpHeader> headers) -> bool {
-    return vui::image_http_public_cacheable(url, headers);
-}
-
 inline constexpr vui::Index thumbnail_extent = 512;
 inline constexpr usize thumbnail_byte_limit { thumbnail_extent * thumbnail_extent * 4 };
 
