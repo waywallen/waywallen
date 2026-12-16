@@ -141,16 +141,21 @@ constexpr auto image_cache_bytes(u32 mib) -> vui::Serial {
     return vui::Serial(mib.to_primitive()) * 1024 * 1024;
 }
 
-auto apply_image_cache_budget(host::Application &app, ThumbnailStore &thumbnails,
-                              ImageCacheBudget budget, u32 mib) -> bool {
-    if (budget == ImageCacheBudget::Decode)
-        return thumbnails.set_retained_decode_bytes(image_cache_bytes(mib));
-    auto configured = app.set_image_retention_bytes(image_cache_bytes(mib));
-    if (configured.is_ok())
-        return true;
-    rstd::io::eprintln("Could not configure the image GPU cache: stage={}",
-                       unsigned(configured.unwrap_err().stage));
-    return false;
+auto apply_image_preferences(host::Application &app, ThumbnailStore &thumbnails,
+                             const ImageCachePreferences &prefs, const ImageCachePreferences *previous = nullptr) -> bool {
+    if (!previous || previous->texture_mib != prefs.texture_mib) {
+        auto configured = app.set_image_retention_bytes(image_cache_bytes(prefs.texture_mib));
+        if (!configured) {
+            rstd::io::eprintln("Could not configure the image GPU cache: stage={}", unsigned(configured.unwrap_err().stage));
+            return false;
+        }
+    }
+    if ((!previous || previous->decode_mib != prefs.decode_mib) &&
+        !thumbnails.set_retained_decode_bytes(image_cache_bytes(prefs.decode_mib)))
+        return false;
+    if (!previous || previous->preview_quality != prefs.preview_quality || previous->gif_fps != prefs.gif_fps)
+        thumbnails.set_preview_options(prefs.preview_quality, prefs.gif_fps);
+    return true;
 }
 
 using CacheMessage = String (l10n::settings::Messages::*)() const;
@@ -487,26 +492,24 @@ auto run_window(WindowOptions options) -> int {
         rstd::io::eprintln("{}", saved.unwrap_err().as_str());
         return ImageCachePreferences {};
     }();
-    if (!apply_image_cache_budget(app, thumbnails, ImageCacheBudget::Decode, cache_preferences.decode_mib) ||
-        !apply_image_cache_budget(app, thumbnails, ImageCacheBudget::Texture, cache_preferences.texture_mib))
+    if (!apply_image_preferences(app, thumbnails, cache_preferences))
         return 1;
     using LibraryView = LibrarySnapshot::Ptr;
     vui::state::Graph state;
     auto image_caches = state.cell(cache_preferences).unwrap();
     auto network_cache = state.cell(NetworkThumbnailCacheView {}).unwrap();
     auto local_cache = state.cell(LocalThumbnailCacheView {}).unwrap();
-    auto set_image_cache = cx::Action<void(ImageCacheBudget, u32)> {
-        [&app, &thumbnails, &image_caches](ImageCacheBudget budget, u32 mib) {
+    auto set_image_cache = cx::Action<void(ImageCacheEdit)> {
+        [&app, &thumbnails, &image_caches](ImageCacheEdit edit) {
             auto current = vui::state::read(image_caches.value());
             if (!current)
                 return;
-            auto next = current->value();
-            auto &value = budget == ImageCacheBudget::Decode ? next.decode_mib : next.texture_mib;
-            if (value == mib || !apply_image_cache_budget(app, thumbnails, budget, mib))
+            const auto &previous = current->value();
+            const auto next = edit.apply(previous);
+            if (next == previous || !apply_image_preferences(app, thumbnails, next, &previous))
                 return;
-            value = mib;
             (void)image_caches.set(next);
-            if (auto saved = save_image_cache_preference(budget, mib); !saved)
+            if (auto saved = save_image_cache_preference(edit); !saved)
                 rstd::io::eprintln("{}", saved.unwrap_err().as_str());
         }
     };

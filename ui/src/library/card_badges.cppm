@@ -10,7 +10,6 @@ using namespace rstd::prelude;
 using rstd::cmp::max;
 using rstd::cmp::min;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 using vui::LayoutMeasureContext;
@@ -93,22 +92,37 @@ struct CardMarkers {
     }
 };
 
-auto marker_label(ref<str> text, const mat::Theme &theme, vui::Color fg, vui::Color bg,
-                  Scalar height, Scalar inset, Scalar radius) -> cx::Element {
-    auto format = theme.typography.get(mat::TypographyRole::LabelSmall).format();
-    format.max_lines = 1;
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    format.overflow = vui::TextOverflow::Ellipsis;
-    auto value = cx::text(text).format(format).color(fg).style(NodeStyleBuilder {}.vertical(Alignment::Center).hit_test_visible(false).build());
-    return cx::intrinsic_inset(rstd::move(value), { .horizontal = inset, .height = Some(Scalar(height)), .ceil_content_width = true })
-        .style(NodeStyleBuilder {}.height(height).background(bg).radius(radius).hit_test_visible(false).build());
+auto marker_label(ref<str> text, vui::Color fg, vui::Color bg, Scalar height, Scalar inset, Scalar radius)
+    -> cx::Element {
+    auto value = mat::text({
+                               .value = String::make(text),
+                               .role = mat::TypographyRole::LabelSmall,
+                               .color = Some(vui::Color(fg)),
+                               .modifier = cx::Modifier {}.then(cx::clear_and_set_semantics()),
+                               .max_lines = Some(vui::Index(1)),
+                               .overflow = Some(vui::TextOverflow::Ellipsis),
+                               .wrap = Some(vui::TextWrap::WordOrCharacter),
+                           })
+                     .align_y(Alignment::Center)
+                     .hit_test_visible(false);
+    return cx::intrinsic_inset(
+               rstd::move(value),
+               { .horizontal = inset, .height = Some(Scalar(height)), .ceil_content_width = true })
+        .modifier(cx::Modifier {}.background(bg, radius))
+        .hit_test_visible(false);
 }
 
 auto hidden_mark(const mat::Theme &theme) -> cx::Element {
-    auto background = cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.width(26).height(26).horizontal(Alignment::Center).vertical(Alignment::Center).radius(13).background(theme.colors.secondary_container).hit_test_visible(false).build());
+    auto background =
+        cx::stack({ .modifier = cx::Modifier {}.size(26, 26).background(theme.colors.secondary_container, 13),
+                    .hit_test_visible = false },
+                  {})
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center);
     auto glyph = icons::render(icons::visibility_off(), 20, theme.colors.on_secondary_container);
-    return cx::Stack { rstd::move(background), rstd::move(glyph) }
-        .style(NodeStyleBuilder {}.width(32).height(32).background(theme.colors.secondary).radius(16).hit_test_visible(false).build());
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(32, 32).background(theme.colors.secondary, 16), .hit_test_visible = false },
+        { rstd::move(background), rstd::move(glyph) });
 }
 } // namespace
 
@@ -127,16 +141,23 @@ export auto wallpaper_badges(const l10n::library::Messages &words, Size size,
                             2;
         Vec<cx::Element> strip;
         for (const auto &text : labels)
-            strip.push(marker_label(text.as_str(), theme, { 1, 1, 1, 1 }, { 0, 0, 0, .26f }, height, 4, 4));
+            strip.push(marker_label(text.as_str(), { 1, 1, 1, 1 }, { 0, 0, 0, .26f }, height, 4, 4));
         children.push(cx::trailing_clip_row(rstd::move(strip), gap).hit_test_visible(false));
     }
     if (row.update_available) {
         auto label = words.info_update_available();
-        children.push(marker_label(label.as_str(), theme, theme.colors.on_tertiary_container, theme.colors.tertiary_container, 24, 8, 12));
+        children.push(marker_label(
+            label.as_str(),
+            theme.colors.on_tertiary_container,
+            theme.colors.tertiary_container,
+            24,
+            8,
+            12));
     }
     if (row.hidden)
         children.push(hidden_mark(theme));
-    return cx::element(CardMarkers { size, cap, show_labels, row.update_available, row.hidden }, rstd::move(children))
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).hit_test_visible(false).build());
+    return cx::element(CardMarkers { size, cap, show_labels, row.update_available, row.hidden },
+                       { .style = { .hit_test_visible = false }, .modifier = cx::Modifier {}.size(size) },
+                       rstd::move(children));
 }
 } // namespace waywallen::vui_ui

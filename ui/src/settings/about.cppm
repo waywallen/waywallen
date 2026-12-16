@@ -17,7 +17,6 @@ using rstd::cmp::max;
 using rstd::cmp::min;
 using vui::Alignment;
 using vui::Color;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 
 namespace cx = vui::compose;
@@ -28,13 +27,14 @@ namespace {
 namespace about_tr = l10n::settings;
 using AboutRole = mat::TypographyRole;
 
-auto about_text(ref<str> text, AboutRole role, const mat::Theme &theme, Color color,
-                bool center = false) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    if (center)
-        format.alignment = vui::TextAlignment::Center;
-    return cx::text(text).format(format).color(color);
+auto about_text(ref<str> text, AboutRole role, Color color, bool center = false) -> cx::Element {
+    return mat::text({
+        .value = String::make(text),
+        .role = role,
+        .color = Some(vui::Color(color)),
+        .alignment = center ? Some(vui::TextAlignment::Center) : None<vui::TextAlignment>(),
+        .wrap = Some(vui::TextWrap::WordOrCharacter),
+    });
 }
 
 auto web_button(String label, ref<str> url) -> cx::Element {
@@ -50,44 +50,72 @@ auto web_button(String label, ref<str> url) -> cx::Element {
 auto centered(cx::Element child) -> cx::Element { return rstd::move(child).align_x(Alignment::Center); }
 
 auto about_spacer(Scalar height) -> cx::Element {
-    return cx::Stack {}.style(NodeStyleBuilder {}.height(height).hit_self(false).build());
+    return cx::stack({ .modifier = cx::Modifier {}.height(height), .hit_self = false }, {});
 }
 
 auto release_dot(Scalar diameter, Color color) -> cx::Element {
-    return cx::Stack {}.style(NodeStyleBuilder {}.width(diameter).height(diameter).horizontal(Alignment::Center).radius(diameter / 2).background(color).hit_self(false).build());
+    return cx::stack(
+               { .modifier = cx::Modifier {}.size(diameter, diameter).background(color, diameter / 2), .hit_self = false },
+               {})
+        .align_x(Alignment::Center);
 }
 
 auto release_rail(bool first, bool last, const mat::Theme &theme) -> cx::Element {
-    auto dot = first ? release_dot(12, theme.colors.primary) : cx::Stack { release_dot(12, theme.colors.outline), release_dot(8, theme.colors.surface).align_y(Alignment::Center) }.style(NodeStyleBuilder {}.width(12).height(12).horizontal(Alignment::Center).hit_self(false).build());
-    auto dot_column = cx::Column { about_spacer(6), rstd::move(dot) };
-    auto line = last ? cx::Element {} : cx::Column { about_spacer(10), cx::Stack {}.style(NodeStyleBuilder {}.width(2).horizontal(Alignment::Center).background(theme.colors.outline_variant).hit_self(false).build()).weight(1) }.align_y(Alignment::Stretch);
-    return cx::Stack { rstd::move(line), rstd::move(dot_column) }.style(
-        NodeStyleBuilder {}.width(20).vertical(Alignment::Stretch).hit_self(false).build());
+    auto dot = first ? release_dot(12, theme.colors.primary)
+                     : cx::stack({ .modifier = cx::Modifier {}.size(12, 12), .hit_self = false },
+                                 { release_dot(12, theme.colors.outline),
+                                   release_dot(8, theme.colors.surface).align_y(Alignment::Center) })
+                           .align_x(Alignment::Center);
+    auto dot_column = cx::column({ about_spacer(6), rstd::move(dot) });
+    cx::Element line;
+    if (!last) {
+        line = cx::column({ .horizontal = Some(Alignment::Center) }, [&](cx::ColumnScope &column) {
+                   column.add(about_spacer(10));
+                   column.add(cx::stack(
+                       { .modifier = column.weight(1).width(2).background(theme.colors.outline_variant), .hit_self = false },
+                       {}));
+               }).align_y(Alignment::Stretch);
+    }
+    return cx::stack(
+               { .modifier = cx::Modifier {}.width(20), .hit_self = false },
+               { rstd::move(line), rstd::move(dot_column) })
+        .align_y(Alignment::Stretch);
 }
 
 auto release_section_view(const ReleaseNoteSection &section, const mat::Theme &theme) -> cx::Element {
     Vec<cx::Element> rows;
     if (!section.title.is_empty())
-        rows.push(about_text(section.title.as_str(), AboutRole::LabelLarge, theme, theme.colors.on_surface_variant));
+        rows.push(about_text(section.title.as_str(), AboutRole::LabelLarge, theme.colors.on_surface_variant));
     for (const auto &item : section.items) {
-        auto bullet = cx::Column { about_spacer(5), release_dot(4, theme.colors.on_surface_variant) }.width(8);
-        rows.push(cx::Row { rstd::move(bullet),
-                            about_text(item.as_str(), AboutRole::BodyMedium, theme, theme.colors.on_surface).weight(1) }
-                      .gap(8));
+        auto bullet = cx::column({ .modifier = cx::Modifier {}.width(8) },
+                                 { about_spacer(5), release_dot(4, theme.colors.on_surface_variant) });
+        rows.push(cx::row({ .gap = 8 }, [&](cx::RowScope &row) {
+            row.add(rstd::move(bullet));
+            row.add(about_text(item.as_str(), AboutRole::BodyMedium, theme.colors.on_surface).modifier(row.weight(1)));
+        }));
     }
-    return cx::column(rstd::move(rows)).gap(6);
+    return cx::column({ .gap = 6 }, rstd::move(rows));
 }
 
 auto release_view(const ReleaseNote &release, bool first, bool last, const mat::Theme &theme) -> cx::Element {
     Vec<cx::Element> sections;
-    sections.push(cx::Row {
-        about_text(release.version.as_str(), AboutRole::TitleMedium, theme, first ? theme.colors.primary : theme.colors.on_surface).weight(1),
-        about_text(release.date.as_str(), AboutRole::LabelMedium, theme, theme.colors.on_surface_variant).align_y(Alignment::Center) }
-                      .gap(12));
+    sections.push(cx::row({ .gap = 12 }, [&](cx::RowScope &row) {
+        row.add(about_text(
+                    release.version.as_str(),
+                    AboutRole::TitleMedium,
+                    first ? theme.colors.primary : theme.colors.on_surface)
+                    .modifier(row.weight(1)));
+        row.add(about_text(release.date.as_str(), AboutRole::LabelMedium, theme.colors.on_surface_variant)
+                    .align_y(Alignment::Center));
+    }));
     for (const auto &section : release.sections)
         sections.push(release_section_view(section, theme));
-    auto main = cx::Column { cx::column(rstd::move(sections)).gap(12), about_spacer(last ? 0 : 24) }.weight(1);
-    return cx::Row { release_rail(first, last, theme), rstd::move(main) }.gap(12);
+    return cx::row({ .gap = 12 }, [&](cx::RowScope &row) {
+        row.add(release_rail(first, last, theme));
+        row.add(cx::column(
+            { .modifier = row.weight(1).padding(vui::Insets { 0, 0, 0, last ? Scalar(0) : Scalar(24) }), .gap = 12 },
+            rstd::move(sections)));
+    });
 }
 
 auto changelog_view(Scalar height, const mat::Theme &theme) -> cx::Element {
@@ -100,11 +128,16 @@ auto changelog_view(Scalar height, const mat::Theme &theme) -> cx::Element {
     }
     if (releases.is_empty()) {
         cx::require(items.item([theme] {
-            return about_text(about_tr::about_release_notes_unavailable().as_str(), AboutRole::BodyMedium, theme, theme.colors.error);
+            return about_text(
+                about_tr::about_release_notes_unavailable().as_str(),
+                AboutRole::BodyMedium,
+                theme.colors.error);
         }));
     }
-    return cx::lazy_column({ .padding = { 20, 0, 20, 0 }, .estimated_extent = 220 }, rstd::move(items))
-        .style(NodeStyleBuilder {}.height(height).horizontal(Alignment::Stretch).build());
+    return cx::lazy_column(
+               { .padding = { 20, 0, 20, 0 }, .estimated_extent = 220, .modifier = cx::Modifier {}.height(height) },
+               rstd::move(items))
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]] auto changelog_dialog(vui::Size viewport, mat::ClickAction close,
@@ -112,16 +145,15 @@ auto changelog_view(Scalar height, const mat::Theme &theme) -> cx::Element {
     const auto width = max(Scalar(1), min(Scalar(448), viewport.width - 48));
     const auto height = max(Scalar(1), min(Scalar(640), viewport.height - 48) - 152);
     return mat::alert_dialog({
-        .on_dismiss_request =
-            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-                close();
-            } },
+        .on_dismiss_request = cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+            close();
+        } },
         .options = { .width = Some(Scalar(width)),
                      .layout = { .padding = { 0, 24, 0, 24 },
                                  .header_padding = { 24, 0, 24, 0 },
                                  .actions_padding = { 24, 0, 24, 0 } } },
-        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &title) {
-            return cx::text(about_tr::about_changelog().as_str()).format(title.text.view()).color(title.color);
+        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+            return mat::text({ .value = about_tr::about_changelog() });
         } }),
         .content = Some(mat::DialogSlot { [height, theme](const mat::DialogContentStyle &) {
             return changelog_view(height, theme);
@@ -168,13 +200,19 @@ auto changelog_view(Scalar height, const mat::Theme &theme) -> cx::Element {
                                  mat::ClickAction check, mat::ClickAction show_changelog,
                                  const mat::Theme &theme) -> cx::Element {
     constexpr auto ui_version = LITO_PKG_VERSION ""_str;
-    auto version = centered(about_text(about_tr::version(ui_version).as_str(), AboutRole::BodyMedium, theme, theme.colors.on_surface_variant, true));
+    auto version = centered(about_text(
+        about_tr::version(ui_version).as_str(),
+        AboutRole::BodyMedium,
+        theme.colors.on_surface_variant,
+        true));
     if (!daemon_version.is_empty() && daemon_version != ui_version) {
         const int order = version_order(daemon_version, ui_version);
         const auto warning = order < 0   ? about_tr::about_daemon_older(daemon_version)
                              : order > 0 ? about_tr::about_daemon_newer(daemon_version)
                                          : about_tr::about_daemon_version(daemon_version);
-        version = cx::Column { rstd::move(version), centered(about_text(warning.as_str(), AboutRole::BodyMedium, theme, theme.colors.on_surface_variant, true)) }.gap(4);
+        version = cx::column({ .gap = 4 },
+                             { rstd::move(version),
+                               centered(about_text(warning.as_str(), AboutRole::BodyMedium, theme.colors.on_surface_variant, true)) });
     }
 
     auto footer =
@@ -191,20 +229,31 @@ auto changelog_view(Scalar height, const mat::Theme &theme) -> cx::Element {
             { .column_spacing = 8 })
             .align_x(Alignment::Center);
 
-    return cx::Column {
-        centered(brand_logo(96)),
-        centered(about_text("waywallen"_str, AboutRole::HeadlineLarge, theme, theme.colors.on_surface, true)),
-        rstd::move(version),
+    return cx::column({ .gap = 16 },
+                      {
+                          centered(brand_logo(96)),
+                          centered(about_text("waywallen"_str, AboutRole::HeadlineLarge, theme.colors.on_surface, true)),
+                          rstd::move(version),
 #if LITO_FEAT_UPDATE_CHECK
-        centered(update_button(updates, check)),
+                          centered(update_button(updates, check)),
 #endif
-        centered(web_button("hypengw"_Str, "https://github.com/hypengw"_str)),
-        centered(about_text(about_tr::product_description().as_str(), AboutRole::BodyLarge, theme, theme.colors.on_surface, true)),
-        centered(about_text(about_tr::about_summary().as_str(), AboutRole::BodyMedium, theme, theme.colors.on_surface_variant, true)),
-        cx::Column { about_spacer(8), mat::list_item_divider(), about_spacer(8) }.align_x(Alignment::Stretch),
-        rstd::move(footer),
-    }
-        .style(NodeStyleBuilder {}.max_width(416).horizontal(Alignment::Center).vertical(Alignment::Center).gap(16).build());
+                          centered(web_button("hypengw"_Str, "https://github.com/hypengw"_str)),
+                          centered(about_text(
+                              about_tr::product_description().as_str(),
+                              AboutRole::BodyLarge,
+                              theme.colors.on_surface,
+                              true)),
+                          centered(about_text(
+                              about_tr::about_summary().as_str(),
+                              AboutRole::BodyMedium,
+                              theme.colors.on_surface_variant,
+                              true)),
+                          cx::column({ about_spacer(8), mat::list_item_divider(), about_spacer(8) }).align_x(Alignment::Stretch),
+                          rstd::move(footer),
+                      })
+        .max_width(416)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center);
 }
 } // namespace
 
@@ -231,7 +280,7 @@ export [[vui::compose]] auto about_overlay(vui::Size viewport, ref<str> daemon_v
         } }),
     });
     const auto scroll = cx::node();
-    auto view = cx::scroll_view(cx::Stack { about_body(daemon_version, updates, check, show, theme) },
+    auto view = cx::scroll_view(cx::stack({ about_body(daemon_version, updates, check, show, theme) }),
                                 { .motion = { .enabled = true, .synchronous_drag = true },
                                   .viewport_layout = { .fit_width = true, .fit_height = !compact } })
                     .reference(scroll);

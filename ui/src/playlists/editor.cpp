@@ -13,6 +13,7 @@ import :library.filter_rules;
 import :library.model;
 import :playlists.edit_feed;
 import :ui.window_insets;
+import :ui.pagination;
 import rstd;
 import vui;
 import vui.material3;
@@ -25,7 +26,6 @@ using rstd::cmp::min;
 using rstd::rc::Rc;
 using vui::Alignment;
 using vui::Index;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -91,15 +91,6 @@ struct Order {
 
 auto make_order(Vec<String> ids, u64 version = {}) -> Order {
     return { rstd::rc::make_rc<Vec<String>>(rstd::move(ids)).to_const(), version };
-}
-
-bool same_ids(const Vec<String> &a, const Vec<String> &b) {
-    if (a.len() != b.len())
-        return false;
-    for (usize i; i < a.len(); ++i)
-        if (a[i] != b[i])
-            return false;
-    return true;
 }
 
 struct PositionedRow {
@@ -206,11 +197,8 @@ auto smart_sort(SmartOrderingState draft, bool enabled) -> cx::Element {
                                              scope.icon_size,
                                              scope.color);
                     return cx::native(vui::LayoutKind::Leaf)
-                        .style(NodeStyleBuilder {}
-                                   .width(scope.icon_size)
-                                   .height(scope.icon_size)
-                                   .hit_test_visible(false)
-                                   .build());
+                        .modifier(cx::Modifier {}.size(scope.icon_size, scope.icon_size))
+                        .hit_test_visible(false);
                 } };
             items.push(mat::dropdown_menu_item({
                 .label = sort_caption(key),
@@ -243,30 +231,27 @@ auto smart_sort(SmartOrderingState draft, bool enabled) -> cx::Element {
 
 auto label(ref<str> text, const mat::Theme &theme, Role role, bool secondary = false,
            bool center = false, bool failure = false) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    if (center)
-        format.alignment = vui::TextAlignment::Center;
-    return cx::text(text).format(format).color(failure     ? theme.colors.error
-                                               : secondary ? theme.colors.on_surface_variant
-                                                           : theme.colors.on_surface);
+    return mat::text({
+        .value = String::make(text),
+        .role = role,
+        .color = Some(vui::Color(failure     ? theme.colors.error
+                                 : secondary ? theme.colors.on_surface_variant
+                                             : theme.colors.on_surface)),
+        .alignment = center ? Some(vui::TextAlignment::Center) : None<vui::TextAlignment>(),
+        .wrap = Some(vui::TextWrap::WordOrCharacter),
+    });
 }
 
 [[vui::compose]]
 auto icon_action(String title, mat::VectorIcon icon, mat::ClickAction clicked, bool enabled,
                  mat::ButtonSize size = mat::ButtonSize::Small) -> cx::Element {
-    return mat::tooltip_box({
-        .anchor = mat::icon_button({
-            .label = title.clone(),
-            .on_click = clicked,
-            .enabled = enabled,
-            .size = size,
-            .content = icons::slot(icon),
-        }),
-        .options = { .passive_hover = true },
-        .content = mat::TooltipContent { [title = rstd::move(title)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = title.clone() });
-        } },
+    return mat::icon_button({
+        .label = rstd::move(title),
+        .on_click = clicked,
+        .enabled = enabled,
+        .size = size,
+        .tooltip = mat::label_tooltip({ .passive_hover = true }),
+        .content = icons::slot(icon),
     });
 }
 
@@ -274,13 +259,10 @@ auto icon_action(String title, mat::VectorIcon icon, mat::ClickAction clicked, b
 auto toolbar_button(String title, mat::VectorIcon icon, mat::ClickAction clicked, bool enabled,
                     bool busy = false) -> cx::Element {
     if (busy)
-        return cx::Stack { mat::loading_indicator(
-                               { .size = Some(Scalar(24)), .label = Some(title.clone()) })
-                               .style(NodeStyleBuilder {}
-                                          .horizontal(Alignment::Center)
-                                          .vertical(Alignment::Center)
-                                          .build()) }
-            .style(NodeStyleBuilder {}.width(48).height(48).build());
+        return cx::stack({ .modifier = cx::Modifier {}.size(48, 48) },
+                         { mat::loading_indicator({ .size = Some(Scalar(24)), .label = Some(title.clone()) })
+                               .align_x(Alignment::Center)
+                               .align_y(Alignment::Center) });
     return icon_action(rstd::move(title), icon, clicked, enabled);
 }
 
@@ -288,21 +270,20 @@ auto toolbar_button(String title, mat::VectorIcon icon, mat::ClickAction clicked
 auto interval_input(const vui::TextEdit &editor, String unit, bool enabled, bool valid)
     -> cx::Element {
     const auto theme = mat::current_theme();
-    return cx::Row {
-        mat::text_field({
-                            .model = editor.clone(),
-                            .semantic_label = unit.clone(),
-                            .variant = mat::TextFieldVariant::Outlined,
-                            .enabled = enabled,
-                            .is_error = !valid,
-                            .input = { .propagate_escape = true },
-                            .size = mat::TextFieldSize::ExtraSmall,
-                        })
-            .style(NodeStyleBuilder {}.width(48).build()),
-        label(unit.as_str(), theme, Role::BodySmall, true)
-            .style(NodeStyleBuilder {}.vertical(Alignment::Center).build()),
-    }
-        .gap(6);
+    return cx::row({ .gap = 6 },
+                   {
+                       mat::text_field({
+                                           .model = editor.clone(),
+                                           .semantic_label = unit.clone(),
+                                           .variant = mat::TextFieldVariant::Outlined,
+                                           .enabled = enabled,
+                                           .is_error = !valid,
+                                           .input = { .propagate_escape = true },
+                                           .size = mat::TextFieldSize::ExtraSmall,
+                                       })
+                           .modifier(cx::Modifier {}.width(48)),
+                       label(unit.as_str(), theme, Role::BodySmall, true).align_y(Alignment::Center),
+                   });
 }
 
 struct FormValidity {
@@ -314,22 +295,19 @@ struct FormValidity {
 auto option_row(String title, String description, cx::State<bool> selection, bool enabled,
                 bool forced_on = false) -> cx::Element {
     const auto theme = mat::current_theme();
-    return cx::Row {
-        cx::Column { label(title.as_str(), theme, Role::BodyLarge),
-                     label(description.as_str(), theme, Role::BodySmall, true) }
-            .gap(2)
-            .weight(1),
-        mat::switch_control({
+    return cx::row({ .gap = 12, .vertical = Some(Alignment::Center) }, [&](cx::RowScope &row) {
+        row.add(cx::column({ .modifier = row.weight(1), .gap = 2 },
+                           { label(title.as_str(), theme, Role::BodyLarge),
+                             label(description.as_str(), theme, Role::BodySmall, true) }));
+        row.add(mat::switch_control({
             .label = title.clone(),
             .checked = forced_on || selection.get(),
             .on_change = cx::Action<void(bool)> { [selection](bool value) {
                 (void)selection.set(value);
             } },
             .enabled = enabled && !forced_on,
-        }),
-    }
-        .gap(12)
-        .cross_axis_alignment(Alignment::Center);
+        }));
+    });
 }
 
 [[vui::compose]]
@@ -350,50 +328,41 @@ auto form(Rc<Editors> editors, Mode mode, bool enabled, FormValidity valid, u32 
                  .label = words::random(),
                  .selected = mode == Mode::Random,
                  .enabled = enabled });
-    auto modes =
-        cx::Column {
-            label(words::mode().as_str(), theme, Role::LabelMedium, true),
-            mat::single_choice_segmented_button_row({
-                .items = rstd::move(items),
-                .on_selected = cx::Action<void(cx::Key)> { [choose_mode](cx::Key key) {
-                    const auto next = key == cx::Key { "shuffle"_str }  ? Mode::Shuffle
-                                      : key == cx::Key { "random"_str } ? Mode::Random
-                                                                        : Mode::Sequential;
-                    (void)choose_mode.set(next);
-                } },
-                .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
-            }),
-        }
-            .gap(4);
-    auto interval =
-        cx::Column {
-            label(words::interval().as_str(), theme, Role::LabelMedium, true),
-            cx::Row { interval_input(editors->hours, words::hours(), enabled, valid.hours),
-                      interval_input(editors->minutes, words::minutes(), enabled, valid.minutes),
-                      interval_input(editors->seconds, words::seconds(), enabled, valid.seconds) }
-                .gap(6),
-        }
-            .gap(4);
+    auto modes = cx::column({ .gap = 4 },
+                            {
+                                label(words::mode().as_str(), theme, Role::LabelMedium, true),
+                                mat::single_choice_segmented_button_row({
+                                    .items = rstd::move(items),
+                                    .on_selected = cx::Action<void(cx::Key)> { [choose_mode](cx::Key key) {
+                                        const auto next = key == cx::Key { "shuffle"_str }  ? Mode::Shuffle
+                                                          : key == cx::Key { "random"_str } ? Mode::Random
+                                                                                            : Mode::Sequential;
+                                        (void)choose_mode.set(next);
+                                    } },
+                                    .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
+                                }),
+                            });
+    auto interval = cx::column({ .gap = 4 },
+                               {
+                                   label(words::interval().as_str(), theme, Role::LabelMedium, true),
+                                   cx::row({ .gap = 6 },
+                                           { interval_input(editors->hours, words::hours(), enabled, valid.hours),
+                                             interval_input(editors->minutes, words::minutes(), enabled, valid.minutes),
+                                             interval_input(editors->seconds, words::seconds(), enabled, valid.seconds) }),
+                               });
     auto flow = cx::flow_row(cx::elements({ rstd::move(modes), rstd::move(interval) }),
                              { .column_spacing = 12, .row_spacing = 12 });
     const bool sequential = mode == Mode::Sequential;
     auto count_label = rstd::format("{}", count);
-    auto header =
-        cx::Row {
-            label(words::wallpapers().as_str(), theme, Role::TitleSmall),
-            rstd::move(sort),
-            cx::native(vui::LayoutKind::Leaf).weight(1),
-            label(count_label.as_str(), theme, Role::LabelLarge, true),
-        }
-            .gap(8)
-            .cross_axis_alignment(Alignment::Center);
+    auto header = cx::row({ .gap = 8, .vertical = Some(Alignment::Center) }, [&](cx::RowScope &row) {
+        row.add(label(words::wallpapers().as_str(), theme, Role::TitleSmall));
+        row.add(rstd::move(sort));
+        row.add(cx::native(vui::LayoutKind::Leaf, { .modifier = row.weight(1) }, {}));
+        row.add(label(count_label.as_str(), theme, Role::LabelLarge, true));
+    });
     auto divider = cx::native(vui::LayoutKind::Leaf)
-                       .style(NodeStyleBuilder {}
-                                  .width(width)
-                                  .height(1)
-                                  .background(theme.colors.outline_variant)
-                                  .hit_test_visible(false)
-                                  .build());
+                       .modifier(cx::Modifier {}.size(width, 1).background(theme.colors.outline_variant))
+                       .hit_test_visible(false);
     auto content = cx::elements({
         mat::text_field({
                             .model = editors->name.clone(),
@@ -403,7 +372,7 @@ auto form(Rc<Editors> editors, Mode mode, bool enabled, FormValidity valid, u32 
                             .input = { .propagate_escape = true },
                             .size = mat::TextFieldSize::ExtraSmall,
                         })
-            .style(NodeStyleBuilder {}.width(width).build()),
+            .modifier(cx::Modifier {}.width(width)),
     });
     if (rules)
         content.push(rstd::move(rules).unwrap());
@@ -412,7 +381,7 @@ auto form(Rc<Editors> editors, Mode mode, bool enabled, FormValidity valid, u32 
     content.push(option_row(words::sync(), sequential ? words::sequential_hint() : words::sync_hint(), choose_sync, enabled, sequential));
     content.push(rstd::move(header));
     content.push(rstd::move(divider));
-    return cx::column(rstd::move(content)).style(NodeStyleBuilder {}.width(width).gap(12).build());
+    return cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 12 }, rstd::move(content));
 }
 
 [[vui::compose]]
@@ -426,8 +395,7 @@ auto member(LibrarySnapshot::Row row, usize number, ThumbnailStore *images, Scal
                     : detail_type_label(row->wp_type.as_str());
     auto caption = smart ? rstd::move(type) : rstd::format("{} · {}", number, type);
     auto image = thumbnail(images, row->preview_request.resized(72 * scale), {}, vui::ImageFit::Cover, Some(Size { 72, 48 }), Some(ThumbnailViewport(viewport)));
-    auto leader =
-        cx::Stack { rstd::move(image) }.style(NodeStyleBuilder {}.width(72).height(48).build());
+    auto leader = cx::stack({ .modifier = cx::Modifier {}.size(72, 48) }, { rstd::move(image) });
     auto colors = mat::list_item_colors(theme);
     colors.normal.container = theme.colors.surface_container;
     auto shapes =
@@ -445,14 +413,17 @@ auto member(LibrarySnapshot::Row row, usize number, ThumbnailStore *images, Scal
         .leading = Some(mat::ListItemSlot { [leader](const mat::ListItemScope &) {
             return leader;
         } }),
-        .content = Some(mat::ListItemSlot {
-            [title = rstd::move(title)](const mat::ListItemScope &scope) {
-                auto format = scope.text_style.view();
-                format.wrap = vui::TextWrap::WordOrCharacter;
-                format.max_lines = 2;
-                format.overflow = vui::TextOverflow::Ellipsis;
-                return cx::text(title.as_str()).format(format).color(scope.color);
-            } }),
+        .content = Some(mat::ListItemSlot { [title = rstd::move(title)](const mat::ListItemScope &scope) {
+            return mat::text({
+                .value = title.clone(),
+                .color = Some(vui::Color(scope.color)),
+                .modifier = cx::Modifier {}.then(cx::clear_and_set_semantics()),
+                .max_lines = Some(vui::Index(2)),
+                .overflow = Some(vui::TextOverflow::Ellipsis),
+                .wrap = Some(vui::TextWrap::WordOrCharacter),
+                .style = Some(vui::TextFormatValue(scope.text_style)),
+            });
+        } }),
     };
     if (!smart)
         slots.trailing = Some(mat::ListItemSlot {
@@ -531,8 +502,7 @@ auto status_view(Size window, PlaylistEditSnapshot::Ptr state, mat::ClickAction 
         auto error = state->error.is_empty() ? words::unavailable() : state->error.clone();
         message = label(error.as_str(), theme, Role::BodyMedium, false, true, true);
     }
-    auto body = cx::Stack { rstd::move(message).style(
-        NodeStyleBuilder {}.horizontal(Alignment::Center).vertical(Alignment::Center).build()) };
+    auto body = cx::stack({ rstd::move(message).align_x(Alignment::Center).align_y(Alignment::Center) });
     return layout(window,
                   rstd::move(body),
                   words::edit(),
@@ -540,20 +510,6 @@ auto status_view(Size window, PlaylistEditSnapshot::Ptr state, mat::ClickAction 
                       return cx::Element {};
                   } },
                   close);
-}
-
-[[vui::compose]]
-auto preview_end(cx::LazyState scroll, Index count, mat::ClickAction more) -> cx::Element {
-    const auto near = [count](const cx::LazyLayoutInfo &layout) {
-        return layout.item_count == count && layout.near_end(2);
-    };
-    if (near(cx::read(scroll.layout_info_value().unwrap())))
-        cx::on_commit([scroll, near, more](cx::CommittedContext &) -> cx::ComposeResult<empty> {
-            if (auto layout = scroll.current_layout_info(); layout && near(*layout))
-                more();
-            return Ok(empty {});
-        });
-    return {};
 }
 
 [[vui::compose]]
@@ -622,7 +578,7 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
         mode != data->baseline.mode || sync != data->baseline.synchronized_selection ||
         video_end != data->baseline.advance_on_video_end ||
         name.value().text.text() != data->baseline.name.as_str() ||
-        !same_ids(*ids.ids, data->baseline.entry_ids) ||
+        *ids.ids != data->baseline.entry_ids ||
         (data->baseline.smart && smart_query != *data->baseline.smart);
     const auto final_seconds =
         raw_seconds != data->baseline.interval_secs ? max(raw_seconds, u32(10)) : raw_seconds;
@@ -667,18 +623,12 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
                  .entry_ids = ids.ids->clone(),
                  .smart = data->smart ? Some(smart.clone()) : None<PlaylistSmartSelection>() });
     } };
-    auto header = mat::ButtonSlot {
-        [reset, save, active = enabled && changed, valid, busy = state->saving] [[vui::compose]] (
-            const mat::ButtonContentScope &) {
-            return cx::Row { toolbar_button(words::reset(), icons::restart_alt(), reset, active),
-                             toolbar_button(
-                                 words::apply(),
-                                 icons::check(),
-                                 save,
-                                 active && valid,
-                                 busy) };
-        }
-    };
+    auto header =
+        mat::ButtonSlot { [reset, save, active = enabled && changed, valid, busy = state->saving] [[vui::compose]] (
+                              const mat::ButtonContentScope &) {
+            return cx::row({ toolbar_button(words::reset(), icons::restart_alt(), reset, active),
+                             toolbar_button(words::apply(), icons::check(), save, active && valid, busy) });
+        } };
 
     if (data->baseline.smart && rules_valid) {
         cx::on_commit([preview = actions.preview, query = rstd::move(smart_query)](
@@ -710,11 +660,18 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
                 const auto theme = mat::current_theme();
                 const auto rule_scope = cx::group(cx::Key {
                     rstd::format("smart-rules-{}-{}", generation, reset_serial).as_str() });
-                rules = Some(cx::Column {
-                    label(words::smart_hint().as_str(), theme, Role::BodyMedium),
-                    filter_rule_section(width, window.height, rule_draft, filter_options, { .busy = !enabled, .rule_background = Some(vui::Color(theme.colors.surface_container)), .title = words::rules(), .clear_label = words::clear_rules() }),
-                }
-                                 .gap(8));
+                rules = Some(cx::column({ .gap = 8 },
+                                        {
+                                            label(words::smart_hint().as_str(), theme, Role::BodyMedium),
+                                            filter_rule_section(width,
+                                                                window.height,
+                                                                rule_draft,
+                                                                filter_options,
+                                                                { .busy = !enabled,
+                                                                  .rule_background = Some(vui::Color(theme.colors.surface_container)),
+                                                                  .title = words::rules(),
+                                                                  .clear_label = words::clear_rules() }),
+                                        }));
                 sort = smart_sort(smart_order, enabled);
             }
             return form(editors, mode, enabled, fields, count, choose, selection, choose_video_end, width, rstd::move(rules), rstd::move(sort));
@@ -752,42 +709,40 @@ auto main_view(Size window, PlaylistEditSnapshot::Ptr state, PlaylistEditContent
     const bool empty = data->smart ? state->preview.loaded && count == u32() : count == u32();
     bool has_footer = loading || empty || failed;
     if (loading && !failed) {
-        cx::require(content.item([] {
-            return mat::loading_indicator({ .size = Some(Scalar(36)), .label = Some(words::wallpapers()) })
-                .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
-        },
-                                 Some(cx::Key { "playlist-edit-footer-loading"_str })));
+        cx::require(content.item(
+            [] {
+                return mat::loading_indicator({ .size = Some(Scalar(36)), .label = Some(words::wallpapers()) })
+                    .align_x(Alignment::Center);
+            },
+            Some(cx::Key { "playlist-edit-footer-loading"_str })));
     } else if (has_footer) {
         const auto theme = mat::current_theme();
         const auto &error = preview_failed ? state->preview.error : state->error;
         auto caption = failed        ? (error.is_empty() ? words::unavailable() : error.clone())
                        : data->smart ? words::waiting()
                                      : words::empty();
-        cx::require(content.item([caption = rstd::move(caption), theme, failed, width] {
-            return label(caption.as_str(), theme, failed ? Role::BodyMedium : Role::BodyLarge, !failed, true, failed)
-                .style(NodeStyleBuilder {}.width(width).padding(8).build());
-        },
-                                 Some(cx::Key { "playlist-edit-footer"_str })));
+        cx::require(content.item(
+            [caption = rstd::move(caption), theme, failed, width] {
+                return label(
+                           caption.as_str(),
+                           theme,
+                           failed ? Role::BodyMedium : Role::BodyLarge,
+                           !failed,
+                           true,
+                           failed)
+                    .modifier(cx::Modifier {}.width(width).padding(8));
+            },
+            Some(cx::Key { "playlist-edit-footer"_str })));
     }
-    auto list =
-        cx::lazy_column(
-            { .state = scroll, .padding = { 16, 8, 16, 20 }, .spacing = 6, .estimated_extent = 66 },
-            rstd::move(content))
-            .reference(ref);
-    auto scroll_view = mat::interactive_scrollbar({ .viewport = rstd::move(list), .scroll = ref });
-    cx::Element next_page;
+    auto list = cx::lazy_column(
+        { .state = scroll, .padding = { 16, 8, 16, 20 }, .spacing = 6, .estimated_extent = 66, .reference = ref },
+        rstd::move(content));
+    auto body = mat::interactive_scrollbar({ .viewport = rstd::move(list), .scroll = ref })
+                    .align_x(Alignment::Stretch)
+                    .align_y(Alignment::Stretch);
     if (data->smart && state->preview.has_more && !state->preview.loading &&
         !state->preview.failed)
-        next_page = preview_end(
-            scroll,
-            Index((*rows)->len().to_primitive()) + (has_footer ? 2 : 1),
-            actions.more);
-    auto body = cx::Stack { rstd::move(scroll_view), rstd::move(next_page) }.style(
-        NodeStyleBuilder {}
-            .horizontal(Alignment::Stretch)
-            .vertical(Alignment::Stretch)
-            .hit_self(false)
-            .build());
+        observe_page_end(scroll, { .item_count = Index((*rows)->len().to_primitive()) + (has_footer ? 2 : 1) }, actions.more);
     auto title = name.value().text.text().is_empty() ? words::edit()
                                                      : String::make(name.value().text.text());
     return layout(window, rstd::move(body), rstd::move(title), rstd::move(header), actions.close);

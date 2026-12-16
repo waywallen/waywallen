@@ -12,7 +12,6 @@ using namespace rstd::prelude;
 using namespace rstd::literals;
 using rstd::rc::Rc;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 
 namespace cx = vui::compose;
@@ -38,10 +37,14 @@ namespace remote = l10n::remote;
 using Command = AcquisitionCommand;
 using Phase = AcquisitionPhase;
 
-auto message(ref<str> text, const mat::Theme &theme) -> cx::Element {
-    auto format = theme.typography.get(mat::TypographyRole::BodySmall).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    return cx::text(text).format(format).color(theme.colors.on_surface_variant);
+auto message(String text, const mat::Theme &theme, cx::Modifier modifier = {}) -> cx::Element {
+    return mat::text({
+        .value = rstd::move(text),
+        .role = mat::TypographyRole::BodySmall,
+        .color = Some(vui::Color(theme.colors.on_surface_variant)),
+        .modifier = rstd::move(modifier),
+        .wrap = Some(vui::TextWrap::WordOrCharacter),
+    });
 }
 
 auto command_action(Command cmd, const DiscoverSnapshot::Row &row,
@@ -54,19 +57,19 @@ auto command_action(Command cmd, const DiscoverSnapshot::Row &row,
 }
 
 [[vui::compose]]
-auto footer_button(Scalar width, String label, mat::ClickAction click, mat::ButtonVariant variant,
+auto footer_button(cx::Modifier modifier, String label, mat::ClickAction click, mat::ButtonVariant variant,
                    bool enabled, const mat::Theme &theme) -> cx::Element {
     auto style = mat::button_style(theme, variant);
     style.minimum_interactive_size = style.container_height;
     return mat::button({
-                           .label = rstd::move(label),
-                           .on_click = rstd::move(click),
-                           .enabled = enabled,
-                           .variant = variant,
-                           .style = Some(style),
-                           .size = Some(mat::ButtonSize::Small),
-                       })
-        .layout(NodeStyleBuilder {}.width(width).build().layout);
+        .label = rstd::move(label),
+        .on_click = rstd::move(click),
+        .enabled = enabled,
+        .variant = variant,
+        .style = Some(style),
+        .size = Some(mat::ButtonSize::Small),
+        .modifier = rstd::move(modifier),
+    });
 }
 
 [[vui::compose]]
@@ -89,12 +92,13 @@ auto download_progress(Scalar width, String label, bool has_transfer, u64 receiv
         auto bytes = remote_byte_count(received, units);
         if (known)
             bytes = rstd::format("{} / {}", bytes.as_str(), remote_byte_count(*total, units).as_str());
-        auto captions = cx::elements({ message(bytes.as_str(), theme).weight(1) });
-        if (fraction)
-            captions.push(message(rstd::format("{}%", static_cast<int>(*fraction * 100)).as_str(), theme));
-        body.push(cx::row(rstd::move(captions)).style(NodeStyleBuilder {}.width(width).gap(8).build()));
+        body.push(cx::row({ .modifier = cx::Modifier {}.width(width), .gap = 8 }, [&](cx::RowScope &row) {
+            row.add(message(rstd::move(bytes), theme, row.weight(1)));
+            if (fraction)
+                row.add(message(rstd::format("{}%", static_cast<int>(*fraction * 100)), theme));
+        }));
     }
-    return cx::column(rstd::move(body)).style(NodeStyleBuilder {}.width(width).gap(4).build());
+    return cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 4 }, rstd::move(body));
 }
 
 [[vui::compose]]
@@ -124,19 +128,18 @@ auto download_actions(Scalar width, const DiscoverSnapshot::Row &row,
                       .key(cx::Key { "download-progress"_str }));
     }
     const auto variant = installed ? mat::ButtonVariant::FilledTonal : mat::ButtonVariant::Filled;
-    auto button = footer_button(width, rstd::move(label), command_action(installed ? Command::Remove : Command::Download, row, actions), variant, installed || (actions.source->download_enabled && !running), theme);
     auto tooltip = installed ? String {} : actions.source->display_download_tooltip(*actions.translations, locale.as_str());
     const bool show_tooltip = !tooltip.is_empty();
-    body.push(mat::tooltip_box({
-                                   .anchor = rstd::move(button),
-                                   .options = { .enabled = show_tooltip, .passive_hover = true },
-                                   .content = mat::TooltipContent { [tooltip = rstd::move(tooltip)](
-                                                                        const mat::TooltipScope &) {
-                                       return mat::plain_tooltip({ .label = tooltip.clone() });
-                                   } },
-                               })
+    auto modifier = cx::Modifier {}.width(width).then(mat::tooltip_trigger(
+        mat::TooltipContent { [tooltip = rstd::move(tooltip)](const mat::TooltipScope &) {
+            return mat::plain_tooltip({ .label = tooltip.clone() });
+        } },
+        { .enabled = show_tooltip, .passive_hover = true }));
+    auto click = command_action(installed ? Command::Remove : Command::Download, row, actions);
+    const bool enabled = installed || (actions.source->download_enabled && !running);
+    body.push(footer_button(rstd::move(modifier), rstd::move(label), rstd::move(click), variant, enabled, theme)
                   .key(cx::Key { "download-control"_str }));
-    return cx::column(rstd::move(body)).style(NodeStyleBuilder {}.width(width).gap(8).build());
+    return cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 8 }, rstd::move(body));
 }
 
 [[vui::compose]]
@@ -154,7 +157,7 @@ auto subscription_actions(Scalar width, const DiscoverSnapshot::Row &row,
                                                           : *subscribed   ? remote::acquire_unsubscribe()
                                                                           : remote::acquire_subscribe();
     const auto variant = !busy && subscribed && *subscribed ? mat::ButtonVariant::FilledTonal : mat::ButtonVariant::Filled;
-    return footer_button(width, rstd::move(label), command_action(command, row, actions), variant, !busy, theme);
+    return footer_button(cx::Modifier {}.width(width), rstd::move(label), command_action(command, row, actions), variant, !busy, theme);
 }
 } // namespace
 
@@ -172,15 +175,10 @@ auto acquisition_view(Scalar width, DiscoverSnapshot::Row row, Rc<const Acquisit
                     : subscription_actions(inner, row, actions, theme);
     const auto locale = cx::current_locale().message_locale;
     auto hint = actions->source->display_hint(*actions->translations, locale.as_str());
-    auto inset_block = [] {
-        return cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.height(8).hit_test_visible(false).build());
-    };
-    return cx::Column {
-        inset_block(),
-        cx::Column { rstd::move(body), hint.is_empty() ? cx::Element {} : message(hint.as_str(), theme) }
-            .style(NodeStyleBuilder {}.width(inner).horizontal(Alignment::Center).gap(8).build()),
-        inset_block(),
-    }
-        .style(NodeStyleBuilder {}.width(width).build());
+    return cx::column(
+        { .modifier = cx::Modifier {}.width(width).padding(vui::Insets { 0, 8, 0, 8 }),
+          .horizontal = Some(Alignment::Center) },
+        { cx::column({ .modifier = cx::Modifier {}.width(inner), .gap = 8 },
+                     { rstd::move(body), hint.is_empty() ? cx::Element {} : message(rstd::move(hint), theme) }) });
 }
 } // namespace waywallen::vui_ui

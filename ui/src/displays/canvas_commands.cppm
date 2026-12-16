@@ -24,10 +24,7 @@ struct CanvasMemberEdit {
     bool aspect_locked { true };
 
     auto clone() const -> CanvasMemberEdit { return { settings_key.clone(), rect, aspect_locked }; }
-    auto operator==(const CanvasMemberEdit &other) const -> bool {
-        return settings_key.as_str() == other.settings_key.as_str() && rect == other.rect &&
-               aspect_locked == other.aspect_locked;
-    }
+    auto operator==(const CanvasMemberEdit &) const -> bool = default;
 };
 
 struct CanvasIntent {

@@ -4,6 +4,7 @@ import :icons.slots;
 import :l10n.plugins;
 import :plugins.feed;
 import :ui.window_insets;
+import :ui.text;
 import rstd;
 import vui;
 import vui.material3;
@@ -15,7 +16,6 @@ using rstd::cmp::max;
 using rstd::cmp::min;
 using vui::Alignment;
 using vui::Color;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -35,48 +35,30 @@ namespace {
 namespace tr = l10n::plugins;
 using Role = mat::TypographyRole;
 
-auto words(String caption, const mat::Theme &theme, Role role, Color color) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    return cx::text(caption.as_str()).format(format).color(color);
-}
-
 auto version_label(ref<str> value) -> String {
     return rstd::format("v{}", value->is_empty() ? "0.0.0"_str : value);
 }
 
-[[vui::compose]] auto tooltip(cx::Element anchor, String caption, bool passive = false) -> cx::Element {
-    return mat::tooltip_box({
-        .anchor = rstd::move(anchor),
-        .options = { .hover_delay_ns = vui::Serial(300'000'000), .passive_hover = passive },
-        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = caption.clone() });
-        } },
-    });
-}
-
 [[vui::compose]] auto toolbar_icon(String label, mat::VectorIcon glyph, mat::ClickAction click, bool enabled = true,
-                                   mat::ButtonSize size = mat::ButtonSize::Small) -> cx::Element {
-    auto button = mat::icon_button({
-        .label = label.clone(),
+                                   mat::ButtonSize size = mat::ButtonSize::Small, Option<cx::NodeRef> reference = {}) -> cx::Element {
+    return mat::icon_button({
+        .label = rstd::move(label),
         .on_click = click,
         .enabled = enabled,
         .size = size,
+        .reference = rstd::move(reference),
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(glyph),
     });
-    return tooltip(rstd::move(button), rstd::move(label));
 }
 
-auto badge(String label, const mat::Theme &theme, Color background, Color foreground) -> cx::Element {
-    const auto inset = [] {
-        return cx::Stack {}.style(NodeStyleBuilder {}.width(5).hit_self(false).build());
-    };
-    return cx::Row { inset(), words(rstd::move(label), theme, Role::LabelSmall, foreground), inset() }
-        .style(NodeStyleBuilder {}.padding(3).radius(48).background(background).build());
+auto badge(String label, Color background, Color foreground) -> cx::Element {
+    return cx::stack({ .modifier = cx::Modifier {}.background(background, 48).padding(vui::Insets { 8, 3, 8, 3 }) },
+                     { wrapped_text(rstd::move(label), Role::LabelSmall, foreground) });
 }
 
 auto primary_badge(String label, const mat::Theme &theme) -> cx::Element {
-    return badge(rstd::move(label), theme, theme.colors.primary_container, theme.colors.on_primary_container);
+    return badge(rstd::move(label), theme.colors.primary_container, theme.colors.on_primary_container);
 }
 
 auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
@@ -87,33 +69,25 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
 }
 
 [[vui::compose]] auto reason_badge(String label, ref<str> reason, const mat::Theme &theme) -> cx::Element {
-    auto tag = badge(rstd::move(label), theme, theme.colors.error_container, theme.colors.on_error_container);
+    auto tag = badge(rstd::move(label), theme.colors.error_container, theme.colors.on_error_container);
     if (reason->is_empty())
         return tag;
-    return mat::tooltip_box({
-        .anchor = rstd::move(tag),
-        .options = { .hover_delay_ns = vui::Serial(300'000'000), .passive_hover = true },
-        .content =
-            mat::TooltipContent { [reason = String::make(reason), theme](const mat::TooltipScope &) {
-                auto content =
-                    words(reason.clone(), theme, Role::BodySmall, theme.colors.inverse_on_surface);
-                return cx::Stack { rstd::move(content) }.style(
-                    NodeStyleBuilder {}
-                        .max_width(360)
-                        .padding(8)
-                        .radius(4)
-                        .background(theme.colors.inverse_surface)
-                        .build());
-            } },
-    });
+    return rstd::move(tag).modifier(
+        mat::tooltip_trigger(mat::TooltipContent { [reason = String::make(reason), theme](const mat::TooltipScope &) {
+                                 auto content = wrapped_text(reason.clone(), Role::BodySmall, theme.colors.inverse_on_surface);
+                                 return cx::stack({ .modifier = cx::Modifier {}.background(theme.colors.inverse_surface, 4).padding(8) },
+                                                  { rstd::move(content) })
+                                     .max_width(360);
+                             } },
+                             { .passive_hover = true }));
 }
 
 [[vui::compose]] auto update_badge(PluginPackage::Ptr row, const mat::Theme &theme) -> cx::Element {
     switch (row->update) {
     case PluginUpdateStatus::Checking:
-        return badge(tr::checking(), theme, theme.colors.secondary_container, theme.colors.on_secondary_container);
+        return badge(tr::checking(), theme.colors.secondary_container, theme.colors.on_secondary_container);
     case PluginUpdateStatus::Current:
-        return badge(tr::current(), theme, theme.colors.secondary_container, theme.colors.on_secondary_container);
+        return badge(tr::current(), theme.colors.secondary_container, theme.colors.on_secondary_container);
     case PluginUpdateStatus::Available: {
         auto v = row->latest_version.as_str();
         auto caption = v->is_empty() ? tr::update_available() : (v->starts_with("v"_str) || v->starts_with("V"_str) ? tr::new_version(v) : tr::new_version_prefixed(v));
@@ -144,38 +118,35 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
             return {};
         return toolbar_icon(tr::remove(), icons::icon_delete(), remove, enabled, xs);
     }
-    auto button =
-        updating
-            ? tooltip(
-                  mat::icon_button({
-                      .label = tr::updating(),
-                      .on_click = update,
-                      .enabled = false,
-                      .size = xs,
-                      .content =
-                          mat::ButtonSlot { [progress = state->update_progress] [[vui::compose]] (
-                                                const mat::ButtonContentScope &scope) {
-                              return mat::circular_progress_indicator(
-                                  { .progress = progress,
-                                    .extent = Some(Scalar(scope.icon_size)),
-                                    .thickness = Some(Scalar(2)),
-                                    .color = Some(Color(scope.color)),
-                                    .label = tr::updating() });
-                          } },
-                  }),
-                  tr::updating())
-            : toolbar_icon(tr::update(), icons::download(), update, enabled, xs);
+    auto button = updating ? mat::icon_button({
+                                 .label = tr::updating(),
+                                 .on_click = update,
+                                 .enabled = false,
+                                 .size = xs,
+                                 .tooltip = mat::label_tooltip(),
+                                 .content = mat::ButtonSlot { [progress = state->update_progress] [[vui::compose]] (
+                                                                  const mat::ButtonContentScope &scope) {
+                                     return mat::circular_progress_indicator({ .progress = progress,
+                                                                               .extent = Some(Scalar(scope.icon_size)),
+                                                                               .thickness = Some(Scalar(2)),
+                                                                               .color = Some(Color(scope.color)),
+                                                                               .label = tr::updating() });
+                                 } },
+                             })
+                           : toolbar_icon(tr::update(), icons::download(), update, enabled, xs);
     if (row->system)
         return button;
     const auto open = cx::state(false);
     const bool shown = open.get();
     const auto anchor = cx::node();
-    auto more = toolbar_icon(tr::more(), icons::more_vert(), mat::ClickAction { [open, shown] {
+    auto more = toolbar_icon(tr::more(),
+                             icons::more_vert(),
+                             mat::ClickAction { [open, shown] {
                                  (void)open.set(!shown);
                              } },
                              true,
-                             xs)
-                    .reference(anchor);
+                             xs,
+                             Some(cx::NodeRef(anchor)));
     auto menu =
         mat::dropdown_menu(
             {
@@ -199,7 +170,7 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
                         return items;
                     },
             });
-    return cx::window_popup_host(cx::Row { rstd::move(button), rstd::move(more) }, cx::elements({ rstd::move(menu) }));
+    return cx::window_popup_host(cx::row({ rstd::move(button), rstd::move(more) }), cx::elements({ rstd::move(menu) }));
 }
 
 [[vui::compose]] auto package_row(PluginPackage::Ptr row, PluginManageSnapshot::Ptr state, String label,
@@ -229,15 +200,17 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
                 if (row->update != PluginUpdateStatus::Unknown && row->update != PluginUpdateStatus::NoUrl)
                     tags.push(update_badge(row.clone(), theme));
                 tags.push(primary_badge(version_label(row->version.as_str()), theme));
-                auto info = cx::flow_row(rstd::move(tags), { .column_spacing = 6, .row_spacing = 6, .row_alignment = Alignment::End })
-                                .style(NodeStyleBuilder {}.max_width(tag_width).horizontal(Alignment::End).build());
+                auto info = cx::flow_row(
+                                rstd::move(tags),
+                                { .column_spacing = 6, .row_spacing = 6, .row_alignment = Alignment::End })
+                                .max_width(tag_width)
+                                .align_x(Alignment::End);
                 if (row->system && !row->can_update && state->updating.as_str() != row->id.as_str())
-                    return cx::Column { rstd::move(info) }.layout({ .horizontal = Alignment::End, .vertical = Alignment::Start });
-                auto actions = package_actions(row.clone(), state.clone(), inputs)
-                                   .style(NodeStyleBuilder {}.horizontal(Alignment::End).build());
-                return cx::Column { rstd::move(info), rstd::move(actions) }
-                    .gap(4)
-                    .layout({ .horizontal = Alignment::End, .vertical = Alignment::Start });
+                    return cx::column({ rstd::move(info) }).align_x(Alignment::End).align_y(Alignment::Start);
+                auto actions = package_actions(row.clone(), state.clone(), inputs).align_x(Alignment::End);
+                return cx::column({ rstd::move(info), rstd::move(actions) })
+                    .align_x(Alignment::End)
+                    .align_y(Alignment::Start);
             } }),
         .footer =
             row->renderers.is_empty()
@@ -249,8 +222,8 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
 }
 
 [[vui::compose]] auto section_header(bool system, const mat::Theme &theme) -> cx::Element {
-    return cx::Stack { words(system ? tr::system() : tr::user(), theme, Role::TitleSmall, theme.colors.on_surface_variant) }
-        .style(NodeStyleBuilder {}.padding(4).build());
+    return cx::stack({ .modifier = cx::Modifier {}.padding(4) },
+                     { wrapped_text(system ? tr::system() : tr::user(), Role::TitleSmall, theme.colors.on_surface_variant) });
 }
 
 [[vui::compose]] auto packages(PluginManageSnapshot::Ptr current, PluginTranslations::Ptr translations,
@@ -258,7 +231,7 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
     -> cx::Element {
     Vec<cx::Element> rows;
     if (current->packages.is_empty()) {
-        rows.push(words(tr::empty(), theme, Role::BodyMedium, theme.colors.on_surface_variant));
+        rows.push(wrapped_text(tr::empty(), Role::BodyMedium, theme.colors.on_surface_variant));
     } else {
         Option<bool> previous;
         for (const auto &row : current->packages) {
@@ -271,14 +244,13 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
             rows.push(package_row(row.clone(), current.clone(), name.is_empty() ? row->id.clone() : rstd::move(name), min(Scalar(220), width * .52f), inputs, theme).key(cx::Key { row->id.as_str() }));
         }
     }
-    return cx::column(rstd::move(rows))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(4).build())
-        .modifier(cx::Modifier {}.padding(vui::Insets { 12, 0, 12, 0 }));
+    return cx::column({ .modifier = cx::Modifier {}.padding(vui::Insets { 12, 0, 12, 0 }), .gap = 4 }, rstd::move(rows))
+        .align_x(Alignment::Stretch);
 }
 
 auto dialog_title(String value) -> mat::DialogSlot {
-    return mat::DialogSlot { [value = rstd::move(value)](const mat::DialogContentStyle &ink) {
-        return cx::text(value.as_str()).format(ink.text.view()).color(ink.color);
+    return mat::DialogSlot { [value = rstd::move(value)](const mat::DialogContentStyle &) {
+        return mat::text({ .value = value.clone() });
     } };
 }
 
@@ -290,24 +262,23 @@ auto popup_options(Size viewport) -> mat::DialogOptions {
 [[vui::compose]] auto inactive_dialog(Size viewport, PluginManageSnapshot::Ptr snapshot,
                                       mat::ClickAction close, const mat::Theme &theme) -> cx::Element {
     return mat::alert_dialog({
-        .on_dismiss_request =
-            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-                close();
-            } },
+        .on_dismiss_request = cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+            close();
+        } },
         .options = popup_options(viewport),
         .title = Some(dialog_title(tr::inactive())),
-        .content = Some(mat::DialogSlot { [snapshot = rstd::move(snapshot),
-                                           theme](const mat::DialogContentStyle &) {
-            auto contents = cx::elements({ words(tr::inactive_explanation(), theme, Role::BodyMedium, theme.colors.on_surface_variant) });
+        .content = Some(mat::DialogSlot { [snapshot = rstd::move(snapshot), theme](const mat::DialogContentStyle &) {
+            auto contents = cx::elements(
+                { wrapped_text(tr::inactive_explanation(), Role::BodyMedium, theme.colors.on_surface_variant) });
             if (!snapshot->inactive_user.is_empty())
-                contents.push(cx::Column { words(tr::user(), theme, Role::TitleSmall, theme.colors.on_surface),
-                                           badge_list(snapshot->inactive_user.as_slice(), theme) }
-                                  .gap(6));
+                contents.push(cx::column({ .gap = 6 },
+                                         { wrapped_text(tr::user(), Role::TitleSmall, theme.colors.on_surface),
+                                           badge_list(snapshot->inactive_user.as_slice(), theme) }));
             if (!snapshot->inactive_system.is_empty())
-                contents.push(cx::Column { words(tr::system(), theme, Role::TitleSmall, theme.colors.on_surface),
-                                           badge_list(snapshot->inactive_system.as_slice(), theme) }
-                                  .gap(6));
-            return cx::column(rstd::move(contents)).gap(12);
+                contents.push(cx::column({ .gap = 6 },
+                                         { wrapped_text(tr::system(), Role::TitleSmall, theme.colors.on_surface),
+                                           badge_list(snapshot->inactive_system.as_slice(), theme) }));
+            return cx::column({ .gap = 12 }, rstd::move(contents));
         } }),
         .confirm_button =
             [close] {
@@ -321,13 +292,18 @@ auto popup_options(Size viewport) -> mat::DialogOptions {
 }
 
 auto field(String name, String value, const mat::Theme &theme, Color ink, bool anywhere = false) -> cx::Element {
-    auto format = theme.typography.get(Role::BodyMedium).format();
-    format.wrap = anywhere ? vui::TextWrap::WordOrCharacter : vui::TextWrap::Word;
-    return cx::Row { words(rstd::move(name), theme, Role::BodyMedium, theme.colors.on_surface_variant)
-                         .style(NodeStyleBuilder {}.width(56).build()),
-                     cx::text(value.as_str()).format(format).color(ink).weight(1) }
-        .gap(12)
-        .layout({ .horizontal = Alignment::Stretch });
+    return cx::row([&](cx::RowScope &row) {
+               row.add(wrapped_text(rstd::move(name), Role::BodyMedium, theme.colors.on_surface_variant)
+                           .modifier(cx::Modifier {}.width(56)));
+               row.add(mat::text({
+                   .value = rstd::move(value),
+                   .role = Role::BodyMedium,
+                   .color = Some(vui::Color(ink)),
+                   .modifier = row.weight(1),
+                   .wrap = Some(anywhere ? vui::TextWrap::WordOrCharacter : vui::TextWrap::Word),
+               }));
+           })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]] auto install_dialog(Size viewport, PluginPackagePreview::Ptr preview, const PluginManageInputs &inputs,
@@ -346,17 +322,24 @@ auto field(String name, String value, const mat::Theme &theme, Color ink, bool a
             const auto normal = theme.colors.on_surface;
             auto version = preview->version.is_empty() ? tr::unknown() : preview->version.clone();
             auto previous = preview->existing_version.is_empty() ? tr::unknown() : preview->existing_version.clone();
-            auto fields = cx::Column { field(tr::name(), preview->name.clone(), theme, normal),
+            auto fields = cx::column({ .gap = 8 },
+                                     { field(tr::name(), preview->name.clone(), theme, normal),
                                        field(tr::id(), preview->id.clone(), theme, normal, true),
-                                       field(tr::version(), overwrite ? tr::version_change(previous.as_str(), version.as_str()) : version_label(preview->version.as_str()), theme, overwrite ? theme.colors.primary : normal),
-                                       field(tr::source(), preview->source ? tr::yes() : tr::no(), theme, normal) }
-                              .gap(8);
+                                       field(tr::version(),
+                                             overwrite ? tr::version_change(previous.as_str(), version.as_str())
+                                                       : version_label(preview->version.as_str()),
+                                             theme,
+                                             overwrite ? theme.colors.primary : normal),
+                                       field(tr::source(), preview->source ? tr::yes() : tr::no(), theme, normal) });
             auto body = cx::elements({ rstd::move(fields) });
             if (!preview->renderers.is_empty())
                 body.push(badge_list(preview->renderers.as_slice(), theme));
             if (!overwrite && preview->existing_system && !preview->existing_version.is_empty())
-                body.push(words(tr::system_replacement(version.as_str()), theme, Role::BodyMedium, theme.colors.on_surface_variant));
-            return cx::column(rstd::move(body)).gap(12);
+                body.push(wrapped_text(
+                    tr::system_replacement(version.as_str()),
+                    Role::BodyMedium,
+                    theme.colors.on_surface_variant));
+            return cx::column({ .gap = 12 }, rstd::move(body));
         } }),
         .dismiss_button =
             [click = inputs.dismiss_inspect] {

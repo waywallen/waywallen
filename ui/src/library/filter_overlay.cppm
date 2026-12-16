@@ -60,6 +60,15 @@ auto quick_choice_chips(QuickFilter field, const FilterOverlayInputs &inputs,
     return chips;
 }
 
+auto filter_heading(String title, vui::Color color, cx::Modifier modifier = {}) -> cx::Element {
+    return mat::text({
+        .value = rstd::move(title),
+        .role = mat::TypographyRole::TitleMedium,
+        .color = Some(color),
+        .modifier = rstd::move(modifier),
+    });
+}
+
 [[vui::compose]]
 auto quick_filters(const FilterOverlayInputs &inputs, FilterLabelsView labels, cx::State<bool> tags_open)
     -> cx::Element {
@@ -68,14 +77,11 @@ auto quick_filters(const FilterOverlayInputs &inputs, FilterLabelsView labels, c
     const auto options = cx::read(inputs.options);
     const auto theme = mat::current_theme();
     const bool enabled = !browser->saving && !browser->loading;
-    const auto caption = [&](String label) {
-        return cx::text(label.as_str()).format(theme.typography.get(mat::TypographyRole::TitleMedium).format()).color(theme.colors.on_surface);
-    };
     Vec<cx::Element> rows;
     const auto chip_row = [&](String title, Vec<cx::Element> chips) {
-        rows.push(cx::Column { caption(rstd::move(title)),
-                               cx::flow_row(rstd::move(chips), { .column_spacing = 8, .row_spacing = 4 }) }
-                      .gap(4));
+        rows.push(cx::column({ .gap = 4 },
+                             { filter_heading(rstd::move(title), theme.colors.on_surface),
+                               cx::flow_row(rstd::move(chips), { .column_spacing = 8, .row_spacing = 4 }) }));
     };
     if (!options->wallpaper_types.is_empty())
         chip_row(tr::types(), quick_choice_chips(QuickFilter::Type, inputs, *browser, *options, *labels, enabled));
@@ -104,14 +110,19 @@ auto quick_filters(const FilterOverlayInputs &inputs, FilterLabelsView labels, c
         const auto edit = mat::ClickAction { [tags_open] {
             (void)tags_open.set(true);
         } };
-        auto title = cx::Row { caption(tr::field_tags()).weight(1).align_y(Alignment::Center),
-                               filter_icon(tr::edit_tags(), icons::edit(), edit, enabled) };
+        auto title = cx::row([&](cx::RowScope &row) {
+            row.add(filter_heading(
+                tr::field_tags(),
+                theme.colors.on_surface,
+                row.weight(1).then(row.align(Alignment::Center))));
+            row.add(filter_icon(tr::edit_tags(), icons::edit(), edit, enabled));
+        });
         Vec<String> tags;
         for (const auto &value : selected)
             tags.push(value.clone());
-        rows.push(cx::Column { rstd::move(title),
-                               filter_tag_chips(rstd::move(tags), labels, edit, enabled, false) }
-                      .gap(4));
+        rows.push(cx::column(
+            { .gap = 4 },
+            { rstd::move(title), filter_tag_chips(rstd::move(tags), labels, edit, enabled, false) }));
     }
     if (!options->content_ratings.is_empty())
         chip_row(tr::field_content_rating(),
@@ -121,20 +132,18 @@ auto quick_filters(const FilterOverlayInputs &inputs, FilterLabelsView labels, c
     visibility.push({ .key = cx::Key { "visible"_str }, .label = tr::not_hidden(), .selected = state == BrowserVisibility::NotHidden, .enabled = enabled });
     visibility.push({ .key = cx::Key { "hidden"_str }, .label = tr::hidden_only(), .selected = state == BrowserVisibility::HiddenOnly, .enabled = enabled });
     visibility.push({ .key = cx::Key { "all"_str }, .label = tr::all(), .selected = state == BrowserVisibility::All, .enabled = enabled });
-    rows.push(cx::Column {
-        caption(tr::visibility()),
-        mat::single_choice_segmented_button_row({
-            .items = rstd::move(visibility),
-            .on_selected =
-                cx::Action<void(cx::Key)> { [change = inputs.set_visibility](cx::Key key) {
-                    change(key == cx::Key { "hidden"_str } ? BrowserVisibility::HiddenOnly
-                           : key == cx::Key { "all"_str }  ? BrowserVisibility::All
-                                                           : BrowserVisibility::NotHidden);
-                } },
-            .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
-        }) }
-                  .gap(4));
-    return cx::column(rstd::move(rows)).gap(12);
+    rows.push(cx::column({ .gap = 4 },
+                         { filter_heading(tr::visibility(), theme.colors.on_surface),
+                           mat::single_choice_segmented_button_row({
+                               .items = rstd::move(visibility),
+                               .on_selected = cx::Action<void(cx::Key)> { [change = inputs.set_visibility](cx::Key key) {
+                                   change(key == cx::Key { "hidden"_str } ? BrowserVisibility::HiddenOnly
+                                          : key == cx::Key { "all"_str }  ? BrowserVisibility::All
+                                                                          : BrowserVisibility::NotHidden);
+                               } },
+                               .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
+                           }) }));
+    return cx::column({ .gap = 12 }, rstd::move(rows));
 }
 
 [[vui::compose]]
@@ -177,18 +186,16 @@ auto filter_overlay(Size viewport, const FilterOverlayInputs &inputs, cx::Action
     }
     auto message = browser->error.is_empty() ? tr::loading_saved() : browser->error.clone();
     return mat::alert_dialog({
-        .on_dismiss_request =
-            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-                close();
-            } },
+        .on_dismiss_request = cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+            close();
+        } },
         .options = { .width = Some(Scalar(size.width)), .tonal_elevation = 3 },
-        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &style) {
-            return cx::text(tr::filters().as_str()).format(style.text.view()).color(style.color);
+        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+            return mat::text({ .value = tr::filters() });
         } }),
-        .text = Some(mat::DialogSlot {
-            [message = rstd::move(message)](const mat::DialogContentStyle &style) {
-                return cx::text(message.as_str()).format(style.text.view()).color(style.color);
-            } }),
+        .text = Some(mat::DialogSlot { [message = rstd::move(message)](const mat::DialogContentStyle &) {
+            return mat::text({ .value = message.clone() });
+        } }),
         .dismiss_button =
             [click = inputs.retry, busy] {
                 return mat::button({

@@ -18,10 +18,8 @@ namespace {
 namespace words = l10n::displays;
 
 auto wording(String text) -> mat::DialogSlot {
-    return mat::DialogSlot { [text = rstd::move(text)](const mat::DialogContentStyle &style) {
-        auto format = style.text.view();
-        format.wrap = vui::TextWrap::WordOrCharacter;
-        return cx::text(text.as_str()).format(format).color(style.color);
+    return mat::DialogSlot { [text = rstd::move(text)](const mat::DialogContentStyle &) {
+        return mat::text({ .value = text.clone(), .wrap = Some(vui::TextWrap::WordOrCharacter) });
     } };
 }
 
@@ -70,7 +68,7 @@ auto canvas_name_dialog(String original, Scalar viewport, cx::Action<void(String
                 .input = { .propagate_escape = true },
                 .size = mat::TextFieldSize::ExtraSmall,
             })
-            .layout({ .horizontal = vui::Alignment::Stretch });
+            .align_x(vui::Alignment::Stretch);
     return mat::alert_dialog({
         .on_dismiss_request = dismiss(close),
         .options = { .width = dialog_width(viewport) },

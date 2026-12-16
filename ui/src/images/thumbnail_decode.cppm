@@ -56,12 +56,19 @@ export auto version_of(const Metadata &metadata) -> Option<LocalThumbnailVersion
         LocalThumbnailVersion { metadata.dev(), metadata.ino(), metadata.len(), *modified });
 }
 
-auto gif_thumbnail(vui::DecodedAnimationFrame value) -> DecodedThumbnail {
-    return { rstd::move(value.frame.image), u32(value.frame.intrinsic_width), u32(value.frame.intrinsic_height), true, value.duration };
-}
-
 export class ThumbnailPlayback {
     vui::ImageAnimation animation_;
+    vui::ImageFrameRate rate_;
+
+    auto select(vui::DecodedAnimationFrame value, u32 gif_fps) -> Option<DecodedThumbnail> {
+        if (value.format == vui::ImageAnimationFormat::Gif) {
+            auto hold = rate_.select(value.duration, gif_fps);
+            if (!hold)
+                return None();
+            value.duration = *hold;
+        }
+        return Some(DecodedThumbnail { rstd::move(value.frame.image), u32(value.frame.intrinsic_width), u32(value.frame.intrinsic_height), true, value.duration });
+    }
 
   public:
     ThumbnailCancellation cancel;
@@ -69,15 +76,30 @@ export class ThumbnailPlayback {
     ThumbnailPlayback(vui::ImageAnimation animation, const ThumbnailCancellation &cancellation)
         : animation_(rstd::move(animation)), cancel(cancellation.clone()) {}
 
-    auto advance() -> Result<Option<DecodedThumbnail>, vui::ImageReadError> {
-        if (cancel.cancelled())
-            return Err(error(Stage::Cancelled));
-        auto frame = animation_.next();
-        if (cancel.cancelled())
-            return Err(error(Stage::Cancelled));
-        if (!frame)
-            return Err(rstd::move(frame).unwrap_err());
-        return Ok(rstd::move(frame).unwrap().map(gif_thumbnail));
+    auto advance_cached(u32 gif_fps) -> Option<DecodedThumbnail> {
+        while (!cancel.cancelled()) {
+            auto frame = animation_.next_cached();
+            if (!frame)
+                break;
+            if (auto shown = select(frame.take().unwrap(), gif_fps))
+                return shown;
+        }
+        return None();
+    }
+
+    auto advance(u32 gif_fps) -> Result<Option<DecodedThumbnail>, vui::ImageReadError> {
+        while (!cancel.cancelled()) {
+            auto frame = animation_.next();
+            if (cancel.cancelled())
+                break;
+            if (!frame)
+                return Err(rstd::move(frame).unwrap_err());
+            if (!*frame)
+                return Ok(None<DecodedThumbnail>());
+            if (auto shown = select(frame->take().unwrap(), gif_fps))
+                return Ok(rstd::move(shown));
+        }
+        return Err(error(Stage::Cancelled));
     }
 };
 
@@ -142,15 +164,16 @@ export auto open_thumbnail_file(ref<rstd::path::Path> path, const ThumbnailCance
 }
 
 export auto open_thumbnail_animation(const vui::AsyncImageInput &input, const vui::ImageDecodeSpec &spec,
-                                     rstd::alloc::SharedAllocator working, const ThumbnailCancellation &cancel)
+                                     rstd::alloc::SharedAllocator working, const ThumbnailCancellation &cancel,
+                                     vui::ImageAnimationCache cache, u32 gif_fps)
     -> Result<OpenedThumbnail, vui::ImageReadError> {
     if (cancel.cancelled())
         return Err(error(Stage::Cancelled));
-    auto gif = input.open_animation(spec, rstd::move(working), vui::ImageAnimationLoop::Repeat);
+    auto gif = input.open_animation(spec, rstd::move(working), vui::ImageAnimationLoop::Repeat, rstd::move(cache));
     if (!gif)
         return Err(rstd::move(gif).unwrap_err());
     ThumbnailPlayback playback(rstd::move(gif).unwrap(), cancel);
-    auto first = playback.advance();
+    auto first = playback.advance(gif_fps);
     if (!first)
         return Err(rstd::move(first).unwrap_err());
     auto frame = rstd::move(first).unwrap();

@@ -18,7 +18,6 @@ import vui.material3.adaptive;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -115,15 +114,13 @@ auto rail_logo(vui::state::Value<AppUpdateSnapshot::Ptr> updates, mat::ClickActi
                                  { .normal = clear, .pressed = clear, .focused = clear });
         auto anchor = cx::with_pointer_cursors(cx::with_semantics(rstd::move(button), rstd::move(semantics)),
                                                { .hover = Some(vui::CursorShape::PointingHand) });
-        return mat::tooltip_box({
-            .anchor = mat::badged_box({
-                .anchor = rstd::move(anchor),
-                .badge = mat::badge({ .semantic_label = label.clone() }),
-            }),
-            .content = mat::TooltipContent { [label = rstd::move(label)](const mat::TooltipScope &) {
-                return mat::plain_tooltip({ .label = label.clone() });
-            } },
+        auto badge = mat::badged_box({
+            .anchor = rstd::move(anchor),
+            .badge = mat::badge({ .semantic_label = label.clone() }),
         });
+        return rstd::move(badge).modifier(mat::tooltip_trigger([label = rstd::move(label)] {
+            return mat::plain_tooltip({ .label = label.clone() });
+        }));
     }
 #endif
     return logo;
@@ -134,29 +131,31 @@ auto title_block(bool expanded, bool can_back, mat::ClickAction action,
                  vui::state::Value<AppUpdateSnapshot::Ptr> updates, mat::ClickAction open_about) -> cx::Element {
     const auto theme = mat::current_theme();
     const auto alignment = expanded ? Alignment::Start : Alignment::Center;
-    auto label = can_back ? l10n::discover::back() : l10n::window::menu();
-    auto icon = mat::icon_button({
-        .label = label.clone(),
+    auto button = mat::icon_button({
+        .label = can_back ? l10n::discover::back() : l10n::window::menu(),
         .on_click = action,
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(can_back   ? icons::arrow_back()
                                : expanded ? icons::menu_open()
                                           : icons::menu()),
     });
-    auto button = mat::tooltip_box({
-        .anchor = rstd::move(icon),
-        .content = mat::TooltipContent { [label = rstd::move(label)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = label.clone() });
-        } },
-    });
     auto brand = cx::elements({ rail_logo(updates, open_about) });
     if (expanded)
-        brand.push(cx::text("waywallen"_str).format(theme.typography.get(mat::TypographyRole::TitleLarge).format()).color(theme.colors.on_surface).style(NodeStyleBuilder {}.vertical(Alignment::Center).build()));
-    auto menu = cx::Stack { rstd::move(button) }
-                    .style(NodeStyleBuilder {}.horizontal(alignment).transform({ .tx = expanded ? Scalar(24) : 0, .ty = 4 }).build());
-    auto wordmark = cx::row(rstd::move(brand))
-                        .style(NodeStyleBuilder {}.horizontal(alignment).transform({ .tx = expanded ? Scalar(32) : 0 }).gap(12).build());
-    return cx::Column { rstd::move(menu), rstd::move(wordmark) }
-        .style(NodeStyleBuilder {}.width(expanded ? expanded_width : collapsed_width).gap(16).build());
+        brand.push(mat::text({ .value = "waywallen"_Str,
+                               .role = mat::TypographyRole::TitleLarge,
+                               .color = Some(vui::Color(theme.colors.on_surface)) })
+                       .align_y(Alignment::Center));
+    auto menu = cx::native(vui::LayoutKind::Stack,
+                           { .style = { .layout = { .horizontal = alignment },
+                                        .transform = { .tx = expanded ? Scalar(24) : 0, .ty = 4 } } },
+                           cx::elements({ rstd::move(button) }));
+    auto wordmark = cx::native(vui::LayoutKind::Row,
+                               { .style = { .layout = { .gap = 12, .horizontal = alignment },
+                                            .transform = { .tx = expanded ? Scalar(32) : 0 } } },
+                               rstd::move(brand));
+    return cx::column({ .modifier = cx::Modifier {}.width(expanded ? expanded_width : collapsed_width),
+                        .gap = 16 },
+                      { rstd::move(menu), rstd::move(wordmark) });
 }
 
 [[vui::compose]]
@@ -261,9 +260,11 @@ auto wide_rail(const RootNavigationInputs &inputs, cx::State<RailState> rail, ma
     }
     Option<cx::Element> footer_column;
     if (!footer.is_empty())
-        footer_column = Some(cx::column(rstd::move(footer))
-                                 .style(NodeStyleBuilder {}.width(wide ? expanded_width : collapsed_width).horizontal(Alignment::Stretch).gap(wide ? 0 : 12).build())
-                                 .linear_layout({ .cross_axis_alignment = wide ? None<Alignment>() : Some(Alignment::Center) }));
+        footer_column = Some(cx::column({ .modifier = cx::Modifier {}.width(wide ? expanded_width : collapsed_width),
+                                          .gap = wide ? Scalar(0) : Scalar(12),
+                                          .horizontal = wide ? None<Alignment>() : Some(Alignment::Center) },
+                                        rstd::move(footer))
+                                 .align_x(Alignment::Stretch));
     auto content = mat::wide_navigation_rail({
         .items = rstd::move(items),
         .expanded = wide,
@@ -278,7 +279,8 @@ auto wide_rail(const RootNavigationInputs &inputs, cx::State<RailState> rail, ma
                      .header_spacing = Some(Scalar(16)) },
     });
     return cx::scroll_view(rstd::move(content), { .axes = { false, true }, .motion = { .enabled = true }, .viewport_layout = { .fit_width = true } })
-        .style(NodeStyleBuilder {}.max_width(expanded_width).vertical(Alignment::Stretch).build());
+        .max_width(expanded_width)
+        .align_y(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -307,7 +309,7 @@ auto page_viewport(RootPage page, cx::ContentFor<RootPage, Size> content, cx::Co
                                         cx::overlay_portal(overlays.compose(cx::Key { "root-navigation-overlays"_str }, size.width)),
                                     });
                                 })
-        .style(NodeStyleBuilder {}.vertical(Alignment::Stretch).hit_self(false).build());
+        .hit_self(false);
 }
 } // namespace
 
@@ -380,16 +382,16 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::OptionalConte
     const auto viewport = cx::node();
     const bool compact = mode == RailMode::Compact;
     const bool floating = !compact && state.drawer_presented;
-    Vec<cx::Element> row;
-    if (!compact) {
-        if (floating)
-            row.push(cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.width(collapsed_width).vertical(Alignment::Stretch).background(theme.colors.surface_container).build()));
-        else
-            row.push(shared());
-    }
-    row.push(page_viewport(cx::read(inputs.selection), rstd::move(content), rstd::move(overlays)).weight(1));
-    auto pages = cx::row(rstd::move(row))
-                     .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
+    auto pages = cx::row([&](cx::RowScope &row) {
+                     if (floating)
+                         row.add(cx::stack({ .modifier = row.align(Alignment::Stretch).width(collapsed_width).background(theme.colors.surface_container) }, {}));
+                     else if (!compact)
+                         row.add(shared());
+                     row.add(page_viewport(cx::read(inputs.selection), rstd::move(content), rstd::move(overlays))
+                                 .modifier(row.weight(1).then(row.align(Alignment::Stretch))));
+                 })
+                     .align_x(Alignment::Stretch)
+                     .align_y(Alignment::Stretch);
     cx::OptionalContent bottom;
     if (compact)
         bottom = [selection = inputs.selection, select] [[vui::compose]] {
@@ -403,7 +405,8 @@ auto root_navigation(Size window, RootNavigationInputs inputs, cx::OptionalConte
                                       return scope.pad(pages);
                                   },
                               })
-                    .layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch })
+                    .align_x(Alignment::Stretch)
+                    .align_y(Alignment::Stretch)
                     .reference(viewport);
     Vec<cx::Element> layers;
     if (!compact)

@@ -10,7 +10,6 @@ using namespace rstd::literals;
 using rstd::cmp::max;
 using rstd::cmp::min;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 
 namespace cx = vui::compose;
@@ -36,9 +35,13 @@ using Role = mat::TypographyRole;
 using Field = LayoutFieldEdit::Field;
 using EditLayout = cx::Action<void(LayoutFieldEdit)>;
 
-auto label(String value, Role role, const mat::Theme &theme) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    return cx::text(value.as_str()).format(format).color(theme.colors.on_surface_variant);
+auto label(String value, const mat::Theme &theme, cx::Modifier modifier = {}) -> cx::Element {
+    return mat::text({
+        .value = rstd::move(value),
+        .role = Role::LabelMedium,
+        .color = Some(vui::Color(theme.colors.on_surface_variant)),
+        .modifier = rstd::move(modifier),
+    });
 }
 
 template <class T>
@@ -51,28 +54,26 @@ auto key(T value) -> cx::Key { return cx::Key { vui::Serial(value) }; }
     values.push({ key(FillMode::Fit), words::fit() });
     values.push({ key(FillMode::Crop), words::crop() });
     values.push({ key(FillMode::Center), words::center() });
-    return cx::Column {
-        label(words::fill_mode(), Role::LabelMedium, theme),
-        mat::combo_box(
-            {
-                .label = words::fill_mode(),
-                .items = rstd::move(values),
-                .selected = Some(key(mode)),
-                .on_selected = cx::Action<void(cx::Key)> { [edit](cx::Key chosen) {
-                    for (auto value :
-                         { FillMode::Stretch, FillMode::Fit, FillMode::Crop, FillMode::Center })
-                        if (chosen == key(value)) {
-                            edit({ .field = Field::Fill, .fill_mode = value });
-                            return;
-                        }
-                } },
-                .enabled = enabled,
-                .show_label = false,
-            })
-            .layout({ .horizontal = Alignment::Stretch }),
-    }
-        .gap(4)
-        .style(NodeStyleBuilder {}.width(min(width, Scalar(220))).build());
+    auto title = words::fill_mode();
+    return cx::column({ .modifier = cx::Modifier {}.width(min(width, Scalar(220))) }, {
+                                                                                          label(title.clone(), theme, cx::Modifier {}.then(cx::clear_and_set_semantics())),
+                                                                                          mat::combo_box({
+                                                                                                             .label = rstd::move(title),
+                                                                                                             .items = rstd::move(values),
+                                                                                                             .selected = Some(key(mode)),
+                                                                                                             .on_selected = cx::Action<void(cx::Key)> { [edit](cx::Key chosen) {
+                                                                                                                 for (auto value :
+                                                                                                                      { FillMode::Stretch, FillMode::Fit, FillMode::Crop, FillMode::Center })
+                                                                                                                     if (chosen == key(value)) {
+                                                                                                                         edit({ .field = Field::Fill, .fill_mode = value });
+                                                                                                                         return;
+                                                                                                                     }
+                                                                                                             } },
+                                                                                                             .enabled = enabled,
+                                                                                                             .show_label = false,
+                                                                                                         })
+                                                                                              .align_x(Alignment::Stretch),
+                                                                                      });
 }
 
 [[vui::compose]] auto location(String title, Field field, u32 percent, Scalar width, bool enabled, bool supported,
@@ -80,29 +81,31 @@ auto key(T value) -> cx::Key { return cx::Key { vui::Serial(value) }; }
     const auto amount = min(percent, u32(100));
     auto style = mat::slider_style(theme);
     style.tick_size = style.stop_size = 0;
-    auto scale =
-        mat::slider({
-                        .label = title.clone(),
-                        .value = Scalar(amount.to_primitive()),
-                        .on_change = mat::ValueAction { [edit, field](Scalar value) {
-                            const auto rounded =
-                                static_cast<unsigned>(max(Scalar(0), min(Scalar(100), value)) + .5);
-                            edit({ .field = field, .percent = u32(rounded) });
-                        } },
-                        .input = { .minimum = 0, .maximum = 100, .step = 1, .keyboard_step = 1 },
-                        .style = Some(style),
-                        .label_visibility = mat::SliderLabelVisibility::Never,
-                        .enabled = enabled && supported,
-                    })
-            .weight(1);
-    auto number = label(rstd::format("{}", amount), Role::LabelMedium, theme)
-                      .layout({ .min_width = 24, .vertical = Alignment::Center });
-    return cx::Column {
-        label(rstd::move(title), Role::LabelMedium, theme),
-        cx::Row { rstd::move(scale), rstd::move(number) }.gap(8).layout({ .horizontal = Alignment::Stretch }),
-    }
-        .gap(4)
-        .style(NodeStyleBuilder {}.width(min(width, Scalar(260))).opacity(supported ? 1 : .4).build());
+    auto controls = cx::row([&](cx::RowScope &row) {
+        row.add(mat::slider({
+            .label = title.clone(),
+            .value = Scalar(amount.to_primitive()),
+            .on_change = mat::ValueAction { [edit, field](Scalar value) {
+                const auto rounded =
+                    static_cast<unsigned>(max(Scalar(0), min(Scalar(100), value)) + .5);
+                edit({ .field = field, .percent = u32(rounded) });
+            } },
+            .input = { .minimum = 0, .maximum = 100, .step = 1, .keyboard_step = 1 },
+            .style = Some(style),
+            .label_visibility = mat::SliderLabelVisibility::Never,
+            .enabled = enabled && supported,
+            .modifier = row.weight(1),
+        }));
+        auto number = row.align(Alignment::Center).then(cx::clear_and_set_semantics());
+        row.add(label(rstd::format("{}", amount), theme, rstd::move(number)).min_width(24));
+    });
+    return cx::native(vui::LayoutKind::Column,
+                      { .style = { .opacity = supported ? 1.f : .4f },
+                        .modifier = cx::Modifier {}.width(min(width, Scalar(260))) },
+                      cx::elements({
+                          label(rstd::move(title), theme, cx::Modifier {}.then(cx::clear_and_set_semantics())),
+                          rstd::move(controls).align_x(Alignment::Stretch),
+                      }));
 }
 
 constexpr Rotation rotations[] { Rotation::Normal, Rotation::Clockwise90, Rotation::Clockwise180, Rotation::Clockwise270 };
@@ -114,21 +117,17 @@ constexpr Flip flips[] { Flip::None, Flip::Horizontal, Flip::Vertical, Flip::Bot
     Vec<mat::SegmentedButtonItem> buttons;
     for (unsigned i = 0; i < 4; ++i)
         buttons.push({ .key = key(rotations[i]), .label = String::make(rotation_labels[i]), .selected = selected == rotations[i], .enabled = enabled });
-    return cx::Column {
-        label(words::rotation(), Role::LabelMedium, theme),
-        mat::single_choice_segmented_button_row({
-            .items = rstd::move(buttons),
-            .on_selected = cx::Action<void(cx::Key)> { [edit](cx::Key chosen) {
-                for (auto value : rotations)
-                    if (chosen == key(value)) {
-                        edit({ .field = Field::Rotation, .rotation = value });
-                        return;
-                    }
-            } },
-            .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
-        })
-    }
-        .gap(4);
+    return cx::column({ .gap = 4 }, { label(words::rotation(), theme), mat::single_choice_segmented_button_row({
+                                                                           .items = rstd::move(buttons),
+                                                                           .on_selected = cx::Action<void(cx::Key)> { [edit](cx::Key chosen) {
+                                                                               for (auto value : rotations)
+                                                                                   if (chosen == key(value)) {
+                                                                                       edit({ .field = Field::Rotation, .rotation = value });
+                                                                                       return;
+                                                                                   }
+                                                                           } },
+                                                                           .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
+                                                                       }) });
 }
 
 [[vui::compose]] auto flip_label(Flip value) -> String {
@@ -186,11 +185,12 @@ constexpr Flip flips[] { Flip::None, Flip::Horizontal, Flip::Vertical, Flip::Bot
     -> cx::Element {
     const auto theme = mat::current_theme();
     const bool positioning = values.fill_mode != FillMode::Stretch;
-    auto heading = label(words::flip(), Role::LabelMedium, theme);
-    // Match the paired rows in FlipButtons once the translated four-segment row cannot fit.
-    auto flip = wrapped
-                    ? cx::Column { rstd::move(heading), flip_button_row(values.flip, enabled, 0, 2, edit), flip_button_row(values.flip, enabled, 2, 4, edit) }.gap(4)
-                    : cx::Column { rstd::move(heading), flip_button_row(values.flip, enabled, 0, 4, edit) }.gap(4);
+    auto flip = cx::column({ .gap = 4 }, [&](cx::ColumnScope &column) {
+        column.add(label(words::flip(), theme));
+        column.add(flip_button_row(values.flip, enabled, 0, wrapped ? 2 : 4, edit));
+        if (wrapped)
+            column.add(flip_button_row(values.flip, enabled, 2, 4, edit));
+    });
     return cx::flow_row(cx::elements({
                             fill_mode(values.fill_mode, width, enabled, edit, theme),
                             location(words::horizontal(), Field::Horizontal, values.location.x, width, position_enabled, positioning, edit, theme),
@@ -199,7 +199,7 @@ constexpr Flip flips[] { Flip::None, Flip::Horizontal, Flip::Vertical, Flip::Bot
                             rstd::move(flip),
                         }),
                         { .column_spacing = 12, .row_spacing = 12 })
-        .layout({ .horizontal = Alignment::Stretch });
+        .align_x(Alignment::Stretch);
 }
 } // namespace layout_fields_ui
 

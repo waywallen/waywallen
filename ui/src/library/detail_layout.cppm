@@ -53,32 +53,33 @@ export [[vui::compose]] auto wallpaper_detail_layout(DetailSnapshot::Ptr state, 
     const auto edit = cx::Action<void(WallpaperLayoutEdit)> { [edit_layout, row = state->row->clone()](WallpaperLayoutEdit command) {
         edit_layout(row->id.as_str(), command);
     } };
-    auto reset_label = words::wallpaper_layout_reset();
     auto reset = mat::icon_button({
-        .label = reset_label.clone(),
+        .label = words::wallpaper_layout_reset(),
         .on_click = mat::ClickAction { [edit] {
             edit({ .field = Field::Clear });
         } },
         .enabled = enabled && bool(state->wallpaper_layout),
         .size = mat::ButtonSize::ExtraSmall,
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(icons::restart_alt()),
     });
-    reset = mat::tooltip_box({
-        .anchor = rstd::move(reset),
-        .content = mat::TooltipContent { [reset_label =
-                                              rstd::move(reset_label)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = reset_label.clone() });
-        } },
+    auto header = cx::row({ .vertical = Some(Alignment::Center) }, [&](cx::RowScope &row) {
+        row.add(mat::text({
+            .value = words::wallpaper_layout_override(),
+            .role = mat::TypographyRole::LabelLarge,
+            .color = Some(vui::Color(theme.colors.on_surface_variant)),
+            .modifier = row.weight(1),
+        }));
+        row.add(rstd::move(reset));
     });
-    const auto title = words::wallpaper_layout_override();
-    return cx::Column {
-        mat::list_item_divider().layout({ .horizontal = Alignment::Stretch }),
-        cx::Row { cx::text(title.as_str()).format(theme.typography.get(mat::TypographyRole::LabelLarge).format()).color(theme.colors.on_surface_variant).layout({ .vertical = Alignment::Center }).weight(1), rstd::move(reset) }.gap(4).layout({ .horizontal = Alignment::Stretch }),
-        layout_fields(values, width, enabled, enabled, cx::Action<void(LayoutFieldEdit)> { [edit](LayoutFieldEdit change) {
-                          edit({ .field = wallpaper_field(change.field), .fill_mode = change.fill_mode, .rotation = change.rotation, .flip = change.flip, .percent = change.percent });
-                      } }),
-    }
-        .gap(8)
-        .layout({ .horizontal = Alignment::Stretch });
+    auto change = cx::Action<void(LayoutFieldEdit)> { [edit](LayoutFieldEdit value) {
+        edit({ .field = wallpaper_field(value.field), .fill_mode = value.fill_mode, .rotation = value.rotation, .flip = value.flip, .percent = value.percent });
+    } };
+    return cx::column({
+                          mat::list_item_divider().align_x(Alignment::Stretch),
+                          rstd::move(header).align_x(Alignment::Stretch),
+                          layout_fields(values, width, enabled, enabled, rstd::move(change)),
+                      })
+        .align_x(Alignment::Stretch);
 }
 } // namespace waywallen::vui_ui

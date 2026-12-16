@@ -32,13 +32,7 @@ struct DaemonView {
     bool paused {}, muted {}, stopped {};
     bool session_bus {};
 
-    bool operator==(const DaemonView &other) const {
-        return phase == other.phase && message.as_str() == other.message.as_str() &&
-               daemon_version.as_str() == other.daemon_version.as_str() &&
-               scanning == other.scanning && active_tasks == other.active_tasks &&
-               paused == other.paused && muted == other.muted && stopped == other.stopped &&
-               session_bus == other.session_bus;
-    }
+    bool operator==(const DaemonView &) const = default;
 };
 
 struct DaemonUpdate {

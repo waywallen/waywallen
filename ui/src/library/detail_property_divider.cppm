@@ -10,7 +10,6 @@ using vui::Scalar;
 namespace cx = vui::compose;
 
 namespace waywallen::vui_ui {
-namespace {
 struct DriftLine {
     vui::Path path;
     vui::PathStroke stroke;
@@ -53,7 +52,7 @@ struct DriftPattern {
     }
 };
 
-struct HarmonicDrift {
+struct [[pmacro::derive("rstd::PartialEq")]] HarmonicDrift {
     struct Node {
         static constexpr bool observes_layout = true;
         Color color;
@@ -116,13 +115,14 @@ struct HarmonicDrift {
         return Ok(empty {});
     }
 };
-} // namespace
 
 export [[vui::compose]] auto property_divider(bool harmonic_drift, Color color) -> cx::Element {
     if (!harmonic_drift)
         return vui::material3::horizontal_divider({ .color = Some(color) });
     return cx::native(vui::LayoutKind::Leaf)
-        .style(vui::NodeStyleBuilder {}.height(22).horizontal(vui::Alignment::Stretch).hit_test_visible(false).build())
+        .modifier(cx::Modifier {}.height(22))
+        .align_x(vui::Alignment::Stretch)
+        .hit_test_visible(false)
         .behavior(HarmonicDrift { color });
 }
 } // namespace waywallen::vui_ui

@@ -25,7 +25,6 @@ import vui.material3;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -65,13 +64,15 @@ namespace strings = l10n::library;
 
 auto label(ref<str> label, const mat::Theme &theme, mat::TypographyRole role, bool contrast = true,
            vui::Index max_lines = 0, Option<vui::Color> color = {}) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    format.max_lines = max_lines;
-    if (max_lines)
-        format.overflow = vui::TextOverflow::Ellipsis;
-    return cx::text(label).format(format).color(color.unwrap_or(contrast ? theme.colors.on_surface
-                                                                         : theme.colors.on_surface_variant));
+    return mat::text({
+        .value = String::make(label),
+        .role = role,
+        .color =
+            Some(vui::Color(color.unwrap_or(contrast ? theme.colors.on_surface : theme.colors.on_surface_variant))),
+        .max_lines = Some(vui::Index(max_lines)),
+        .overflow = max_lines ? Some(vui::TextOverflow::Ellipsis) : None<vui::TextOverflow>(),
+        .wrap = Some(vui::TextWrap::WordOrCharacter),
+    });
 }
 
 auto short_resource(ref<str> resource) -> String {
@@ -126,24 +127,21 @@ auto target_choices(TargetSnapshot::Ptr snapshot, bool enabled, const DetailPage
             if (const auto *info = snapshot->find_canvas(target.canvas_id.as_str())) {
                 auto tooltip = strings::canvas_targets_online(i64(info->online_display_count().to_primitive()),
                                                               i64(info->members.len().to_primitive()));
-                chip = mat::tooltip_box({
-                    .anchor = rstd::move(chip),
-                    .options = { .enabled = enabled },
-                    .content = mat::TooltipContent { [tooltip = rstd::move(tooltip)](
-                                                         const mat::TooltipScope &) {
+                chip = rstd::move(chip).modifier(mat::tooltip_trigger(
+                    mat::TooltipContent { [tooltip = rstd::move(tooltip)](const mat::TooltipScope &) {
                         return mat::plain_tooltip({ .label = tooltip.clone() });
                     } },
-                });
+                    { .enabled = enabled }));
             }
         }
-        items.push(rstd::move(chip).layout(vui::LayoutStyle { .max_width = Some(Scalar(canvas ? 240 : 220)) }).key(key));
+        items.push(rstd::move(chip).max_width(Some(Scalar(canvas ? 240 : 220))).key(key));
     }
-    return cx::Column {
-        label(strings::apply_to().as_str(), theme, mat::TypographyRole::LabelMedium, false),
-        cx::flow_row(rstd::move(items), { .column_spacing = 6, .row_spacing = 6 })
-            .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()),
-    }
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(4).build());
+    return cx::column({ .gap = 4 },
+                      {
+                          label(strings::apply_to().as_str(), theme, mat::TypographyRole::LabelMedium, false),
+                          cx::flow_row(rstd::move(items), { .column_spacing = 6, .row_spacing = 6 }).align_x(Alignment::Stretch),
+                      })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -166,37 +164,36 @@ auto renderer_choices(RendererPluginsSnapshot::Ptr plugins, ref<str> type, cx::S
                        })
                        .key(key));
     }
-    return cx::Column {
-        label(strings::renderer_choice().as_str(), theme, mat::TypographyRole::LabelMedium, false),
-        cx::flow_row(rstd::move(items), { .column_spacing = 6, .row_spacing = 6 })
-            .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()),
-    }
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(4).build());
+    return cx::column({ .gap = 4 },
+                      {
+                          label(strings::renderer_choice().as_str(), theme, mat::TypographyRole::LabelMedium, false),
+                          cx::flow_row(rstd::move(items), { .column_spacing = 6, .row_spacing = 6 }).align_x(Alignment::Stretch),
+                      })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
 auto renderer_missing_notice(String type, const mat::Theme &theme, mat::ClickAction open_plugins)
     -> cx::Element {
     auto caption = strings::renderer_missing(type.as_str());
-    return cx::Column {
-        cx::Row {
-            icons::render(icons::warning(), 18, theme.colors.primary),
-            label(caption.as_str(), theme, mat::TypographyRole::BodySmall, false).weight(1),
-        }
-            .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Center).gap(8).build()),
-        mat::button({
-            .label = strings::renderer_missing_action(),
-            .on_click = rstd::move(open_plugins),
-            .variant = mat::ButtonVariant::Text,
-        }),
-    }
-        .style(NodeStyleBuilder {}
-                   .horizontal(Alignment::Stretch)
-                   .gap(4)
-                   .padding(12)
-                   .radius(12)
-                   .background(theme.colors.surface_container_high)
-                   .build());
+    return cx::column(
+               { .modifier = cx::Modifier {}.background(theme.colors.surface_container_high, 12).padding(12), .gap = 4 },
+               {
+                   cx::row({ .gap = 8 },
+                           [&](cx::RowScope &row) {
+                               row.add(icons::render(icons::warning(), 18, theme.colors.primary));
+                               row.add(
+                                   label(caption.as_str(), theme, mat::TypographyRole::BodySmall, false).modifier(row.weight(1)));
+                           })
+                       .align_x(Alignment::Stretch)
+                       .align_y(Alignment::Center),
+                   mat::button({
+                       .label = strings::renderer_missing_action(),
+                       .on_click = rstd::move(open_plugins),
+                       .variant = mat::ButtonVariant::Text,
+                   }),
+               })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -234,10 +231,10 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
     const auto name = row->name.is_empty() ? untitled.as_str() : row->name.as_str();
     auto title = label(name, theme, mat::TypographyRole::TitleLarge, true, 2);
     auto body = cx::elements({
-        cx::Column {
-            cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.height(4).hit_test_visible(false).build()),
-            cx::Stack { rstd::move(preview) }.style(NodeStyleBuilder {}.width(panel_w).height(hero_h).build()),
-        },
+        cx::column({
+            cx::native(vui::LayoutKind::Leaf).modifier(cx::Modifier {}.height(4)).hit_test_visible(false),
+            cx::stack({ .modifier = cx::Modifier {}.size(panel_w, hero_h) }, { rstd::move(preview) }),
+        }),
         rstd::move(title),
     });
 
@@ -268,19 +265,23 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
     actions.push(detail_action("info"_str, icons::info(), strings::info_action(), mat::ClickAction { [open_info = dialogs.open_info, detail = detail.clone()] {
                                    open_info(detail.clone());
                                } }));
-    auto type_format = theme.typography.get(mat::TypographyRole::LabelLarge).format();
-    type_format.wrap = vui::TextWrap::None;
-    body.push(cx::Row {
-        cx::text(detail_type_label(row->wp_type.as_str()).as_str()).format(type_format).color(theme.colors.on_surface_variant).style(NodeStyleBuilder {}.vertical(Alignment::Center).build()),
-        cx::Stack { detail_action_bar(rstd::move(actions)) }.weight(1),
-        detail_icon(icons::close(), strings::browse_close(), inputs.close),
-    });
+    body.push(cx::row([&](cx::RowScope &bar) {
+        bar.add(mat::text({
+            .value = detail_type_label(row->wp_type.as_str()),
+            .role = mat::TypographyRole::LabelLarge,
+            .color = Some(vui::Color(theme.colors.on_surface_variant)),
+            .modifier = bar.align(Alignment::Center),
+            .wrap = Some(vui::TextWrap::None),
+        }));
+        bar.add(cx::stack({ .modifier = bar.weight(1) }, { detail_action_bar(rstd::move(actions)) }));
+        bar.add(detail_icon(icons::close(), strings::browse_close(), inputs.close));
+    }));
     Vec<cx::Element> captions, values;
     auto metadata = [&](String caption, String value, Option<vui::Color> color = {}) {
         captions.push(label(caption.as_str(), theme, mat::TypographyRole::LabelMedium, false, 1)
-                          .style(NodeStyleBuilder {}.height(20).build()));
+                          .modifier(cx::Modifier {}.height(20)));
         values.push(label(value.as_str(), theme, mat::TypographyRole::BodyMedium, true, 1, color)
-                        .style(NodeStyleBuilder {}.height(20).build()));
+                        .modifier(cx::Modifier {}.height(20)));
     };
     if (!row->resource.is_empty())
         metadata(strings::detail_path(), short_resource(row->resource.as_str()));
@@ -292,8 +293,10 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
     if (row->update_available)
         metadata(strings::info_update(), strings::info_update_available(), Some<vui::Color>(theme.colors.tertiary));
     if (!captions.is_empty())
-        body.push(cx::Row { cx::column(rstd::move(captions)).gap(4), cx::column(rstd::move(values)).gap(4).weight(1) }
-                      .gap(12));
+        body.push(cx::row({ .gap = 12 }, [&](cx::RowScope &line) {
+            line.add(cx::column({ .gap = 4 }, rstd::move(captions)));
+            line.add(cx::column({ .modifier = line.weight(1), .gap = 4 }, rstd::move(values)));
+        }));
     if (!row->tags.is_empty()) {
         const auto labels = WallpaperLabels { cx::read(inputs.labels.source),
                                               cx::read(inputs.labels.translations),
@@ -326,14 +329,13 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
         body.push(detail_properties(detail.clone(), cx::read(inputs.labels.translations), rstd::move(edit), connected, images, panel_w, scale));
     }
 
-    auto content = cx::Stack { cx::column(rstd::move(body))
-                                   .style(NodeStyleBuilder {}.width(panel_w).horizontal(Alignment::Center).gap(12).build()) }
-                       .style(NodeStyleBuilder {}.width(size.width).build());
+    auto content = cx::stack({ .modifier = cx::Modifier {}.width(size.width) },
+                             { cx::column({ .modifier = cx::Modifier {}.width(panel_w), .gap = 12 }, rstd::move(body))
+                                   .align_x(Alignment::Center) });
     const auto scroll_ref = cx::node();
-    auto scroll =
-        cx::scroll_view(rstd::move(content), { .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = true } })
-            .reference(scroll_ref)
-            .style(NodeStyleBuilder {}.width(size.width).vertical(Alignment::Stretch).build());
+    auto scroll = cx::scroll_view(rstd::move(content),
+                                  { .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = true } })
+                      .reference(scroll_ref);
 
     auto choice_slot = None<cx::State<String>>();
     {
@@ -366,15 +368,15 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
     };
     auto style = mat::button_style(theme);
     style.minimum_interactive_size = style.container_height;
-    auto apply = mat::busy_button({
-                                      .label = portal ? strings::apply_desktop() : strings::apply(),
-                                      .on_click = rstd::move(submit),
-                                      .state = { .busy = pending },
-                                      .enabled = connected && detail->loaded &&
-                                                 (portal || (selectable && renderers_known)),
-                                      .style = Some(style),
-                                  })
-                     .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
+    auto apply =
+        mat::busy_button({
+                             .label = portal ? strings::apply_desktop() : strings::apply(),
+                             .on_click = rstd::move(submit),
+                             .state = { .busy = pending },
+                             .enabled = connected && detail->loaded && (portal || (selectable && renderers_known)),
+                             .style = Some(style),
+                         })
+            .align_x(Alignment::Stretch);
     Vec<cx::Element> footer_contents;
     if (has_targets)
         footer_contents.push(target_choices(targets.clone(), connected && !pending, inputs));
@@ -384,16 +386,17 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
         footer_contents.push(renderer_missing_notice(detail_type_label(wp_type), theme, inputs.open_plugins));
     else
         footer_contents.push(rstd::move(apply));
-    auto footer = cx::Stack { cx::column(rstd::move(footer_contents))
-                                  .style(NodeStyleBuilder {}.width(panel_w).horizontal(Alignment::Center).gap(8).build()) }
-                      .style(NodeStyleBuilder {}.width(size.width).padding(8).build());
-    return cx::Column { mat::interactive_scrollbar({
-                                                       .viewport = rstd::move(scroll),
-                                                       .scroll = scroll_ref,
-                                                   })
-                            .weight(1),
-                        rstd::move(footer) }
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
+    auto footer = cx::stack({ .modifier = cx::Modifier {}.width(size.width).padding(8) },
+                            { cx::column({ .modifier = cx::Modifier {}.width(panel_w), .gap = 8 }, rstd::move(footer_contents))
+                                  .align_x(Alignment::Center) });
+    return cx::column({ .modifier = cx::Modifier {}.size(size) }, [&](cx::ColumnScope &column) {
+        column.add(mat::interactive_scrollbar({
+            .viewport = rstd::move(scroll),
+            .scroll = scroll_ref,
+            .modifier = column.weight(1).width(size.width),
+        }));
+        column.add(rstd::move(footer));
+    });
 }
 } // namespace
 
@@ -408,7 +411,9 @@ auto wallpaper_detail_content(Scalar scale, ThumbnailStore *images, bool connect
     auto detail_key = cx::group(cx::Key { (*detail->row)->id.as_str() });
     const auto &targets = cx::read(inputs.targets);
     return cx::with_constraints(cx::Key { "wallpaper-detail-viewport"_str },
-                                [scale, images, connected, inputs, dialogs, detail = detail.clone(), targets = targets.clone()](cx::CompositionContext &, vui::LayoutConstraints limits) -> cx::Element {
+                                [scale, images, connected, inputs, dialogs, detail = detail.clone(), targets = targets.clone()](
+                                    cx::CompositionContext &,
+                                    vui::LayoutConstraints limits) -> cx::Element {
                                     const Size viewport { limits.max_width.unwrap_or(limits.min_width),
                                                           limits.max_height.unwrap_or(limits.min_height) };
                                     if (viewport.width <= 0 || viewport.height <= 0)
@@ -422,10 +427,19 @@ auto wallpaper_detail_content(Scalar scale, ThumbnailStore *images, bool connect
                                                                   connected,
                                                                   inputs,
                                                                   dialogs] [[vui::compose]] {
-                                            return detail_panel(viewport, scale, images, detail.clone(), targets.clone(), connected, inputs, dialogs);
+                                            return detail_panel(
+                                                viewport,
+                                                scale,
+                                                images,
+                                                detail.clone(),
+                                                targets.clone(),
+                                                connected,
+                                                inputs,
+                                                dialogs);
                                         } },
                                     });
                                 })
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
+        .align_x(Alignment::Stretch)
+        .align_y(Alignment::Stretch);
 }
 } // namespace waywallen::vui_ui

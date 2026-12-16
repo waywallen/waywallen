@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:settings.image_cache_preferences;
+import :images.thumbnail_types;
 import rstd;
 import rstd.json;
 
@@ -13,14 +14,41 @@ export inline constexpr auto image_cache_step_mib = u32(64);
 export inline constexpr auto image_cache_default_mib = u32(64);
 export inline constexpr auto image_decode_cache_max_mib = u32(512);
 export inline constexpr auto image_texture_cache_max_mib = u32(256);
+export inline constexpr auto gif_fps_step = u32(10);
+export inline constexpr auto gif_fps_maximum = u32(60);
 export enum class ImageCacheBudget { Decode,
                                      Texture };
 
 export struct ImageCachePreferences {
     u32 decode_mib { image_cache_default_mib };
     u32 texture_mib { image_cache_default_mib };
+    PreviewQuality preview_quality { PreviewQuality::Balanced };
+    u32 gif_fps { gif_fps_maximum };
 
     auto operator==(const ImageCachePreferences &) const -> bool = default;
+};
+
+export struct ImageCacheEdit {
+    Option<u32> decode_mib, texture_mib;
+    Option<PreviewQuality> preview_quality;
+    Option<u32> gif_fps;
+
+    auto apply(ImageCachePreferences prefs) const -> ImageCachePreferences {
+        if (decode_mib)
+            prefs.decode_mib = *decode_mib;
+        if (texture_mib)
+            prefs.texture_mib = *texture_mib;
+        if (preview_quality)
+            prefs.preview_quality = *preview_quality;
+        if (gif_fps)
+            prefs.gif_fps = *gif_fps;
+        return prefs;
+    }
+
+    static auto reset() -> ImageCacheEdit {
+        const ImageCachePreferences defaults;
+        return { Some(u32(defaults.decode_mib)), Some(u32(defaults.texture_mib)), Some(PreviewQuality(defaults.preview_quality)), Some(u32(defaults.gif_fps)) };
+    }
 };
 
 export constexpr auto image_cache_limit_mib(ImageCacheBudget budget) -> u32 {
@@ -36,9 +64,26 @@ export auto normalize_image_cache_mib(f64 value, ImageCacheBudget budget) -> u32
     return rstd::as_cast<u32>((bounded / step).round() * step);
 }
 
+export auto normalize_gif_fps(f64 value) -> u32 {
+    if (!value.is_finite())
+        return gif_fps_maximum;
+    const auto step = rstd::as_cast<f64>(gif_fps_step);
+    const auto ceiling = rstd::as_cast<f64>(gif_fps_maximum);
+    const auto bounded = value < step ? step : (value > ceiling ? ceiling : value);
+    return rstd::as_cast<u32>((bounded / step).round() * step);
+}
+
 namespace {
 constexpr auto settings_file = "image-cache.json"_str;
 constexpr auto settings_version = u64(1);
+
+auto quality_name(PreviewQuality quality) -> ref<str> {
+    if (quality == PreviewQuality::Economy)
+        return "economy"_str;
+    if (quality == PreviewQuality::Full)
+        return "full"_str;
+    return "balanced"_str;
+}
 
 auto settings_dir() -> Result<PathBuf, String> {
     if (const auto dirs = rstd::dirs::BaseDirs::detect()) {
@@ -73,9 +118,14 @@ auto load_preferences(ref<Path> path) -> Result<ImageCachePreferences, String> {
         return Err("Unknown image cache preferences format. The file was not changed."_Str);
 
     const auto fallback = rstd::as_cast<f64>(image_cache_default_mib);
+    const auto quality = (*fields)["preview_quality"_str].as_str().unwrap_or(""_str);
     return Ok(ImageCachePreferences {
         normalize_image_cache_mib((*fields)["decode_mib"_str].as_f64().unwrap_or(fallback), ImageCacheBudget::Decode),
         normalize_image_cache_mib((*fields)["texture_mib"_str].as_f64().unwrap_or(fallback), ImageCacheBudget::Texture),
+        quality == quality_name(PreviewQuality::Economy) ? PreviewQuality::Economy
+        : quality == quality_name(PreviewQuality::Full)  ? PreviewQuality::Full
+                                                         : PreviewQuality::Balanced,
+        normalize_gif_fps((*fields)["gif_fps"_str].as_f64().unwrap_or(rstd::as_cast<f64>(gif_fps_maximum))),
     });
 }
 } // namespace
@@ -87,10 +137,7 @@ export auto read_image_cache_preferences() -> Result<ImageCachePreferences, Stri
     return load_preferences(dir->join(settings_file).as_path());
 }
 
-export auto save_image_cache_preference(ImageCacheBudget budget, u32 value) -> Result<ImageCachePreferences, String> {
-    if (value > image_cache_limit_mib(budget) || value % image_cache_step_mib != u32 {})
-        return Err("Invalid image cache preferences."_Str);
-
+export auto save_image_cache_preference(const ImageCacheEdit &edit) -> Result<ImageCachePreferences, String> {
     auto dir = settings_dir();
     if (!dir)
         return Err(rstd::move(dir).unwrap_err());
@@ -98,19 +145,23 @@ export auto save_image_cache_preference(ImageCacheBudget budget, u32 value) -> R
     auto previous = load_preferences(path.as_path());
     if (!previous)
         return Err(rstd::move(previous).unwrap_err());
-    auto prefs = previous.unwrap();
-    auto &selected = budget == ImageCacheBudget::Decode ? prefs.decode_mib : prefs.texture_mib;
-    if (selected == value)
+    const auto prefs = edit.apply(*previous);
+    if (prefs.decode_mib > image_decode_cache_max_mib || prefs.decode_mib % image_cache_step_mib != u32 {} ||
+        prefs.texture_mib > image_texture_cache_max_mib || prefs.texture_mib % image_cache_step_mib != u32 {} ||
+        prefs.gif_fps < gif_fps_step || prefs.gif_fps > gif_fps_maximum || prefs.gif_fps % gif_fps_step != u32 {})
+        return Err("Invalid image cache preferences."_Str);
+    if (prefs == *previous)
         return Ok(prefs);
-    selected = value;
     auto created = rstd::fs::create_dir_all(dir->as_path());
     if (!created)
         return Err(rstd::format("Could not create UI configuration directory: {}", created.unwrap_err()));
 
-    const auto output = rstd::format("{{\"version\":{},\"decode_mib\":{},\"texture_mib\":{}}}\n",
+    const auto output = rstd::format("{{\"version\":{},\"decode_mib\":{},\"texture_mib\":{},\"preview_quality\":\"{}\",\"gif_fps\":{}}}\n",
                                      settings_version,
                                      prefs.decode_mib,
-                                     prefs.texture_mib);
+                                     prefs.texture_mib,
+                                     quality_name(prefs.preview_quality),
+                                     prefs.gif_fps);
     auto written = rstd::fs::write_atomic(path.as_path(), output.as_str().as_bytes());
     if (!written)
         return Err(rstd::format("Could not save image cache preferences: {}", written.unwrap_err()));

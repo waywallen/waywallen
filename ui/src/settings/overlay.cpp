@@ -3,6 +3,7 @@ import :settings.overlay;
 import :l10n.settings;
 import :l10n.remote;
 import :icons.slots;
+import :images.thumbnail_types;
 import :presentation.targets;
 import :settings.about;
 import :settings.disk_cache_preferences;
@@ -14,6 +15,7 @@ import :settings.preferences;
 import :settings.updates;
 import :ui.byte_size;
 import :ui.window_insets;
+import :ui.text;
 import rstd;
 import vui;
 import vui.material3;
@@ -24,7 +26,6 @@ using namespace rstd::literals;
 using rstd::cmp::min;
 using vui::Alignment;
 using vui::Color;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -32,21 +33,11 @@ namespace cx = vui::compose;
 namespace mat = vui::material3;
 
 namespace waywallen::vui_ui {
-namespace {
-namespace tr = l10n::settings;
-using Role = mat::TypographyRole;
-using Label = String (tr::Messages::*)() const;
-enum class SettingsPage { Main,
-                          Windows,
-                          Playback };
-
-struct RowSurface {
+struct [[pmacro::derive("rstd::PartialEq")]] RowSurface {
     using Node = RowSurface;
     Color color;
     vui::CornerRadii radii;
 
-    auto eq(const RowSurface &other) const noexcept -> bool { return color == other.color && radii == other.radii; }
-    auto ne(const RowSurface &other) const noexcept -> bool { return !eq(other); }
     auto create() const -> cx::ComposeResult<Node> { return Ok(*this); }
     auto update(Node &state, cx::BehaviorContext &) const -> cx::ComposeResult<empty> {
         state = *this;
@@ -60,38 +51,46 @@ struct RowSurface {
     }
 };
 
-auto label(String caption, Role role, const mat::Theme &theme, Color color) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    return cx::text(caption.as_str()).format(format).color(color);
-}
+namespace {
+namespace tr = l10n::settings;
+using Role = mat::TypographyRole;
+using Label = String (tr::Messages::*)() const;
+enum class SettingsPage { Main,
+                          Windows,
+                          Playback };
 
 auto caption(String title, const mat::Theme &theme, String hint = {}) -> cx::Element {
-    auto main = label(rstd::move(title), Role::LabelLarge, theme, theme.colors.on_surface);
+    auto main = wrapped_text(rstd::move(title), Role::LabelLarge, theme.colors.on_surface);
     if (hint.is_empty())
-        return rstd::move(main).weight(1);
-    return cx::Column { rstd::move(main), label(rstd::move(hint), Role::BodySmall, theme, theme.colors.on_surface_variant) }
-        .gap(2)
-        .weight(1);
+        return main;
+    return cx::column({ .gap = 2 },
+                      { rstd::move(main), wrapped_text(rstd::move(hint), Role::BodySmall, theme.colors.on_surface_variant) });
 }
 
-auto horizontal(Vec<cx::Element> content) -> cx::Element {
-    return cx::row(rstd::move(content)).style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(8).build()).linear_layout({ .cross_axis_alignment = Some(Alignment::Center) });
-}
-
-auto gap(Scalar w, Scalar h) -> cx::Element {
-    return cx::Stack {}.style(NodeStyleBuilder {}.width(w).height(h).hit_self(false).build());
+auto preference_row(cx::Element heading, Vec<cx::Element> controls) -> cx::Element {
+    return cx::row({ .gap = 8, .vertical = Some(Alignment::Center) }, [&](cx::RowScope &row) {
+               row.add(rstd::move(heading).modifier(row.weight(1)));
+               for (auto &control : controls)
+                   row.add(rstd::move(control));
+           })
+        .align_x(Alignment::Stretch);
 }
 
 void section(Vec<cx::Element> &target, String title, Vec<cx::Element> content, const mat::Theme &theme,
              Option<cx::Element> link = {}) {
-    target.push(cx::Column { gap(0, 16), cx::Row { gap(4, 0), label(rstd::move(title), Role::TitleSmall, theme, theme.colors.on_surface_variant) }, gap(0, 6) }
-                    .layout({ .horizontal = Alignment::Stretch }));
+    target.push(wrapped_text(rstd::move(title),
+                             Role::TitleSmall,
+                             theme.colors.on_surface_variant,
+                             cx::Modifier {}.padding(vui::Insets { 4, 16, 0, 6 }))
+                    .align_x(Alignment::Stretch));
     for (usize index; index < content.len(); ++index) {
         const Scalar first = index == usize(0) ? 16 : 0;
         const Scalar last = !link && index + usize(1) == content.len() ? 16 : 0;
-        auto child = rstd::move(content[index]);
-        target.push(cx::Column { gap(0, 8), cx::Row { gap(16, 0), rstd::move(child).weight(1), gap(16, 0) }.layout({ .horizontal = Alignment::Stretch }), gap(0, 8) }.layout({ .horizontal = Alignment::Stretch }).behavior(RowSurface { theme.colors.surface_container, { first, first, last, last } }));
+        auto background = RowSurface { theme.colors.surface_container, { first, first, last, last } };
+        target.push(cx::column({ .modifier = cx::Modifier {}.then(background).padding(vui::Insets { 16, 8, 16, 8 }),
+                                 .horizontal = Some(Alignment::Stretch) },
+                               { rstd::move(content[index]) })
+                        .align_x(Alignment::Stretch));
     }
     if (link)
         target.push(rstd::move(link).unwrap());
@@ -241,7 +240,7 @@ template <class T>
         .on_change = change,
         .enabled = enabled,
     });
-    return horizontal(cx::elements({ caption(rstd::move(title), theme, rstd::move(hint)), rstd::move(button) }));
+    return preference_row(caption(rstd::move(title), theme, rstd::move(hint)), cx::elements({ rstd::move(button) }));
 }
 
 auto toggle_edit(const SettingsOverlayInputs &inputs, SettingField field) -> cx::Action<void(bool)> {
@@ -268,8 +267,11 @@ auto toggle_edit(const SettingsOverlayInputs &inputs, SettingField field) -> cx:
                         .enabled = enabled,
                     })
             .width(width);
-    auto number = label(rstd::format("{}", value), Role::BodyMedium, theme, theme.colors.on_surface_variant);
-    return horizontal(cx::elements({ caption(rstd::move(title), theme), rstd::move(control), rstd::move(number), label(rstd::move(units), Role::BodyMedium, theme, theme.colors.on_surface_variant) }));
+    auto number = wrapped_text(rstd::format("{}", value), Role::BodyMedium, theme.colors.on_surface_variant);
+    return preference_row(caption(rstd::move(title), theme),
+                          cx::elements({ rstd::move(control),
+                                         rstd::move(number),
+                                         wrapped_text(rstd::move(units), Role::BodyMedium, theme.colors.on_surface_variant) }));
 }
 
 [[vui::compose]] auto rotation_interval(u32 value, bool enabled, const SettingsOverlayInputs &inputs,
@@ -307,21 +309,88 @@ auto toggle_edit(const SettingsOverlayInputs &inputs, SettingField field) -> cx:
     field = cx::on_focus_changed(rstd::move(field), cx::FocusChangedAction { [focused](vui::FocusState next) {
                                      (void)focused.set(next.is_focused);
                                  } });
-    return horizontal(cx::elements({ caption(tr::pref_rotation_interval(), theme), rstd::move(field), label(tr::pref_s(), Role::BodyMedium, theme, theme.colors.on_surface_variant) }));
+    return preference_row(caption(tr::pref_rotation_interval(), theme),
+                          cx::elements(
+                              { rstd::move(field), wrapped_text(tr::pref_s(), Role::BodyMedium, theme.colors.on_surface_variant) }));
 }
 
 auto cache_slider_row(cx::Element slider, String value, String maximum, const mat::Theme &theme,
                       Scalar width) -> cx::Element {
     constexpr Scalar value_width = 64;
     const auto slider_width = rstd::cmp::max(Scalar(1), width - 2 * (16 + 16) - value_width - 8);
-    auto format = theme.typography.get(Role::LabelMedium).format();
-    format.alignment = vui::TextAlignment::End;
-    auto value_label = cx::Stack {
-        cx::text(maximum.as_str()).format(format).style(NodeStyleBuilder {}.opacity(0).hit_test_visible(false).build()),
-        cx::text(value.as_str()).format(format).color(theme.colors.on_surface_variant),
-    }
-                           .width(value_width);
-    return horizontal(cx::elements({ rstd::move(slider).width(slider_width), rstd::move(value_label) }));
+    auto measure = mat::text({
+        .value = rstd::move(maximum),
+        .role = Role::LabelMedium,
+        .color = Some(vui::Color { 0, 0, 0, 0 }),
+        .modifier = cx::Modifier {}.then(cx::clear_and_set_semantics()),
+        .alignment = Some(vui::TextAlignment::End),
+    });
+    auto label = mat::text({
+        .value = rstd::move(value),
+        .role = Role::LabelMedium,
+        .color = Some(vui::Color(theme.colors.on_surface_variant)),
+        .alignment = Some(vui::TextAlignment::End),
+    });
+    auto value_label =
+        cx::stack({ .modifier = cx::Modifier {}.width(value_width) }, { rstd::move(measure), rstd::move(label) });
+    return cx::row({ .gap = 8, .vertical = Some(Alignment::Center) },
+                   { rstd::move(slider).width(slider_width), rstd::move(value_label) })
+        .align_x(Alignment::Stretch);
+}
+
+[[vui::compose]] auto preview_quality_control(const SettingsOverlayInputs &inputs, const mat::Theme &theme) -> cx::Element {
+    static constexpr Choice<PreviewQuality> choices[] {
+        { PreviewQuality::Economy, &tr::Messages::pref_preview_economy },
+        { PreviewQuality::Balanced, &tr::Messages::pref_preview_balanced },
+        { PreviewQuality::Full, &tr::Messages::pref_preview_full },
+    };
+    const auto quality = cx::read(inputs.image_caches).preview_quality;
+    const auto messages = tr::messages();
+    Vec<mat::ComboBoxItem> items;
+    for (const auto &choice : choices)
+        items.push({ cx::Key { vui::Serial(choice.value) }, (messages.*choice.text)() });
+    auto hint = quality == PreviewQuality::Economy ? tr::pref_preview_economy_hint()
+                : quality == PreviewQuality::Full  ? tr::pref_preview_full_hint()
+                                                   : tr::pref_preview_balanced_hint();
+    auto menu = mat::combo_box({
+        .label = tr::pref_preview_quality(),
+        .items = rstd::move(items),
+        .selected = Some(cx::Key { vui::Serial(quality) }),
+        .on_selected = cx::Action<void(cx::Key)> { [set = inputs.set_image_cache](cx::Key key) {
+            for (const auto &choice : choices)
+                if (key == cx::Key { vui::Serial(choice.value) }) {
+                    set({ .preview_quality = Some(PreviewQuality(choice.value)) });
+                    return;
+                }
+        } },
+        .show_label = false,
+    });
+    return preference_row(caption(tr::pref_preview_quality(), theme, rstd::move(hint)),
+                          cx::elements({ rstd::move(menu).width(160) }));
+}
+
+[[vui::compose]] auto gif_fps_control(const SettingsOverlayInputs &inputs, const mat::Theme &theme,
+                                      Scalar width) -> cx::Element {
+    const auto fps = cx::read(inputs.image_caches).gif_fps;
+    const auto step = Scalar(gif_fps_step.to_primitive());
+    const auto maximum = Scalar(gif_fps_maximum.to_primitive());
+    auto slider = mat::slider({
+        .label = tr::pref_gif_fps_limit(),
+        .value = Scalar(fps.to_primitive()),
+        .on_change = mat::ValueAction { [set = inputs.set_image_cache](Scalar value) {
+            set({ .gif_fps = Some(normalize_gif_fps(f64(value))) });
+        } },
+        .input = { .minimum = step, .maximum = maximum, .step = step, .keyboard_step = step },
+        .label_visibility = mat::SliderLabelVisibility::Never,
+    });
+    return cx::column({ .gap = 4 },
+                      { caption(tr::pref_gif_fps_limit(), theme),
+                        cache_slider_row(rstd::move(slider),
+                                         tr::pref_fps(i64(fps.to_primitive())),
+                                         tr::pref_fps(i64(gif_fps_maximum.to_primitive())),
+                                         theme,
+                                         width) })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]] auto image_cache_controls(ImageCacheBudget budget, const SettingsOverlayInputs &inputs,
@@ -337,17 +406,25 @@ auto cache_slider_row(cx::Element slider, String value, String maximum, const ma
         .label = title.clone(),
         .value = Scalar(value.to_primitive()),
         .on_change = mat::ValueAction { [budget, set = inputs.set_image_cache](Scalar next) {
-            set(budget, normalize_image_cache_mib(f64(next), budget));
+            auto mib = Some(normalize_image_cache_mib(f64(next), budget));
+            if (budget == ImageCacheBudget::Decode)
+                set({ .decode_mib = rstd::move(mib) });
+            else
+                set({ .texture_mib = rstd::move(mib) });
         } },
         .input = { .minimum = 0, .maximum = Scalar(maximum.to_primitive()), .step = step, .keyboard_step = step },
         .label_visibility = mat::SliderLabelVisibility::Never,
     });
-    return cx::Column {
-        caption(rstd::move(title), theme, rstd::move(hint)).weight(0),
-        cache_slider_row(rstd::move(slider), tr::pref_mib(i64(value.to_primitive())), tr::pref_mib(i64(maximum.to_primitive())), theme, width),
-    }
-        .layout({ .horizontal = Alignment::Stretch })
-        .gap(4);
+    return cx::column({ .gap = 4 },
+                      {
+                          caption(rstd::move(title), theme, rstd::move(hint)),
+                          cache_slider_row(rstd::move(slider),
+                                           tr::pref_mib(i64(value.to_primitive())),
+                                           tr::pref_mib(i64(maximum.to_primitive())),
+                                           theme,
+                                           width),
+                      })
+        .align_x(Alignment::Stretch);
 }
 
 template <class View>
@@ -395,21 +472,26 @@ template <class View>
                      ? tr::pref_cache_usage(format_byte_size(double(cache.bytes_used.to_primitive()), units).as_str(),
                                             capacity_text(cache.maximum_mib).as_str())
                      : String {};
-    return cx::Column {
-        horizontal(cx::elements({
-            caption(rstd::move(title), theme, rstd::move(usage)),
-            mat::button({
-                .label = tr::pref_clear(),
-                .on_click = inputs.clear,
-                .enabled = enabled && cache.bytes_used != u64 {},
-                .variant = mat::ButtonVariant::Text,
-            }),
-        })),
-        caption(tr::pref_maximum_cache_size(), theme).weight(0),
-        cache_slider_row(rstd::move(slider), capacity_text(preview), capacity_text(disk_cache_maximum_mib), theme, width),
-    }
-        .layout({ .horizontal = Alignment::Stretch })
-        .gap(4);
+    return cx::column({ .gap = 4 },
+                      {
+                          preference_row(caption(rstd::move(title), theme, rstd::move(usage)),
+                                         cx::elements({
+                                             mat::button({
+                                                 .label = tr::pref_clear(),
+                                                 .on_click = inputs.clear,
+                                                 .enabled = enabled && cache.bytes_used != u64 {},
+                                                 .variant = mat::ButtonVariant::Text,
+                                             }),
+                                         })),
+                          caption(tr::pref_maximum_cache_size(), theme),
+                          cache_slider_row(
+                              rstd::move(slider),
+                              capacity_text(preview),
+                              capacity_text(disk_cache_maximum_mib),
+                              theme,
+                              width),
+                      })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]] auto settings_body(const SettingsOverlayInputs &inputs, const AppearancePreferences &prefs,
@@ -425,8 +507,11 @@ template <class View>
         { AccentPreference::Custom, &tr::Messages::custom },
         { AccentPreference::System, &tr::Messages::system }
     };
-    auto accent_line = horizontal(cx::elements({ caption(tr::accent_color(), theme),
-                                                 segments(slice<Choice<AccentPreference>>::from_array(accents), prefs.accent, inputs, &AppearancePreferences::accent) }));
+    auto accent_line = preference_row(caption(tr::accent_color(), theme),
+                                      cx::elements({ segments(slice<Choice<AccentPreference>>::from_array(accents),
+                                                              prefs.accent,
+                                                              inputs,
+                                                              &AppearancePreferences::accent) }));
     if (prefs.accent == AccentPreference::Custom) {
         const auto color = prefs.accent_rgb | u32(0xff000000);
         auto swatch = mat::color_wheel_picker_button(
@@ -442,10 +527,19 @@ template <class View>
                           })
                           .width(96)
                           .align_x(Alignment::End);
-        accent_line = cx::Column { rstd::move(accent_line), rstd::move(swatch) }.gap(4);
+        accent_line = cx::column({ .gap = 4 }, { rstd::move(accent_line), rstd::move(swatch) });
     }
     Vec<cx::Element> rows;
-    section(rows, tr::appearance(), cx::elements({ horizontal(cx::elements({ caption(tr::theme(), theme), segments(slice<Choice<ThemePreference>>::from_array(themes), prefs.theme, inputs, &AppearancePreferences::theme) })), rstd::move(accent_line), horizontal(cx::elements({ caption(tr::language(), theme), languages(prefs, inputs) })) }), theme);
+    section(rows,
+            tr::appearance(),
+            cx::elements({ preference_row(caption(tr::theme(), theme),
+                                          cx::elements({ segments(slice<Choice<ThemePreference>>::from_array(themes),
+                                                                  prefs.theme,
+                                                                  inputs,
+                                                                  &AppearancePreferences::theme) })),
+                           rstd::move(accent_line),
+                           preference_row(caption(tr::language(), theme), cx::elements({ languages(prefs, inputs) })) }),
+            theme);
 
     constexpr Label replay_labels[] {
         &tr::Messages::pref_any_window,
@@ -470,12 +564,13 @@ template <class View>
     for (unsigned i = 0; i < 8; ++i) {
         const auto keyed = cx::group(cx::Key { vui::Serial(i) });
         auto title = (messages.*replay_labels[i])();
-        auto row = cx::elements({ caption(title.clone(), theme) });
+        auto heading = caption(title.clone(), theme);
+        Vec<cx::Element> row;
         const auto actions = i < 2 ? slice<Label>::from_array(non_stop_actions) : slice<Label>::from_array(replay_actions);
         if (i < 4 && (global.action[i] == u32(2) || (i == 3 && global.action[i] == u32(3))))
             row.push(combo(tr::pref_applies_to(), slice<Label>::from_array(replay_scopes), global.scope[i], 120, ready, SettingField(static_cast<unsigned>(SettingField::AnyWindowScope) + i), inputs, true));
         row.push(combo(rstd::move(title), actions, global.action[i], 120, ready, SettingField(static_cast<unsigned>(SettingField::AnyWindow) + i), inputs));
-        replay_rows.push(horizontal(rstd::move(row)));
+        replay_rows.push(preference_row(rstd::move(heading), rstd::move(row)));
     }
     replay_rows.push(slider_row(tr::pref_resume_delay(), tr::pref_ms(), global.resume_delay, 0, 2000, 50, inputs, SettingField::ResumeDelay, ready, slider_width, theme));
     section(rows, tr::pref_auto_replay(), rstd::move(replay_rows), theme, Some(exclusion_link(tr::pref_excluded_windows(), ready, mat::ClickAction { [page] {
@@ -485,16 +580,12 @@ template <class View>
 
     auto login_label = caption(tr::pref_start_at_login(), theme);
     if (!settings->autostart_unavailable.is_empty()) {
-        login_label =
-            mat::tooltip_box({
-                                 .anchor = rstd::move(login_label),
-                                 .content = mat::TooltipContent { [settings = settings.clone()](
-                                                                      const mat::TooltipScope &) {
-                                     return mat::plain_tooltip(
-                                         { .label = settings->autostart_unavailable.clone() });
-                                 } },
-                             })
-                .weight(1);
+        auto reason = mat::tooltip_trigger(
+            [settings = settings.clone()] {
+                return mat::plain_tooltip({ .label = settings->autostart_unavailable.clone() });
+            },
+            { .passive_hover = true });
+        login_label = rstd::move(login_label).modifier(reason);
     }
     section(rows,
             tr::pref_behavior(),
@@ -503,10 +594,7 @@ template <class View>
                        prefs.sidebar_auto_expand,
                        true,
                        cx::Action<void(bool)> { [inputs](bool checked) {
-                           set_preference(
-                               inputs,
-                               &AppearancePreferences::sidebar_auto_expand,
-                               checked);
+                           set_preference(inputs, &AppearancePreferences::sidebar_auto_expand, checked);
                        } },
                        theme,
                        tr::pref_auto_expand_hint()),
@@ -530,14 +618,13 @@ template <class View>
                        theme,
                        tr::pref_check_updates_hint()),
 #endif
-                horizontal(cx::elements(
-                    { rstd::move(login_label),
-                      mat::switch_control({
-                          .label = tr::pref_start_at_login(),
-                          .checked = settings->autostart,
-                          .on_change = inputs.set_autostart,
-                          .enabled = settings->autostart_supported && !settings->autostart_busy,
-                      }) })),
+                preference_row(rstd::move(login_label),
+                               cx::elements({ mat::switch_control({
+                                   .label = tr::pref_start_at_login(),
+                                   .checked = settings->autostart,
+                                   .on_change = inputs.set_autostart,
+                                   .enabled = settings->autostart_supported && !settings->autostart_busy,
+                               }) })),
                 toggle(tr::pref_hide_tray_icon(),
                        global.hide_tray,
                        ready,
@@ -578,28 +665,95 @@ template <class View>
     };
     auto effects = cx::elements({
         toggle(tr::pref_blur_while_paused(), global.blur, ready, toggle_edit(inputs, SettingField::Blur), theme),
-        slider_row(tr::pref_blur_radius(), tr::pref_px(), global.blur_radius, 1, 64, 1, inputs, SettingField::BlurRadius, ready && global.blur, slider_width, theme),
-        horizontal(cx::elements({ caption(tr::pref_wallpaper_transition(), theme),
-                                  combo(tr::pref_wallpaper_transition(), slice<Label>::from_array(transition_modes), global.transition_kind, 180, ready, SettingField::Transition, inputs) })),
-        slider_row(tr::pref_transition_duration(), tr::pref_ms(), global.transition_duration, 100, 3000, 100, inputs, SettingField::TransitionDuration, ready && global.transition_kind != u32(0), slider_width, theme),
+        slider_row(tr::pref_blur_radius(),
+                   tr::pref_px(),
+                   global.blur_radius,
+                   1,
+                   64,
+                   1,
+                   inputs,
+                   SettingField::BlurRadius,
+                   ready && global.blur,
+                   slider_width,
+                   theme),
+        preference_row(caption(tr::pref_wallpaper_transition(), theme),
+                       cx::elements({ combo(tr::pref_wallpaper_transition(),
+                                            slice<Label>::from_array(transition_modes),
+                                            global.transition_kind,
+                                            180,
+                                            ready,
+                                            SettingField::Transition,
+                                            inputs) })),
+        slider_row(tr::pref_transition_duration(),
+                   tr::pref_ms(),
+                   global.transition_duration,
+                   100,
+                   3000,
+                   100,
+                   inputs,
+                   SettingField::TransitionDuration,
+                   ready && global.transition_kind != u32(0),
+                   slider_width,
+                   theme),
     });
     if (global.transition_kind == u32(2))
-        effects.push(horizontal(cx::elements({ caption(tr::pref_wipe_direction(), theme), combo(tr::pref_wipe_direction(), slice<Label>::from_array(directions), u32(((global.wipe_direction.to_primitive() + 22) / 45) % 8), 220, ready, SettingField::WipeDirection, inputs) })));
+        effects.push(preference_row(caption(tr::pref_wipe_direction(), theme),
+                                    cx::elements({ combo(tr::pref_wipe_direction(),
+                                                         slice<Label>::from_array(directions),
+                                                         u32(((global.wipe_direction.to_primitive() + 22) / 45) % 8),
+                                                         220,
+                                                         ready,
+                                                         SettingField::WipeDirection,
+                                                         inputs) })));
     if (global.transition_kind == u32(3)) {
         effects.push(slider_row(tr::pref_grow_center_horizontal(), tr::pref_percent(), global.grow_x, 0, 100, 5, inputs, SettingField::GrowX, ready, slider_width, theme));
         effects.push(slider_row(tr::pref_grow_center_vertical(), tr::pref_percent(), global.grow_y, 0, 100, 5, inputs, SettingField::GrowY, ready, slider_width, theme));
     }
     section(rows, tr::pref_effect(), rstd::move(effects), theme);
-    section(rows, tr::pref_audio(), cx::elements({
-                                        toggle(tr::pref_enable_audio(), global.audio, ready, toggle_edit(inputs, SettingField::EnableAudio), theme),
-                                        toggle(tr::pref_enable_audio_capture(), global.audio_capture, ready, toggle_edit(inputs, SettingField::AudioCapture), theme),
-                                        horizontal(cx::elements({ caption(tr::pref_audio_output(), theme), output_menu(settings.clone(), inputs) })),
-                                        slider_row(tr::pref_volume(), tr::pref_percent(), global.volume, 0, 100, 1, inputs, SettingField::Volume, ready, slider_width, theme),
-                                        toggle(tr::pref_mute_for_other_active_playback_streams(), global.mute_other_audio, ready, toggle_edit(inputs, SettingField::MuteOtherAudio), theme),
-                                        slider_row(tr::pref_mute_fade(), tr::pref_ms(), global.audio_fade, 0, 2000, 100, inputs, SettingField::AudioFade, ready, slider_width, theme),
-                                    }),
+    section(rows,
+            tr::pref_audio(),
+            cx::elements({
+                toggle(tr::pref_enable_audio(), global.audio, ready, toggle_edit(inputs, SettingField::EnableAudio), theme),
+                toggle(tr::pref_enable_audio_capture(),
+                       global.audio_capture,
+                       ready,
+                       toggle_edit(inputs, SettingField::AudioCapture),
+                       theme),
+                preference_row(
+                    caption(tr::pref_audio_output(), theme),
+                    cx::elements({ output_menu(settings.clone(), inputs) })),
+                slider_row(tr::pref_volume(),
+                           tr::pref_percent(),
+                           global.volume,
+                           0,
+                           100,
+                           1,
+                           inputs,
+                           SettingField::Volume,
+                           ready,
+                           slider_width,
+                           theme),
+                toggle(tr::pref_mute_for_other_active_playback_streams(),
+                       global.mute_other_audio,
+                       ready,
+                       toggle_edit(inputs, SettingField::MuteOtherAudio),
+                       theme),
+                slider_row(tr::pref_mute_fade(),
+                           tr::pref_ms(),
+                           global.audio_fade,
+                           0,
+                           2000,
+                           100,
+                           inputs,
+                           SettingField::AudioFade,
+                           ready,
+                           slider_width,
+                           theme),
+            }),
             theme,
-            Some(exclusion_link(tr::pref_excluded_playback_streams(), ready && settings->playback_exclusions_supported, mat::ClickAction { [page, refresh = inputs.refresh_playback_streams] {
+            Some(exclusion_link(tr::pref_excluded_playback_streams(),
+                                ready && settings->playback_exclusions_supported,
+                                mat::ClickAction { [page, refresh = inputs.refresh_playback_streams] {
                                     (void)page.set(SettingsPage::Playback);
                                     refresh();
                                 } },
@@ -608,11 +762,21 @@ template <class View>
     constexpr Label modes[] { &tr::Messages::pref_sequential,
                               &tr::Messages::pref_shuffle,
                               &tr::Messages::pref_random };
-    section(rows, tr::pref_rotation(), cx::elements({
-                                           horizontal(cx::elements({ caption(tr::pref_queue_mode(), theme), combo(tr::pref_queue_mode(), slice<Label>::from_array(modes), global.queue_mode, 180, ready, SettingField::QueueMode, inputs) })),
-                                           rotation_interval(global.rotation_interval, ready, inputs, theme),
-                                       }),
+    section(rows,
+            tr::pref_rotation(),
+            cx::elements({
+                preference_row(caption(tr::pref_queue_mode(), theme),
+                               cx::elements({ combo(tr::pref_queue_mode(),
+                                                    slice<Label>::from_array(modes),
+                                                    global.queue_mode,
+                                                    180,
+                                                    ready,
+                                                    SettingField::QueueMode,
+                                                    inputs) })),
+                rotation_interval(global.rotation_interval, ready, inputs, theme),
+            }),
             theme);
+    section(rows, tr::pref_previews(), cx::elements({ preview_quality_control(inputs, theme), gif_fps_control(inputs, theme, width) }), theme);
     section(rows, tr::pref_cache(), cx::elements({
                                         image_cache_controls(ImageCacheBudget::Decode, inputs, theme, width),
                                         image_cache_controls(ImageCacheBudget::Texture, inputs, theme, width),
@@ -634,22 +798,19 @@ template <class View>
                        ready && !settings->ww_log_active,
                        toggle_edit(inputs, SettingField::DebugLogging),
                        theme,
-                       settings->ww_log_active ? tr::pref_disabled_because_ww_log_is_set()
-                                               : tr::pref_debug_logging_hint()),
-                horizontal(
-                    cx::elements({ caption(tr::pref_log_folder(), theme),
-                                   mat::button({
-                                       .label = tr::pref_open(),
-                                       .on_click = mat::ClickAction { [settings = settings.clone(),
-                                                                       open = inputs.open_log] {
-                                           open(settings->log_directory.as_str());
-                                       } },
-                                       .enabled = !settings->log_directory.is_empty(),
-                                       .variant = mat::ButtonVariant::Text,
-                                   }) })),
+                       settings->ww_log_active ? tr::pref_disabled_because_ww_log_is_set() : tr::pref_debug_logging_hint()),
+                preference_row(caption(tr::pref_log_folder(), theme),
+                               cx::elements({ mat::button({
+                                   .label = tr::pref_open(),
+                                   .on_click = mat::ClickAction { [settings = settings.clone(), open = inputs.open_log] {
+                                       open(settings->log_directory.as_str());
+                                   } },
+                                   .enabled = !settings->log_directory.is_empty(),
+                                   .variant = mat::ButtonVariant::Text,
+                               }) })),
             }),
             theme);
-    return cx::column(rstd::move(rows)).gap(2).style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(2).build());
+    return cx::column({ .gap = 2 }, rstd::move(rows)).align_x(Alignment::Stretch);
 }
 
 } // namespace
@@ -733,11 +894,13 @@ auto settings_overlay(Size viewport, const SettingsOverlayInputs &inputs,
             } else {
                 auto items = cx::elements({ settings_body(inputs, prefs, settings.clone(), theme, min(Scalar(480), viewport.width), navigation) });
                 if (!error.is_empty())
-                    items.push(label(error.clone(), Role::BodyMedium, theme, theme.colors.error));
+                    items.push(wrapped_text(error.clone(), Role::BodyMedium, theme.colors.error));
                 content = cx::column(rstd::move(items));
             }
-            auto view = cx::scroll_view(cx::Row { gap(16, 0), rstd::move(content).weight(1), gap(16, 0) }
-                                            .layout({ .horizontal = Alignment::Stretch }),
+            auto panel = cx::column({ .modifier = cx::Modifier {}.padding(vui::Insets { 16, 0, 16, 0 }),
+                                      .horizontal = Some(Alignment::Stretch) },
+                                    { rstd::move(content) });
+            auto view = cx::scroll_view(rstd::move(panel).align_x(Alignment::Stretch),
                                         { .motion = { .enabled = true, .synchronous_drag = true },
                                           .viewport_layout = { .fit_width = true, .fit_height = !compact && current == SettingsPage::Main } })
                             .reference(scroll_ref);
@@ -794,15 +957,14 @@ auto settings_overlay(Size viewport, const SettingsOverlayInputs &inputs,
             (void)reset_open.set(false);
         } };
         overlays.push(mat::alert_dialog({
-            .on_dismiss_request =
-                cx::Action<void(vui::PopupCloseReason)> { [dismiss](vui::PopupCloseReason) {
-                    dismiss();
-                } },
-            .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &ink) {
-                return cx::text(tr::pref_reset_settings().as_str()).format(ink.text.view()).color(ink.color);
+            .on_dismiss_request = cx::Action<void(vui::PopupCloseReason)> { [dismiss](vui::PopupCloseReason) {
+                dismiss();
+            } },
+            .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+                return mat::text({ .value = tr::pref_reset_settings() });
             } }),
-            .text = Some(mat::DialogSlot { [](const mat::DialogContentStyle &ink) {
-                return cx::text(tr::pref_reset_message().as_str()).format(ink.text.view()).color(ink.color);
+            .text = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+                return mat::text({ .value = tr::pref_reset_message() });
             } }),
             .dismiss_button =
                 [dismiss] {
@@ -820,8 +982,7 @@ auto settings_overlay(Size viewport, const SettingsOverlayInputs &inputs,
                             inputs.edit({ SettingField::Reset, {}, {} });
                             inputs.flush();
                             inputs.save(AppearancePreferences {});
-                            inputs.set_image_cache(ImageCacheBudget::Decode, image_cache_default_mib);
-                            inputs.set_image_cache(ImageCacheBudget::Texture, image_cache_default_mib);
+                            inputs.set_image_cache(ImageCacheEdit::reset());
                             inputs.network_cache.set_maximum(network_cache_default_mib);
                             inputs.local_cache.set_maximum(local_cache_default_mib);
                             inputs.set_quit_with_daemon(default_quit_with_daemon);

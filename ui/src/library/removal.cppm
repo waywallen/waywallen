@@ -38,18 +38,20 @@ auto removal_dialog(RemovalCounts counts, String item, mat::ClickAction cancel, 
             cancel();
         } },
         .options = { .escape = vui::EscapePolicy::RequestClose, .outside_press = vui::OutsidePressPolicy::RequestClose, .width = Some(vui::Scalar(380)) },
-        .title = Some(mat::DialogSlot { [title = title.clone()](const mat::DialogContentStyle &style) {
-            return cx::text(title.as_str()).format(style.text.view()).color(style.color);
+        .title = Some(mat::DialogSlot { [title = title.clone()](const mat::DialogContentStyle &) {
+            return mat::text({ .value = title.clone() });
         } }),
         .content = Some(mat::DialogSlot { [lines = rstd::move(lines)](const mat::DialogContentStyle &style) {
-            auto format = style.text.view();
-            format.wrap = vui::TextWrap::WordOrCharacter;
-            format.max_lines = 4;
-            format.overflow = vui::TextOverflow::Ellipsis;
             Vec<cx::Element> rows;
             for (const auto &line : lines)
-                rows.push(cx::text(line.as_str()).format(format).color(style.color).layout({ .horizontal = vui::Alignment::Stretch }));
-            return cx::column(rstd::move(rows)).layout({ .gap = 12, .horizontal = vui::Alignment::Stretch });
+                rows.push(mat::text({
+                                        .value = line.clone(),
+                                        .max_lines = Some(vui::Index(4)),
+                                        .overflow = Some(vui::TextOverflow::Ellipsis),
+                                        .wrap = Some(vui::TextWrap::WordOrCharacter),
+                                    })
+                              .align_x(vui::Alignment::Stretch));
+            return cx::column({ .gap = 12 }, rstd::move(rows)).align_x(vui::Alignment::Stretch);
         } }),
         .dismiss_button = [cancel, label = tr::cancel()] {
             return mat::button({ .label = label.clone(), .on_click = cancel, .variant = mat::ButtonVariant::Text });

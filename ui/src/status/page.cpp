@@ -16,7 +16,6 @@ using rstd::cmp::max;
 using rstd::cmp::min;
 using vui::Alignment;
 using vui::Color;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -28,38 +27,39 @@ namespace {
 namespace tr = l10n::status;
 using Role = mat::TypographyRole;
 
-auto status_text(String label, const mat::Theme &theme, Role role, Color color, bool wrap = true)
-    -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = wrap ? vui::TextWrap::WordOrCharacter : vui::TextWrap::None;
+auto status_text(String label, Role role, Color color, bool wrap = true, cx::Modifier modifier = {}) -> cx::Element {
+    mat::TextArgs args { .value = rstd::move(label),
+                         .role = role,
+                         .color = Some(color),
+                         .modifier = rstd::move(modifier),
+                         .wrap = Some(wrap ? vui::TextWrap::WordOrCharacter : vui::TextWrap::None) };
     if (!wrap) {
-        format.overflow = vui::TextOverflow::Ellipsis;
-        format.max_lines = 1;
+        args.overflow = Some(vui::TextOverflow::Ellipsis);
+        args.max_lines = Some(vui::Index(1));
     }
-    return cx::text(label.as_str()).format(format).color(color);
-}
-
-auto title_text(String text, const mat::Theme &theme) -> cx::Element {
-    return status_text(rstd::move(text), theme, Role::TitleMedium, theme.colors.on_surface, false);
+    return mat::text(rstd::move(args));
 }
 
 auto hint_text(String text, const mat::Theme &theme, Role role = Role::BodyMedium) -> cx::Element {
-    return status_text(rstd::move(text), theme, role, theme.colors.on_surface_variant);
+    return status_text(rstd::move(text), role, theme.colors.on_surface_variant);
 }
 
 auto status_pane(String title, Vec<cx::Element> rows, const mat::Theme &theme,
                  Vec<cx::Element> actions = {}) -> cx::Element {
     const bool has_actions = !actions.is_empty();
-    auto header = title_text(rstd::move(title), theme);
+    auto header = status_text(rstd::move(title), Role::TitleMedium, theme.colors.on_surface, false);
     if (has_actions) {
-        auto controls = cx::flow_row(rstd::move(actions), { .column_spacing = 8, .row_alignment = Alignment::End });
-        header = cx::Row { rstd::move(header), rstd::move(controls).weight(1) }
-                     .gap(8)
-                     .cross_axis_alignment(Alignment::Center);
+        header = cx::row({ .gap = 8, .vertical = Some(Alignment::Center) }, [&](cx::RowScope &row) {
+            row.add(rstd::move(header));
+            row.add(cx::flow_row(rstd::move(actions), { .column_spacing = 8, .row_alignment = Alignment::End })
+                        .modifier(row.weight(1)));
+        });
     }
-    return cx::Column { rstd::move(header), cx::column(rstd::move(rows)).gap(8) }
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(has_actions ? 0 : 8).build())
-        .modifier(cx::Modifier {}.background(theme.colors.surface, 16).padding(vui::Insets { 16, has_actions ? Scalar(8) : Scalar(16), 16, 16 }));
+    const vui::Insets padding { 16, has_actions ? Scalar(8) : Scalar(16), 16, 16 };
+    return cx::column({ .modifier = cx::Modifier {}.background(theme.colors.surface, 16).padding(padding),
+                        .gap = has_actions ? Scalar(0) : Scalar(8) },
+                      { rstd::move(header), cx::column({ .gap = 8 }, rstd::move(rows)) })
+        .align_x(Alignment::Stretch);
 }
 
 auto status_item_name(const mat::Theme &theme, bool monospace = false) -> mat::ListItemSlot {
@@ -69,7 +69,7 @@ auto status_item_name(const mat::Theme &theme, bool monospace = false) -> mat::L
             format.family = "monospace"_str;
         format.max_lines = 1;
         format.overflow = vui::TextOverflow::Ellipsis;
-        return cx::text(scope.headline()).format(format).color(scope.color);
+        return scope.text(scope.headline()).format(format);
     } };
 }
 
@@ -83,38 +83,30 @@ auto status_item(mat::ListItemArgs args, const mat::Theme &theme) -> cx::Element
     return mat::list_item(rstd::move(args));
 }
 
-[[vui::compose]] auto status_tooltip(cx::Element button, String label) -> cx::Element {
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content = mat::TooltipContent { [label = rstd::move(label)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = label.clone() });
-        } },
-    });
-}
-
 [[vui::compose]] auto status_icon(String label, mat::VectorIcon glyph, mat::ClickAction action, bool enabled = true) -> cx::Element {
-    auto button = mat::icon_button({
-        .label = label.clone(),
-        .on_click = action,
+    return mat::icon_button({
+        .label = rstd::move(label),
+        .on_click = rstd::move(action),
         .enabled = enabled,
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(glyph),
     });
-    return status_tooltip(rstd::move(button), rstd::move(label));
 }
 
-auto status_tag(String content, const mat::Theme &theme, Color bg, Color fg, Scalar max_width = 0) -> cx::Element {
-    auto style = NodeStyleBuilder {}.radius(48).background(bg).vertical(Alignment::Center);
-    if (max_width > 0)
-        style.max_width(max_width);
-    auto text = status_text(rstd::move(content), theme, Role::LabelSmall, fg, false);
-    return cx::Row { cx::Stack {}.style(NodeStyleBuilder {}.width(8).build()),
-                     rstd::move(text).style(NodeStyleBuilder {}.padding(3).vertical(Alignment::Center).build()),
-                     cx::Stack {}.style(NodeStyleBuilder {}.width(8).build()) }
-        .style(rstd::move(style).build());
+[[vui::compose]] auto tag_tooltip(String detail) -> cx::Modifier {
+    return mat::tooltip_trigger([detail = rstd::move(detail)] {
+        return mat::plain_tooltip({ .label = detail.clone() });
+    });
+}
+
+auto status_tag(String content, Color bg, Color fg, cx::Modifier modifier = {}) -> cx::Element {
+    return cx::row({ .modifier = rstd::move(modifier).background(bg, 48).padding(vui::Insets { 11, 3, 11, 3 }) },
+                   { status_text(rstd::move(content), Role::LabelSmall, fg, false) })
+        .align_y(Alignment::Center);
 }
 
 auto status_tag(String content, const mat::Theme &theme) -> cx::Element {
-    return status_tag(rstd::move(content), theme, theme.colors.primary_container, theme.colors.on_primary_container);
+    return status_tag(rstd::move(content), theme.colors.primary_container, theme.colors.on_primary_container);
 }
 
 auto workspace_label(ref<str> name) -> String {
@@ -140,24 +132,26 @@ auto workspace_label(ref<str> name) -> String {
                                   const StatusPageInputs &inputs) -> cx::Element {
     const bool healthy = status->health.as_str() == "healthy"_str;
     auto service = cx::elements({ hint_text(tr::service(), theme, Role::LabelMedium),
-                                  status_text(status->service.is_empty() ? "—"_Str : status->service.clone(), theme, Role::BodyMedium, theme.colors.on_surface) });
+                                  status_text(status->service.is_empty() ? "—"_Str : status->service.clone(), Role::BodyMedium, theme.colors.on_surface) });
     if (!status->os.is_empty())
         service.push(status_tag(status->os.clone(), theme));
     auto desktop = workspace_label(status->desktop.as_str());
     if (!desktop.is_empty())
-        service.push(status_tag(rstd::move(desktop), theme, theme.colors.secondary_container, theme.colors.on_secondary_container));
+        service.push(status_tag(rstd::move(desktop), theme.colors.secondary_container, theme.colors.on_secondary_container));
     if (status->flatpak)
-        service.push(status_tag("Flatpak"_Str, theme, theme.colors.tertiary_container, theme.colors.on_tertiary_container));
-    return status_pane(tr::daemon(), cx::elements({
-                                         cx::flow_row(rstd::move(service), { .column_spacing = 8, .row_spacing = 4 }),
-                                         cx::Row { hint_text(tr::state(), theme, Role::LabelMedium), cx::Stack {}.style(NodeStyleBuilder {}.width(8).height(8).radius(4).background(healthy ? theme.colors.primary : theme.colors.error).vertical(Alignment::Center).build()), status_text(healthy ? tr::healthy() : status->health.is_empty() ? tr::unknown()
-                                                                                                                                                                                                                                                                                                                                               : status->health.clone(),
-                                                                                                                                                                                                                                                                                           theme,
-                                                                                                                                                                                                                                                                                           Role::BodyMedium,
-                                                                                                                                                                                                                                                                                           theme.colors.on_surface) }
-                                             .gap(8)
-                                             .cross_axis_alignment(Alignment::Center),
-                                     }),
+        service.push(status_tag("Flatpak"_Str, theme.colors.tertiary_container, theme.colors.on_tertiary_container));
+    auto health = healthy ? tr::healthy() : status->health.is_empty() ? tr::unknown()
+                                                                      : status->health.clone();
+    auto state = cx::row({ .gap = 8, .vertical = Some(Alignment::Center) }, {
+                                                                                hint_text(tr::state(), theme, Role::LabelMedium),
+                                                                                cx::stack({ .modifier = cx::Modifier {}.size(8, 8).background(healthy ? theme.colors.primary : theme.colors.error, 4) }, {}),
+                                                                                status_text(rstd::move(health), Role::BodyMedium, theme.colors.on_surface),
+                                                                            });
+    return status_pane(tr::daemon(),
+                       cx::elements({
+                           cx::flow_row(rstd::move(service), { .column_spacing = 8, .row_spacing = 4 }),
+                           rstd::move(state),
+                       }),
                        theme,
                        cx::elements({
                            status_icon(tr::logs(), icons::receipt_long(), inputs.open_logs, ready),
@@ -218,25 +212,16 @@ auto workspace_label(ref<str> name) -> String {
                  : kind == StatusConditionKind::Waiting ? tr::waiting()
                  : kind == StatusConditionKind::Hang    ? tr::hang()
                                                         : tr::issue();
-    auto chip = cx::Row { icons::render(glyph, 13, fg), status_text(rstd::move(label), theme, Role::LabelSmall, fg, false) }
-                    .style(NodeStyleBuilder {}.gap(4).padding(5).vertical(Alignment::Center).radius(48).background(bg).build());
-    return mat::tooltip_box({
-        .anchor = rstd::move(chip),
-        .content = mat::TooltipContent { [detail = condition_description(condition)](
-                                             const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = detail.clone() });
-        } },
-    });
+    return cx::row({ .modifier = tag_tooltip(condition_description(condition)).background(bg, 48).padding(5),
+                     .gap = 4 },
+                   { icons::render(glyph, 13, fg), status_text(rstd::move(label), Role::LabelSmall, fg, false) })
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]] auto runtime_tag(String detail, const mat::Theme &theme) -> cx::Element {
-    auto badge = status_tag(detail.clone(), theme, theme.colors.secondary_container, theme.colors.on_secondary_container, 160);
-    return mat::tooltip_box({
-        .anchor = rstd::move(badge),
-        .content = mat::TooltipContent { [detail = rstd::move(detail)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = detail.clone() });
-        } },
-    });
+    auto tooltip = tag_tooltip(detail.clone());
+    return status_tag(rstd::move(detail), theme.colors.secondary_container, theme.colors.on_secondary_container, rstd::move(tooltip))
+        .max_width(160);
 }
 
 [[vui::compose]] auto gpu_tag(StatusGpu::Ptr gpu, const mat::Theme &theme) -> cx::Element {
@@ -274,13 +259,10 @@ auto workspace_label(ref<str> name) -> String {
             return seed ? mat::color_scheme_from_seed(*seed, { .dark = dark }).ok() : None<mat::ColorScheme>();
         });
     const auto &palette = *cx::require(colors.get());
-    auto chip = status_tag(rstd::move(label), theme, palette ? palette->primary_container : theme.colors.surface_container_high, palette ? palette->on_primary_container : theme.colors.on_surface);
-    return mat::tooltip_box({
-        .anchor = rstd::move(chip),
-        .content = mat::TooltipContent { [tooltip = rstd::move(tooltip)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = tooltip.clone() });
-        } },
-    });
+    return status_tag(rstd::move(label),
+                      palette ? palette->primary_container : theme.colors.surface_container_high,
+                      palette ? palette->on_primary_container : theme.colors.on_surface,
+                      tag_tooltip(rstd::move(tooltip)));
 }
 
 [[vui::compose]] auto renderer_item(StatusRenderer::Ptr row, StatusSnapshot::Ptr status, const mat::Theme &theme,
@@ -305,7 +287,7 @@ auto workspace_label(ref<str> name) -> String {
                                          mat::ClickAction { [row = row.clone(), confirm_kill] {
                                              confirm_kill({ row->id.clone(), row->label.clone() });
                                          } }));
-                  return cx::row(rstd::move(items)).gap(6);
+                  return cx::row({ .gap = 6 }, rstd::move(items));
               } }),
           .supporting_content = Some(mat::ListItemSlot {
               [row = row.clone(), status = status.clone(), theme] [[vui::compose]] (
@@ -360,7 +342,7 @@ auto workspace_label(ref<str> name) -> String {
             const auto group = cx::group(cx::Key { row->id.as_str() });
             components.push(renderer_item(row.clone(), status.clone(), theme, inputs.confirm_kill).key(cx::Key { row->id.as_str() }));
         }
-        rows.push(cx::column(rstd::move(components)).gap(4));
+        rows.push(cx::column({ .gap = 4 }, rstd::move(components)));
     }
     return status_pane(tr::renderers(), rstd::move(rows), theme, rstd::move(controls));
 }
@@ -397,14 +379,13 @@ auto translated_type_list(slice<String> types, const RendererPluginsSnapshot &re
                       theme);
                   if (!has_settings)
                       return tag;
-                  return cx::Row { rstd::move(tag),
-                                   status_icon(tr::settings(),
-                                               icons::settings(),
-                                               mat::ClickAction { [name = name.clone(), open] {
-                                                   open(name.as_str());
-                                               } },
-                                               can_open) }
-                      .gap(4);
+                  return cx::row({ .gap = 4 }, {
+                                                   rstd::move(tag),
+                                                   status_icon(tr::settings(), icons::settings(), mat::ClickAction { [name = name.clone(), open] {
+                                                                   open(name.as_str());
+                                                               } },
+                                                               can_open),
+                                               });
               } }),
           .content = status_item_name(theme) },
         theme);
@@ -431,7 +412,7 @@ auto translated_type_list(slice<String> types, const RendererPluginsSnapshot &re
             components.push(component_item(item.name.clone(), item.version.clone(), translated_type_list(item.types.as_slice(), *registry, *translations, locale), item.settings.is_some(), theme, inputs)
                                 .key(cx::Key { item.name.as_str() }));
         }
-        rows.push(cx::column(rstd::move(components)).gap(4));
+        rows.push(cx::column({ .gap = 4 }, rstd::move(components)));
     }
     return status_pane(tr::components(), rstd::move(rows), theme);
 }
@@ -470,10 +451,9 @@ auto translated_type_list(slice<String> types, const RendererPluginsSnapshot &re
                                         .min_lines = 1,
                                         .max_lines = 0,
                                         .propagate_escape = true })
-                     .style(NodeStyleBuilder {}.padding(12).build());
+                     .modifier(cx::Modifier {}.padding(12));
     auto scroll = cx::scroll_view(rstd::move(field), { .axes = { .horizontal = true, .vertical = true }, .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = false, .fit_height = false } })
-                      .reference(viewport)
-                      .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
+                      .reference(viewport);
     auto vertical =
         mat::interactive_scrollbar({ .viewport = rstd::move(scroll), .scroll = viewport });
     return mat::interactive_scrollbar({
@@ -500,18 +480,18 @@ auto status_page(Size size, bool compact, const StatusPageInputs &inputs) -> cx:
                                renderer_pane(snapshot.clone(), ready, daemon.value().muted, daemon.value().paused, daemon.value().stopped, theme, inputs),
                                components_pane(rstd::move(registry), rstd::move(translations), locale.as_str(), theme, inputs) });
     if (!snapshot->error.is_empty())
-        rows.push(status_text(snapshot->error.clone(), theme, Role::BodyMedium, theme.colors.error));
+        rows.push(status_text(snapshot->error.clone(), Role::BodyMedium, theme.colors.error));
     const auto header = compact ? mat::top_app_bar_collapsed_height() : Scalar(0);
     const auto scroll_ref = cx::node();
-    auto viewport = cx::scroll_view(cx::column(rstd::move(rows)).style(NodeStyleBuilder {}.padding(12).gap(12).horizontal(Alignment::Stretch).build()), { .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = true } }).reference(scroll_ref);
+    auto content = cx::column({ .modifier = cx::Modifier {}.padding(12), .gap = 12 }, rstd::move(rows))
+                       .align_x(Alignment::Stretch);
+    auto viewport = cx::scroll_view(rstd::move(content), { .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = true } })
+                        .reference(scroll_ref);
     auto scroll = mat::interactive_scrollbar({
                                                  .viewport = rstd::move(viewport),
                                                  .scroll = scroll_ref,
+                                                 .modifier = cx::Modifier {}.size(size.width, max(Scalar(0), size.height - header)),
                                              })
-                      .style(NodeStyleBuilder {}
-                                 .width(size.width)
-                                 .height(max(Scalar(0), size.height - header))
-                                 .build())
                       .key(cx::Key { "status-scroll"_str });
     cx::Element bar;
     if (compact)
@@ -528,7 +508,7 @@ auto status_page(Size size, bool compact, const StatusPageInputs &inputs) -> cx:
                 return cx::row(rstd::move(actions));
             } }),
         });
-    return cx::Column { rstd::move(bar), rstd::move(scroll) }.style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
+    return cx::column({ .modifier = cx::Modifier {}.size(size) }, { rstd::move(bar), rstd::move(scroll) });
 }
 
 auto status_log_dialog(Size viewport, const StatusPageInputs &inputs,
@@ -545,6 +525,7 @@ auto status_log_dialog(Size viewport, const StatusPageInputs &inputs,
         .on_click = mat::ClickAction { [] {
         } },
         .enabled = !log->content.is_empty(),
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(icons::content_copy()),
     });
     if (!log->content.is_empty())
@@ -552,24 +533,34 @@ auto status_log_dialog(Size viewport, const StatusPageInputs &inputs,
                                             if (result.is_ok())
                                                 copied();
                                         } });
-    auto header = cx::Row { status_text(log->path.clone(), theme, Role::BodySmall, theme.colors.on_surface_variant, false).weight(1),
-                            rstd::move(refresh),
-                            status_tooltip(rstd::move(copy), tr::copy()) }
-                      .gap(8);
-    auto fields = cx::elements({ log_text_view(log.clone(), theme).style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build()) });
-    if (!log->error.is_empty() || (!log->loading && log->content.is_empty())) {
-        fields.push(status_text(log->error.is_empty() ? tr::the_log_is_empty() : log->error.clone(), theme, Role::BodyMedium, log->error.is_empty() ? theme.colors.on_surface_variant : theme.colors.error)
-                        .style(NodeStyleBuilder {}.padding(16).horizontal(Alignment::Center).vertical(Alignment::Center).build()));
-    }
-    auto pane = cx::stack(rstd::move(fields)).style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).radius(12).background(theme.colors.surface_container_low).build()).weight(1);
-    auto footer = cx::Row { cx::Stack {}.weight(1),
-                            mat::button({
-                                .label = tr::close(),
-                                .on_click = close,
-                                .variant = mat::ButtonVariant::Text,
-                            }) };
-    const auto title = status_text(tr::daemon_log(), theme, Role::HeadlineSmall, theme.colors.on_surface)
-                           .style(NodeStyleBuilder {}.padding(16).horizontal(Alignment::Stretch).build());
+    auto header = cx::row({ .gap = 8 }, [&](cx::RowScope &row) {
+        row.add(status_text(log->path.clone(), Role::BodySmall, theme.colors.on_surface_variant, false, row.weight(1)));
+        row.add(rstd::move(refresh));
+        row.add(rstd::move(copy));
+    });
+    auto content = cx::column({ .gap = 8 }, [&](cx::ColumnScope &column) {
+        column.add(rstd::move(header));
+        column.add(cx::stack({ .modifier = column.weight(1).then(column.align(Alignment::Stretch)).background(theme.colors.surface_container_low, 12) },
+                             [&](cx::StackScope &pane) {
+                                 pane.add(log_text_view(log.clone(), theme)
+                                              .modifier(pane.align(Alignment::Stretch, Alignment::Stretch)));
+                                 if (!log->error.is_empty() || (!log->loading && log->content.is_empty())) {
+                                     pane.add(status_text(log->error.is_empty() ? tr::the_log_is_empty() : log->error.clone(),
+                                                          Role::BodyMedium,
+                                                          log->error.is_empty() ? theme.colors.on_surface_variant : theme.colors.error,
+                                                          true,
+                                                          pane.align(Alignment::Center, Alignment::Center).padding(16)));
+                                 }
+                             }));
+        column.add(mat::button({
+            .label = tr::close(),
+            .on_click = close,
+            .variant = mat::ButtonVariant::Text,
+            .modifier = column.align(Alignment::End),
+        }));
+    });
+    auto title = status_text(tr::daemon_log(), Role::HeadlineSmall, theme.colors.on_surface, true, cx::Modifier {}.padding(16).then(cx::clear_and_set_semantics()))
+                     .align_x(Alignment::Stretch);
     return mat::page_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
@@ -580,15 +571,12 @@ auto status_log_dialog(Size viewport, const StatusPageInputs &inputs,
                      .height = Some(min(Scalar(520), max(Scalar(0), viewport.height - 48))),
                      .container_color = Some(Color(theme.colors.surface_container_high)),
                      .label = Some(tr::daemon_log()) },
-        .app_bar =
-            [item = cx::Element(title)] {
-                return item;
-            },
-        .content =
-            [item =
-                 cx::Column { rstd::move(header), rstd::move(pane), rstd::move(footer) }.gap(8)] {
-                return item;
-            },
+        .app_bar = [title = rstd::move(title)] {
+            return title;
+        },
+        .content = [content = rstd::move(content)] {
+            return content;
+        },
     });
 }
 
@@ -599,12 +587,11 @@ auto status_kill_dialog(const StatusKillTarget &target, const StatusPageInputs &
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();
             } },
-        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &ink) {
-            return cx::text(tr::kill_renderer().as_str()).format(ink.text.view()).color(ink.color);
+        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+            return mat::text({ .value = tr::kill_renderer() });
         } }),
-        .text = Some(mat::DialogSlot { [label = target.label.clone()](
-                                           const mat::DialogContentStyle &ink) {
-            return cx::text(tr::kill_message(label.as_str()).as_str()).format(ink.text.view()).color(ink.color);
+        .text = Some(mat::DialogSlot { [label = target.label.clone()](const mat::DialogContentStyle &) {
+            return mat::text({ .value = tr::kill_message(label.as_str()) });
         } }),
         .dismiss_button =
             [close] {

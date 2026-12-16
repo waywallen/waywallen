@@ -59,39 +59,7 @@ auto TargetSelection::toggled(const TargetSnapshot &snapshot, ref<str> key) cons
     return next;
 }
 
-auto TargetSelection::operator==(const TargetSelection &other) const -> bool {
-    if (all != other.all || keys.len() != other.keys.len())
-        return false;
-    for (usize i; i < keys.len(); ++i)
-        if (keys[i] != other.keys[i])
-            return false;
-    return true;
-}
-
 namespace {
-template <class T, class Equal>
-bool same_rows(const Vec<T> &lhs, const Vec<T> &rhs, Equal equal) {
-    if (lhs.len() != rhs.len())
-        return false;
-    for (usize i; i < lhs.len(); ++i) {
-        if (!equal(lhs[i], rhs[i]))
-            return false;
-    }
-    return true;
-}
-
-template <class T>
-bool same_rows(const Vec<T> &lhs, const Vec<T> &rhs) {
-    return same_rows(lhs, rhs, [](const T &a, const T &b) {
-        return a == b;
-    });
-}
-
-template <class T>
-bool same_optional(const Option<T> &lhs, const Option<T> &rhs) {
-    return lhs ? rhs && *lhs == *rhs : rhs.is_none();
-}
-
 template <class T>
 bool contains(const Vec<T> &values, const T &value) {
     for (const auto &candidate : values) {
@@ -446,66 +414,13 @@ auto project_layout_preferences(const Option<Box<pb::M_LayoutPrefs>> &value) -> 
     return Some(LayoutPreferences { project_fill_mode(fields.f_fillmode), project_rotation(fields.f_rotation), project_flip(fields.f_flip), { fields.f_location_x, fields.f_location_y }, fields.f_location_set });
 }
 
-bool DisplayLink::operator==(const DisplayLink &other) const {
-    return renderer_id.as_str() == other.renderer_id.as_str() && z_order == other.z_order &&
-           active == other.active;
-}
-
-bool DisplayCondition::operator==(const DisplayCondition &other) const {
-    return kind == other.kind && origin == other.origin &&
-           reason.as_str() == other.reason.as_str() &&
-           renderer_id.as_str() == other.renderer_id.as_str() && display_id == other.display_id;
-}
-
-bool PresentationBackend::operator==(const PresentationBackend &other) const {
-    return name.as_str() == other.name.as_str() && state.as_str() == other.state.as_str() &&
-           desktop.as_str() == other.desktop.as_str() && binary.as_str() == other.binary.as_str() &&
-           reason.as_str() == other.reason.as_str() &&
-           flatpak_id.as_str() == other.flatpak_id.as_str();
-}
-
 auto TargetDisplay::display_label() const -> String {
     const auto base = alias.is_empty() ? name.as_str() : alias.as_str();
     return base->is_empty() ? rstd::format("Display #{}", id) : rstd::format("{} (#{})", base, id);
 }
 
-bool TargetDisplay::operator==(const TargetDisplay &other) const {
-    return id == other.id && label.as_str() == other.label.as_str() &&
-           name.as_str() == other.name.as_str() && alias.as_str() == other.alias.as_str() &&
-           settings_key.as_str() == other.settings_key.as_str() &&
-           canvas_id.as_str() == other.canvas_id.as_str() && width == other.width &&
-           height == other.height && refresh_mhz == other.refresh_mhz && role == other.role &&
-           selectable == other.selectable && paused == other.paused &&
-           manual_paused == other.manual_paused &&
-           unsupported_window_exclusions == other.unsupported_window_exclusions &&
-           same_optional(canvas_rect, other.canvas_rect) &&
-           layout_override == other.layout_override && display_layout == other.display_layout &&
-           effective_layout == other.effective_layout && effective_layout_source == other.effective_layout_source &&
-           same_rows(links, other.links) && same_rows(conditions, other.conditions);
-}
-
-bool TargetCanvasMember::operator==(const TargetCanvasMember &other) const {
-    return settings_key.as_str() == other.settings_key.as_str() &&
-           same_rows(display_ids, other.display_ids) && same_optional(rect, other.rect) &&
-           same_optional(effective_rect, other.effective_rect) && minimum_scale_to == other.minimum_scale_to &&
-           aspect_locked == other.aspect_locked;
-}
-
-bool TargetCanvas::operator==(const TargetCanvas &other) const {
-    return id.as_str() == other.id.as_str() && name.as_str() == other.name.as_str() &&
-           wallpaper_id.as_str() == other.wallpaper_id.as_str() && revision == other.revision &&
-           layout_override == other.layout_override &&
-           effective_layout == other.effective_layout &&
-           same_optional(extent, other.extent) && same_rows(members, other.members);
-}
-
 auto WallpaperPresentation::Target::key() const -> String {
     return canvas_id.is_empty() ? display_key(display_id) : canvas_key(canvas_id.as_str());
-}
-
-bool WallpaperPresentation::operator==(const WallpaperPresentation &other) const {
-    return wallpaper_id.as_str() == other.wallpaper_id.as_str() && state == other.state &&
-           same_rows(targets, other.targets);
 }
 
 auto TargetSnapshot::target_summary(const WallpaperPresentation &presentation) const -> String {
@@ -675,16 +590,13 @@ auto PresentationStore::drain() -> Option<TargetSnapshot::Ptr> {
     rstd::slice_::sort_unstable_by(canvases_.deref_mut(), [](const auto &a, const auto &b) {
         return a->name.as_str() == b->name.as_str() ? a->id < b->id : a->name < b->name;
     });
-    const auto by_value = [](const auto &a, const auto &b) {
-        return *a == *b;
-    };
     if (displays_known_ == published_->displays_known &&
         canvases_known_ == published_->canvases_known &&
         canvas_revision_ == published_->canvas_revision &&
-        same_optional(backend_, published_->backend) &&
-        same_rows(displays_, published_->displays, by_value) &&
-        same_rows(canvases_, published_->canvases, by_value) &&
-        same_rows(presentations_, published_->presentations))
+        backend_ == published_->backend &&
+        displays_ == published_->displays &&
+        canvases_ == published_->canvases &&
+        presentations_ == published_->presentations)
         return None();
 
     auto next = TargetSnapshot::Ptr::make(TargetSnapshot {

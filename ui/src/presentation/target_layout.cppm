@@ -58,9 +58,7 @@ struct LayoutTarget {
 
     auto is_display() const -> bool { return display_id != u64(); }
     auto key() const -> String { return is_display() ? display_key(display_id) : canvas_key(canvas_id.as_str()); }
-    auto operator==(const LayoutTarget &other) const -> bool {
-        return display_id == other.display_id && canvas_id == other.canvas_id;
-    }
+    auto operator==(const LayoutTarget &) const -> bool = default;
 };
 
 auto valid(TargetLayoutEdit edit) -> bool {

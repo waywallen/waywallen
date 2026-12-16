@@ -7,6 +7,7 @@ import :library.model;
 import :playlists.feed;
 import :presentation.targets;
 import :ui.window_insets;
+import :ui.pagination;
 import rstd;
 import vui;
 import vui.material3;
@@ -18,7 +19,6 @@ using rstd::cmp::max;
 using rstd::cmp::min;
 using vui::Alignment;
 using vui::Index;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -71,17 +71,16 @@ auto width_at_least_one(Scalar maximum, Scalar space) -> Scalar {
 
 auto center_text(String text, const mat::Theme &theme, Scalar width, bool error = false)
     -> cx::Element {
-    auto format = theme.typography.get(Role::BodyLarge).format();
-    format.alignment = vui::TextAlignment::Center;
-    format.wrap = vui::TextWrap::Word;
-    auto body = cx::text(text.as_str())
-                    .format(format)
-                    .color(error ? theme.colors.error : theme.colors.on_surface_variant)
-                    .style(NodeStyleBuilder {}
-                               .vertical(Alignment::Center)
-                               .horizontal(Alignment::Center)
-                               .max_width(max(Scalar(1), width))
-                               .build());
+    auto body = mat::text({
+                              .value = rstd::move(text),
+                              .role = Role::BodyLarge,
+                              .color = Some(vui::Color(error ? theme.colors.error : theme.colors.on_surface_variant)),
+                              .alignment = Some(vui::TextAlignment::Center),
+                              .wrap = Some(vui::TextWrap::Word),
+                          })
+                    .align_y(Alignment::Center)
+                    .align_x(Alignment::Center)
+                    .max_width(max(Scalar(1), width));
     return body;
 }
 
@@ -91,25 +90,16 @@ auto icon(String caption, mat::VectorIcon glyph, mat::ClickAction action, bool e
     if (busy) {
         auto progress =
             mat::loading_indicator({ .size = Some(Scalar(24)), .label = Some(caption.clone()) });
-        return cx::Stack { rstd::move(progress).style(NodeStyleBuilder {}
-                                                          .horizontal(Alignment::Center)
-                                                          .vertical(Alignment::Center)
-                                                          .build()) }
-            .style(NodeStyleBuilder {}.width(48).height(48).build());
+        return cx::stack({ .modifier = cx::Modifier {}.size(48, 48) },
+                         { rstd::move(progress).align_x(Alignment::Center).align_y(Alignment::Center) });
     }
-    auto button = mat::icon_button({
-        .label = caption.clone(),
+    return mat::icon_button({
+        .label = rstd::move(caption),
         .on_click = action,
         .enabled = enabled,
         .size = small ? mat::ButtonSize::ExtraSmall : mat::ButtonSize::Small,
+        .tooltip = mat::label_tooltip({ .passive_hover = true }),
         .content = icons::slot(glyph),
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .options = { .passive_hover = true },
-        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = caption.clone() });
-        } },
     });
 }
 
@@ -129,19 +119,17 @@ auto target_flow(PlaylistSnapshot::Ptr state, Scalar width, const PlaylistAction
     -> cx::Element {
     Vec<cx::Element> chips;
     const bool enabled = state->ready && !state->playback_busy;
-    chips.push(mat::tooltip_box({
-        .anchor = mat::filter_chip({
-            .label = words::all(),
-            .selected = state->selection.all,
-            .on_click = actions.choose_all,
-            .enabled = enabled,
-            .show_selection_indicator = true,
-        }),
-        .options = { .passive_hover = true },
-        .content = mat::TooltipContent { [](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = words::all_tip() });
-        } },
-    }));
+    chips.push(mat::filter_chip({
+                                    .label = words::all(),
+                                    .selected = state->selection.all,
+                                    .on_click = actions.choose_all,
+                                    .enabled = enabled,
+                                    .show_selection_indicator = true,
+                                })
+                   .modifier(mat::tooltip_trigger(mat::TooltipContent { [](const mat::TooltipScope &) {
+                                                      return mat::plain_tooltip({ .label = words::all_tip() });
+                                                  } },
+                                                  { .passive_hover = true })));
     for (const auto &target : state->targets->targets) {
         const auto key = cx::group(cx::Key { target.key.as_str() });
         const bool canvas = target.kind == TargetKind::Canvas;
@@ -150,34 +138,28 @@ auto target_flow(PlaylistSnapshot::Ptr state, Scalar width, const PlaylistAction
             choose(id.as_str());
         } };
         auto chip =
-            mat::filter_chip(
-                {
-                    .label = target.label.clone(),
-                    .selected =
-                        !state->selection.all && state->selection.contains(target.key.as_str()),
-                    .on_click = click,
-                    .enabled = enabled,
-                    .show_selection_indicator = true,
-                    .leading = Some(mat::ChipSlot { [glyph](const mat::ChipContentScope &scope) {
-                        return icons::render(glyph, scope.icon_size, scope.color);
-                    } }),
-                })
-                .style(NodeStyleBuilder {}
-                           .max_width(width_at_least_one(canvas ? 240 : 220, width))
-                           .build());
+            mat::filter_chip({
+                                 .label = target.label.clone(),
+                                 .selected = !state->selection.all && state->selection.contains(target.key.as_str()),
+                                 .on_click = click,
+                                 .enabled = enabled,
+                                 .show_selection_indicator = true,
+                                 .leading = Some(mat::ChipSlot { [glyph](const mat::ChipContentScope &scope) {
+                                     return icons::render(glyph, scope.icon_size, scope.color);
+                                 } }),
+                             })
+                .max_width(width_at_least_one(canvas ? 240 : 220, width));
         auto tip = target_tip(*state, target);
         if (!tip.is_empty())
-            chip = mat::tooltip_box({
-                .anchor = rstd::move(chip),
-                .options = { .passive_hover = true },
-                .content = mat::TooltipContent { [tip = rstd::move(tip)](const mat::TooltipScope &) {
-                    return mat::plain_tooltip({ .label = tip.clone() });
-                } },
-            });
+            chip = rstd::move(chip).modifier(
+                mat::tooltip_trigger(mat::TooltipContent { [tip = rstd::move(tip)](const mat::TooltipScope &) {
+                                         return mat::plain_tooltip({ .label = tip.clone() });
+                                     } },
+                                     { .passive_hover = true }));
         chips.push(rstd::move(chip));
     }
     return cx::flow_row(rstd::move(chips), { .column_spacing = 6, .row_spacing = 6 })
-        .style(NodeStyleBuilder {}.width(width).build());
+        .modifier(cx::Modifier {}.width(width));
 }
 
 [[vui::compose]] auto supporting(const PlaylistSnapshot &state, const PlaylistRow &row) -> String {
@@ -205,20 +187,18 @@ auto playlist_tags(const PlaylistSnapshot &state, i64 id, const mat::Theme &them
     for (const auto &target : state.targets->targets) {
         if (!state.plays_on(target, id))
             continue;
-        auto caption = cx::text(target.label.as_str())
-                           .format(style.format())
-                           .color(theme.colors.on_secondary_container)
-                           .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
+        auto caption = mat::text({
+                                     .value = target.label.clone(),
+                                     .role = Role::LabelSmall,
+                                     .color = Some(vui::Color(theme.colors.on_secondary_container)),
+                                 })
+                           .align_y(Alignment::Center);
         const auto inset = [] {
-            return cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.width(8).build());
+            return cx::native(vui::LayoutKind::Leaf).modifier(cx::Modifier {}.width(8));
         };
-        tags.push(cx::Row { inset(), rstd::move(caption), inset() }.style(
-            NodeStyleBuilder {}
-                .height(h)
-                .background(theme.colors.secondary_container)
-                .radius(h * .5)
-                .hit_test_visible(false)
-                .build()));
+        tags.push(cx::row({ .modifier = cx::Modifier {}.height(h).background(theme.colors.secondary_container, h * .5),
+                            .hit_test_visible = false },
+                          { inset(), rstd::move(caption), inset() }));
     }
     return tags;
 }
@@ -255,104 +235,94 @@ auto list_row(PlaylistSnapshot::Ptr state, PlaylistRow::Ptr row, Scalar width,
     auto play_name = !has_target ? words::no_targets() : playing ? words::pause()
                                                                  : words::play();
     const bool edit_items = !row->smart;
-    return playlist_item(
-               { .headline = row->name.is_empty() ? words::untitled() : row->name.clone(),
-                 .supporting = supporting(*state, *row),
-                 .trailing = Some(mat::ListItemSlot {
-                     [play_name = rstd::move(play_name),
-                      playing,
-                      edit_items,
-                      play_enabled = state->ready && has_target && !state->playback_busy,
-                      busy = state->playback_busy,
-                      edit_enabled = state->ready && !state->creating && !state->deleting,
-                      play = actions.toggle,
-                      remove = actions.remove,
-                      edit = actions.edit,
-                      smart = row->smart,
-                      select_items = actions.edit_wallpapers,
-                      id] [[vui::compose]] (const mat::ListItemScope &) {
-                         auto buttons =
-                             cx::elements({ icon(play_name.clone(),
-                                                 playing ? icons::pause() : icons::play_arrow(),
-                                                 mat::ClickAction { [play, id] {
-                                                     play(id);
-                                                 } },
-                                                 play_enabled,
-                                                 busy),
-                                            icon(words::edit(),
-                                                 icons::edit(),
-                                                 mat::ClickAction { [edit, id, smart] {
-                                                     edit(id, smart);
-                                                 } },
-                                                 edit_enabled) });
-                         if (edit_items)
-                             buttons.push(icon(words::edit_wallpapers(),
-                                               icons::edit_note(),
-                                               mat::ClickAction { [select_items, id] {
-                                                   select_items(id);
-                                               } },
-                                               edit_enabled));
-                         buttons.push(icon(words::remove(),
-                                           icons::icon_delete(),
-                                           mat::ClickAction { [remove, id] {
-                                               remove(id);
-                                           } },
-                                           edit_enabled));
-                         return cx::row(rstd::move(buttons)).gap(4);
-                     } }),
-                 .footer = rstd::move(footer) },
-               theme,
-               12)
-        .style(NodeStyleBuilder {}.width(width).min_height(64).build());
+    return playlist_item({ .headline = row->name.is_empty() ? words::untitled() : row->name.clone(),
+                           .supporting = supporting(*state, *row),
+                           .trailing = Some(mat::ListItemSlot {
+                               [play_name = rstd::move(play_name),
+                                playing,
+                                edit_items,
+                                play_enabled = state->ready && has_target && !state->playback_busy,
+                                busy = state->playback_busy,
+                                edit_enabled = state->ready && !state->creating && !state->deleting,
+                                play = actions.toggle,
+                                remove = actions.remove,
+                                edit = actions.edit,
+                                smart = row->smart,
+                                select_items = actions.edit_wallpapers,
+                                id] [[vui::compose]] (const mat::ListItemScope &) {
+                                   auto buttons = cx::elements({ icon(play_name.clone(),
+                                                                      playing ? icons::pause() : icons::play_arrow(),
+                                                                      mat::ClickAction { [play, id] {
+                                                                          play(id);
+                                                                      } },
+                                                                      play_enabled,
+                                                                      busy),
+                                                                 icon(words::edit(),
+                                                                      icons::edit(),
+                                                                      mat::ClickAction { [edit, id, smart] {
+                                                                          edit(id, smart);
+                                                                      } },
+                                                                      edit_enabled) });
+                                   if (edit_items)
+                                       buttons.push(icon(words::edit_wallpapers(),
+                                                         icons::edit_note(),
+                                                         mat::ClickAction { [select_items, id] {
+                                                             select_items(id);
+                                                         } },
+                                                         edit_enabled));
+                                   buttons.push(icon(words::remove(),
+                                                     icons::icon_delete(),
+                                                     mat::ClickAction { [remove, id] {
+                                                         remove(id);
+                                                     } },
+                                                     edit_enabled));
+                                   return cx::row({ .gap = 4 }, rstd::move(buttons));
+                               } }),
+                           .footer = rstd::move(footer) },
+                         theme,
+                         12)
+        .modifier(cx::Modifier {}.width(width))
+        .min_height(64);
 }
 
 [[vui::compose]]
 auto sheet_content(PlaylistSnapshot::Ptr state, Scalar width, const PlaylistActions &actions)
     -> cx::Element {
     const auto theme = mat::current_theme();
-    auto title = theme.typography.get(Role::TitleMedium).format();
     const auto sheet_width = max(Scalar(1), width - 32);
-    auto bar =
-        cx::Row {
-            cx::text(words::title().as_str())
-                .format(title)
-                .color(theme.colors.on_surface)
-                .style(NodeStyleBuilder {}.vertical(Alignment::Center).build())
-                .weight(1),
-            icon(words::hidden(), icons::visibility_off(), actions.open_hidden),
-            icon(words::create(),
-                 icons::playlist_add(),
-                 mat::ClickAction { [create = actions.create, messages = words::messages()] {
-                     create(messages.new_playlist().as_str());
-                 } },
-                 state->ready && !state->creating && !state->deleting,
-                 state->creating),
-            icon(words::create_smart(),
-                 icons::filter_plus(),
-                 mat::ClickAction { [create = actions.create_smart, messages = words::messages()] {
-                     create(messages.smart().as_str());
-                 } },
-                 state->ready && !state->creating && !state->deleting),
-        }
-            .style(NodeStyleBuilder {}.width(sheet_width).horizontal(Alignment::Center).build());
-    auto flow =
-        target_flow(state.clone(), sheet_width, actions)
-            .style(NodeStyleBuilder {}.width(sheet_width).horizontal(Alignment::Center).build());
+    auto bar = cx::row({ .modifier = cx::Modifier {}.width(sheet_width) }, [&](cx::RowScope &row) {
+                   row.add(mat::text({ .value = words::title(),
+                                       .role = Role::TitleMedium,
+                                       .color = Some(vui::Color(theme.colors.on_surface)),
+                                       .modifier = row.weight(1).then(row.align(Alignment::Center)) }));
+                   row.add(icon(words::hidden(), icons::visibility_off(), actions.open_hidden));
+                   row.add(icon(words::create(),
+                                icons::playlist_add(),
+                                mat::ClickAction { [create = actions.create, messages = words::messages()] {
+                                    create(messages.new_playlist().as_str());
+                                } },
+                                state->ready && !state->creating && !state->deleting,
+                                state->creating));
+                   row.add(icon(words::create_smart(),
+                                icons::filter_plus(),
+                                mat::ClickAction { [create = actions.create_smart, messages = words::messages()] {
+                                    create(messages.smart().as_str());
+                                } },
+                                state->ready && !state->creating && !state->deleting));
+               }).align_x(Alignment::Center);
+    auto flow = target_flow(state.clone(), sheet_width, actions).align_x(Alignment::Center);
     Vec<cx::Element> body = cx::elements({ rstd::move(bar), rstd::move(flow) });
     if (state->list_loading) {
-        body.push(
-            mat::linear_progress_indicator(
-                { .extent = Some(Scalar(sheet_width)),
-                  .label = words::title(),
-                  .linear_motion = { .indeterminate = mat::LinearIndeterminateMotion::Disjoint } })
-                .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
+        body.push(mat::linear_progress_indicator(
+                      { .extent = Some(Scalar(sheet_width)),
+                        .label = words::title(),
+                        .linear_motion = { .indeterminate = mat::LinearIndeterminateMotion::Disjoint } })
+                      .align_x(Alignment::Center));
     } else if (state->playlists->is_empty()) {
-        body.push(cx::Stack { center_text(words::empty(), theme, sheet_width) }.style(
-            NodeStyleBuilder {}
-                .width(sheet_width)
-                .height(96)
-                .horizontal(Alignment::Center)
-                .build()));
+        body.push(cx::stack(
+                      { .modifier = cx::Modifier {}.size(sheet_width, 96) },
+                      { center_text(words::empty(), theme, sheet_width) })
+                      .align_x(Alignment::Center));
     }
     if (!state->playlists->is_empty()) {
         const auto count = Index(state->playlists->len().to_primitive());
@@ -378,14 +348,13 @@ auto sheet_content(PlaylistSnapshot::Ptr state, Scalar width, const PlaylistActi
                 return { .key = Some(cx::Key {
                              vui::Serial((*state->playlists)[usize(index)]->id.to_primitive()) }) };
             }));
-        body.push(
-            cx::lazy_column({ .padding = { 16, 0, 16, 16 }, .spacing = 6, .estimated_extent = 64 },
-                            rstd::move(rows))
-                .style(NodeStyleBuilder {}.width(width).height(preferred_height).build()));
+        body.push(cx::lazy_column({ .padding = { 16, 0, 16, 16 },
+                                    .spacing = 6,
+                                    .estimated_extent = 64,
+                                    .modifier = cx::Modifier {}.size(width, preferred_height) },
+                                  rstd::move(rows)));
     }
-    return cx::column(rstd::move(body))
-        .gap(8)
-        .style(NodeStyleBuilder {}.width(width).gap(8).build());
+    return cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 8 }, rstd::move(body));
 }
 
 [[vui::compose]]
@@ -393,8 +362,7 @@ auto hidden_row(LibrarySnapshot::Row row, PlaylistSnapshot::Ptr state, Thumbnail
                 Scalar scale, ThumbnailViewport viewport, const PlaylistActions &actions) -> cx::Element {
     const auto theme = mat::current_theme();
     auto preview = thumbnail(images, row->preview_request.resized(72 * scale), {}, vui::ImageFit::Cover, Some(Size { 72, 48 }), Some(ThumbnailViewport(viewport)));
-    auto leading =
-        cx::Stack { rstd::move(preview) }.style(NodeStyleBuilder {}.width(72).height(48).build());
+    auto leading = cx::stack({ .modifier = cx::Modifier {}.size(72, 48) }, { rstd::move(preview) });
     return playlist_item(
         { .headline = row->name.is_empty() ? words::untitled() : row->name.clone(),
           .leading = Some(mat::ListItemSlot { [leading](const mat::ListItemScope &) {
@@ -419,36 +387,18 @@ auto hidden_row(LibrarySnapshot::Row row, PlaylistSnapshot::Ptr state, Thumbnail
 }
 
 [[vui::compose]]
-auto hidden_feed_end(cx::LazyState scroll, Index count, mat::ClickAction more) -> cx::Element {
-    const auto matches = [count](const cx::LazyLayoutInfo &layout) {
-        return layout.item_count == count && layout.near_end(2);
-    };
-    if (matches(cx::read(scroll.layout_info_value().unwrap()))) {
-        cx::on_commit([scroll, matches, more](cx::CommittedContext &) -> cx::ComposeResult<empty> {
-            if (const auto layout = scroll.current_layout_info(); layout && matches(*layout))
-                more();
-            return Ok(empty {});
-        });
-    }
-    return {};
-}
-
-[[vui::compose]]
 auto hidden_list(PlaylistSnapshot::Ptr state, ThumbnailStore *images, Scalar scale,
                  Scalar body_width, const PlaylistActions &actions) -> cx::Element {
     const auto theme = mat::current_theme();
     if (!state->hidden_error.is_empty())
-        return cx::Stack { center_text(state->hidden_error.clone(), theme, body_width - 48, true) };
+        return cx::stack({ center_text(state->hidden_error.clone(), theme, body_width - 48, true) });
     if (!state->hidden_loaded && state->hidden_loading)
-        return cx::Stack { mat::loading_indicator({ .label = Some(words::hidden()) })
-                               .style(NodeStyleBuilder {}
-                                          .horizontal(Alignment::Center)
-                                          .vertical(Alignment::Center)
-                                          .build()) };
+        return cx::stack({ mat::loading_indicator({ .label = Some(words::hidden()) })
+                               .align_x(Alignment::Center)
+                               .align_y(Alignment::Center) });
     if (state->hidden->is_empty())
-        return cx::Stack { state->hidden_loaded
-                               ? center_text(words::hidden_empty(), theme, body_width - 48)
-                               : cx::Element {} };
+        return cx::stack(
+            { state->hidden_loaded ? center_text(words::hidden_empty(), theme, body_width - 48) : cx::Element {} });
     const auto count = Index(state->hidden->len().to_primitive());
     const auto scroll = cx::remember_saveable_lazy_state(cx::Key { "hidden-wallpaper-scroll"_str });
     cx::LazyContent rows;
@@ -467,18 +417,12 @@ auto hidden_list(PlaylistSnapshot::Ptr state, ThumbnailStore *images, Scalar sca
             return { .key = Some(cx::Key { (*state->hidden)[usize(index)]->id.as_str() }) };
         }));
     const auto reference = cx::node();
-    auto column =
-        cx::lazy_column(
-            { .state = scroll, .padding = { 16, 8, 16, 16 }, .spacing = 6, .estimated_extent = 64 },
-            rstd::move(rows))
-            .reference(reference);
-    return cx::Stack { mat::interactive_scrollbar({
-                           .viewport = rstd::move(column),
-                           .scroll = reference,
-                       }),
-                       state->hidden_has_more && !state->hidden_loading
-                           ? hidden_feed_end(scroll, count, actions.more_hidden)
-                           : cx::Element {} };
+    auto column = cx::lazy_column(
+        { .state = scroll, .padding = { 16, 8, 16, 16 }, .spacing = 6, .estimated_extent = 64, .reference = reference },
+        rstd::move(rows));
+    if (state->hidden_has_more && !state->hidden_loading)
+        observe_page_end(scroll, { .item_count = count }, actions.more_hidden);
+    return mat::interactive_scrollbar({ .viewport = rstd::move(column), .scroll = reference });
 }
 } // namespace
 

@@ -23,7 +23,6 @@ using rstd::cmp::max;
 using rstd::cmp::min;
 using rstd::sync::Arc;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -81,19 +80,26 @@ struct Labels {
     }
 };
 
-auto spacer(Scalar height) -> cx::Element {
-    return cx::native(vui::LayoutKind::Leaf)
-        .style(NodeStyleBuilder {}.height(height).hit_test_visible(false).build());
+auto wrap(ref<str> value, const mat::Theme &theme, Role role, bool secondary = false,
+          cx::Modifier modifier = {}, vui::TextAlignment alignment = vui::TextAlignment::Start) -> cx::Element {
+    return mat::text({
+        .value = String::make(value),
+        .role = role,
+        .color = Some(vui::Color(secondary ? theme.colors.on_surface_variant : theme.colors.on_surface)),
+        .modifier = rstd::move(modifier),
+        .alignment = Some(alignment),
+        .wrap = Some(vui::TextWrap::Word),
+    });
 }
 
-auto wrap(ref<str> value, const mat::Theme &theme, Role role, bool secondary = false,
-          bool centered = false) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::Word;
-    if (centered)
-        format.alignment = vui::TextAlignment::Center;
-    return cx::text(value).format(format).color(secondary ? theme.colors.on_surface_variant
-                                                          : theme.colors.on_surface);
+auto dialog_title(String title) -> mat::DialogSlot {
+    return mat::DialogSlot { [title = rstd::move(title)](const mat::DialogContentStyle &style) {
+        return mat::text({
+            .value = title.clone(),
+            .color = Some(vui::Color(style.color)),
+            .style = Some(vui::TextFormatValue(style.text)),
+        });
+    } };
 }
 
 auto account_title(const DiscoverSource &source, const Labels &labels) -> String {
@@ -105,12 +111,7 @@ auto account_title(const DiscoverSource &source, const Labels &labels) -> String
 }
 
 auto group_title(String title, const mat::Theme &theme) -> cx::Element {
-    return cx::Column {
-        spacer(16),
-        cx::Row { cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.width(4).build()),
-                  wrap(title.as_str(), theme, Role::TitleSmall, true) },
-        spacer(6)
-    };
+    return wrap(title.as_str(), theme, Role::TitleSmall, true, cx::Modifier {}.padding(vui::Insets { 4, 16, 0, 6 }));
 }
 
 [[vui::compose]] auto avatar(ThumbnailStore *images, ref<str> url, Scalar scale) -> cx::Element {
@@ -123,13 +124,8 @@ auto group_title(String title, const mat::Theme &theme) -> cx::Element {
         {},
         vui::ImageFit::Cover,
         Some(Size { edge, edge }));
-    return cx::Stack { rstd::move(image) }.style(
-        NodeStyleBuilder {}
-            .width(edge)
-            .height(edge)
-            .clip({ true, { 0, 0, edge, edge }, edge * .5 })
-            .vertical(Alignment::Center)
-            .build());
+    return cx::stack({ .modifier = cx::Modifier {}.size(edge, edge).clip(edge * .5) }, { rstd::move(image) })
+        .align_y(Alignment::Center);
 }
 
 auto settings_label(const RemoteSetting &setting, const Labels &labels) -> String {
@@ -223,7 +219,7 @@ auto setting_field(DiscoverSnapshot::Source source, usize index, RemoteManageSna
                         (item.kind == RemoteSettingKind::F32 || (integer && hi - lo <= 1000));
     Vec<cx::Element> body;
     if (!item.choices.is_empty() || item.kind == RemoteSettingKind::Bool || ranged)
-        body.push(wrap(label.as_str(), theme, Role::LabelLarge));
+        body.push(wrap(label.as_str(), theme, Role::LabelLarge, false, cx::Modifier {}.then(cx::clear_and_set_semantics())));
     if (!item.choices.is_empty()) {
         Vec<mat::ComboBoxItem> choices;
         usize selected;
@@ -257,7 +253,7 @@ auto setting_field(DiscoverSnapshot::Source source, usize index, RemoteManageSna
             .show_label = false,
         }));
     } else if (item.kind == RemoteSettingKind::Bool) {
-        body.push(cx::Row { mat::switch_control({
+        body.push(mat::switch_control({
             .label = label.clone(),
             .checked = value == "true"_str,
             .on_change = cx::Action<void(bool)> { [key = item.key.clone(),
@@ -265,32 +261,26 @@ auto setting_field(DiscoverSnapshot::Source source, usize index, RemoteManageSna
                 edit(key.as_str(), checked ? "true"_str : "false"_str);
             } },
             .enabled = enabled,
-        }) });
+        }));
     } else if (ranged) {
         const auto n = max(lo, min(hi, numeric(value, lo)));
         const auto step = numeric(item.step.as_str(), integer ? 1. : .01);
-        body.push(cx::Row {
-            mat::slider({
-                            .label = label.clone(),
-                            .value = n,
-                            .on_change = mat::ValueAction { [key = item.key.clone(),
-                                                             edit = actions.edit,
-                                                             integer](Scalar changed) {
-                                auto selected = integer ? rstd::format("{:.0f}", changed)
-                                                        : rstd::format("{}", changed);
-                                edit(key.as_str(), selected.as_str());
-                            } },
-                            .input = { .minimum = lo, .maximum = hi, .step = step > 0 ? step : 0. },
-                            .style = Some(mat::slider_style(theme, mat::SliderSize::Small)),
-                            .enabled = enabled,
-                        })
-                .weight(1),
-            wrap((integer ? rstd::format("{:.0f}", n) : rstd::format("{:.2f}", n)).as_str(),
-                 theme,
-                 Role::BodySmall,
-                 true),
-        }
-                      .gap(8));
+        body.push(cx::row({ .gap = 8 }, [&](cx::RowScope &row) {
+            row.add(mat::slider({
+                .label = label.clone(),
+                .value = n,
+                .on_change = mat::ValueAction { [key = item.key.clone(), edit = actions.edit, integer](Scalar changed) {
+                    auto selected = integer ? rstd::format("{:.0f}", changed) : rstd::format("{}", changed);
+                    edit(key.as_str(), selected.as_str());
+                } },
+                .input = { .minimum = lo, .maximum = hi, .step = step > 0 ? step : 0. },
+                .style = Some(mat::slider_style(theme, mat::SliderSize::Small)),
+                .enabled = enabled,
+                .modifier = row.weight(1),
+            }));
+            auto display = integer ? rstd::format("{:.0f}", n) : rstd::format("{:.2f}", n);
+            row.add(wrap(display.as_str(), theme, Role::BodySmall, true));
+        }));
     } else {
         body.push(
             text_setting(item.key.clone(), label.clone(), String::make(value), enabled, actions));
@@ -298,11 +288,9 @@ auto setting_field(DiscoverSnapshot::Source source, usize index, RemoteManageSna
     auto description = labels->value(item.description);
     if (!description.is_empty())
         body.push(rich_label(rstd::move(description), theme.typography.get(Role::BodySmall), theme.colors.on_surface_variant, RichTextSource::AutoLink));
-    return cx::Column { spacer(8),
-                        cx::column(rstd::move(body))
-                            .gap(4)
-                            .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()),
-                        spacer(8) };
+    return cx::column({ .modifier = cx::Modifier {}.padding(vui::Insets { 0, 8, 0, 8 }),
+                        .horizontal = Some(Alignment::Stretch) },
+                      { cx::column(rstd::move(body)) });
 }
 
 auto invocation(DiscoverSnapshot::Source source, ref<str> action_id, String helper,
@@ -327,22 +315,23 @@ auto account_card(DiscoverSnapshot::Source source, DiscoverSnapshot::Ptr browser
         auto key = cx::group(cx::Key { status.id.as_str() });
         auto caption = labels->value(status.label);
         auto value = labels->value(status.value);
-        auto format = theme.typography.get(Role::BodyMedium).format();
-        format.alignment = vui::TextAlignment::End;
-        format.wrap = vui::TextWrap::WordOrCharacter;
-        auto row =
-            cx::elements({ wrap(caption.as_str(), theme, Role::BodyMedium, true),
-                           cx::native(vui::LayoutKind::Leaf).weight(1).hit_test_visible(false) });
-        if (first && is_external_web_url(source->avatar_url.as_str()))
-            row.push(avatar(images, source->avatar_url.as_str(), scale));
-        row.push(cx::text(value.as_str())
-                     .format(format)
-                     .color(theme.colors.on_surface)
-                     .style(NodeStyleBuilder {}
-                                .max_width(width * .65)
-                                .vertical(Alignment::Center)
-                                .build()));
-        items.push(cx::row(rstd::move(row)).gap(12));
+        items.push(cx::row({ .gap = 12 }, [&](cx::RowScope &row) {
+            row.add(wrap(caption.as_str(), theme, Role::BodyMedium, true));
+            row.add(cx::native(vui::LayoutKind::Leaf,
+                               { .style = { .hit_test_visible = false }, .modifier = row.weight(1) },
+                               {}));
+            if (first && is_external_web_url(source->avatar_url.as_str()))
+                row.add(avatar(images, source->avatar_url.as_str(), scale));
+            row.add(mat::text({
+                                  .value = rstd::move(value),
+                                  .role = Role::BodyMedium,
+                                  .color = Some(vui::Color(theme.colors.on_surface)),
+                                  .modifier = row.align(Alignment::Center),
+                                  .alignment = Some(vui::TextAlignment::End),
+                                  .wrap = Some(vui::TextWrap::WordOrCharacter),
+                              })
+                        .max_width(width * .65));
+        }));
         first = false;
     }
     Vec<cx::Element> methods;
@@ -361,40 +350,29 @@ auto account_card(DiscoverSnapshot::Source source, DiscoverSnapshot::Ptr browser
             auto preferred = preferences->browser_helper(source->id.as_str(), item.id.as_str());
             action.push(browser_login_button(source.clone(), item.id.as_str(), rstd::move(caption), browser.clone(), labels->translations.clone(), String::make(preferred), enabled, false, { actions.invoke, actions.refresh_helpers, actions.select_browser_helper }));
         } else if (item.kind == RemoteActionKind::Form) {
-            action.push(cx::Row { mat::button({
+            action.push(mat::button({
                 .label = rstd::move(caption),
                 .on_click = mat::ClickAction { [form, id = item.id.clone()] {
                     (void)form.set(id.clone());
                 } },
                 .enabled = enabled,
                 .variant = Variant::FilledTonal,
-            }) });
+            }));
         } else {
-            action.push(cx::Row { mat::button({
+            action.push(mat::button({
                 .label = rstd::move(caption),
                 .on_click = invocation(source.clone(), item.id.as_str(), {}, actions),
                 .enabled = enabled && (item.kind == RemoteActionKind::Invoke ||
                                        item.kind == RemoteActionKind::Qr),
                 .variant = Variant::FilledTonal,
-            }) });
+            }));
         }
-        methods.push(cx::column(rstd::move(action)).gap(6));
+        methods.push(cx::column({ .gap = 6 }, rstd::move(action)));
     }
     if (!methods.is_empty())
-        items.push(cx::column(rstd::move(methods)).gap(8));
-    return cx::Column { spacer(12),
-                        cx::column(rstd::move(items))
-                            .style(NodeStyleBuilder {}
-                                       .width(width - 32)
-                                       .horizontal(Alignment::Center)
-                                       .gap(10)
-                                       .build()),
-                        spacer(12) }
-        .style(NodeStyleBuilder {}
-                   .width(width)
-                   .radius(16)
-                   .background(theme.colors.surface_container)
-                   .build());
+        items.push(cx::column({ .gap = 8 }, rstd::move(methods)));
+    auto modifier = cx::Modifier {}.width(width).background(theme.colors.surface_container, 16).padding(vui::Insets { 16, 12, 16, 12 });
+    return cx::column({ .modifier = rstd::move(modifier), .gap = 10 }, rstd::move(items));
 }
 
 [[vui::compose]]
@@ -426,7 +404,7 @@ auto form_dialog(Size window, DiscoverSnapshot::Source source, String action_id,
             label = field.key.clone();
         auto field_help = labels->value(field.description);
         auto body =
-            cx::elements({ wrap(label.as_str(), theme, Role::LabelLarge),
+            cx::elements({ wrap(label.as_str(), theme, Role::LabelLarge, false, cx::Modifier {}.then(cx::clear_and_set_semantics())),
                            mat::text_field({
                                .model = model->clone(),
                                .placeholder = labels->value(field.placeholder),
@@ -437,7 +415,7 @@ auto form_dialog(Size window, DiscoverSnapshot::Source source, String action_id,
                            }) });
         if (!field_help.is_empty())
             body.push(rich_label(rstd::move(field_help), theme.typography.get(Role::BodySmall), theme.colors.on_surface_variant, RichTextSource::AutoLink));
-        fields.push(cx::column(rstd::move(body)).gap(4));
+        fields.push(cx::column({ .gap = 4 }, rstd::move(body)));
     }
     auto caption = labels->value(action->label);
     if (caption.is_empty())
@@ -458,7 +436,7 @@ auto form_dialog(Size window, DiscoverSnapshot::Source source, String action_id,
         invoke(rstd::move(intent));
     } };
     auto content =
-        cx::scroll_view(cx::column(rstd::move(fields)).gap(12),
+        cx::scroll_view(cx::column({ .gap = 12 }, rstd::move(fields)),
                         { .viewport_layout = { .fit_width = true, .fit_height = true } });
     return mat::alert_dialog({
         .on_dismiss_request =
@@ -466,10 +444,7 @@ auto form_dialog(Size window, DiscoverSnapshot::Source source, String action_id,
                 close();
             } },
         .options = mat::DialogOptions { .width = Some(Scalar(width)) },
-        .title = Some(
-            mat::DialogSlot { [caption = caption.clone()](const mat::DialogContentStyle &style) {
-                return cx::text(caption.as_str()).format(style.text.view()).color(style.color);
-            } }),
+        .title = Some(dialog_title(caption.clone())),
         .content = Some(mat::DialogSlot { [content](const mat::DialogContentStyle &) {
             return content;
         } }),
@@ -519,12 +494,13 @@ auto browser_dialog(Size window, RemoteLoginView::Ptr login, Labels::Ptr labels,
             { .extent = Some(max(Scalar(1), width - 48)),
               .label = title.clone(),
               .linear_motion = { .indeterminate = mat::LinearIndeterminateMotion::Disjoint } }));
-    auto format = theme.typography.get(Role::BodyMedium).format();
-    format.wrap = vui::TextWrap::Word;
-    body.push(cx::text(message.as_str())
-                  .format(format)
-                  .color(busy ? theme.colors.on_surface : theme.colors.error));
-    auto content = cx::column(rstd::move(body)).gap(16);
+    body.push(mat::text({
+        .value = rstd::move(message),
+        .role = Role::BodyMedium,
+        .color = Some(vui::Color(busy ? theme.colors.on_surface : theme.colors.error)),
+        .wrap = Some(vui::TextWrap::Word),
+    }));
+    auto content = cx::column({ .gap = 16 }, rstd::move(body));
     return mat::alert_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
@@ -532,10 +508,7 @@ auto browser_dialog(Size window, RemoteLoginView::Ptr login, Labels::Ptr labels,
             } },
         .options = mat::DialogOptions { .outside_press = vui::OutsidePressPolicy::Ignore,
                                         .width = Some(Scalar(width)) },
-        .title = Some(
-            mat::DialogSlot { [title = rstd::move(title)](const mat::DialogContentStyle &style) {
-                return cx::text(title.as_str()).format(style.text.view()).color(style.color);
-            } }),
+        .title = Some(dialog_title(rstd::move(title))),
         .content = Some(mat::DialogSlot { [content](const mat::DialogContentStyle &) {
             return content;
         } }),
@@ -587,26 +560,27 @@ auto qr_dialog(Size window, RemoteLoginView::Ptr login, Labels::Ptr labels,
         if (login->artwork) {
             const auto canvas = min(Scalar(280), available);
             const auto size = max(Scalar(1), canvas - 24);
-            auto image = cx::native(vui::LayoutKind::Leaf)
-                             .style(NodeStyleBuilder {}.width(size).height(size).horizontal(Alignment::Center).vertical(Alignment::Center).hit_test_visible(false).build())
-                             .behavior(QrPainter { *login->artwork });
-            body.push(cx::Stack { rstd::move(image) }
-                          .style(NodeStyleBuilder {}.width(canvas).height(canvas).horizontal(Alignment::Center).background(vui::Color { 1, 1, 1, 1 }).build()));
+            auto surface = cx::Modifier {}.size(canvas, canvas).background(vui::Color { 1, 1, 1, 1 });
+            auto code = cx::stack({ .modifier = rstd::move(surface) }, [&](cx::StackScope &area) {
+                auto image = area.align(Alignment::Center, Alignment::Center).size(size, size).then(QrPainter { *login->artwork });
+                area.add(cx::native(vui::LayoutKind::Leaf,
+                                    { .style = { .hit_test_visible = false }, .modifier = rstd::move(image) },
+                                    {}));
+            });
+            body.push(rstd::move(code).align_x(Alignment::Center));
         }
         auto instruction = login->artwork ? labels->value(login->instruction) : strings::sign_in_failed();
         if (instruction.is_empty())
             instruction = strings::scan_qr_code();
-        body.push(wrap(instruction.as_str(), theme, Role::BodyMedium, false, true)
-                      .style(NodeStyleBuilder {}.width(available).build()));
+        body.push(wrap(instruction.as_str(), theme, Role::BodyMedium, false, cx::Modifier {}.width(available), vui::TextAlignment::Center));
     }
     if (phase == RemoteLoginPhase::Verifying) {
         auto display = labels->value(login->display_value);
         if (display.is_empty())
             display = strings::waiting_for_confirmation();
-        body.push(wrap(display.as_str(), theme, Role::BodyMedium, false, true)
-                      .style(NodeStyleBuilder {}.width(available).build()));
+        body.push(wrap(display.as_str(), theme, Role::BodyMedium, false, cx::Modifier {}.width(available), vui::TextAlignment::Center));
     }
-    auto content = cx::column(rstd::move(body)).gap(16);
+    auto content = cx::column({ .gap = 16 }, rstd::move(body));
     return mat::alert_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
@@ -615,10 +589,7 @@ auto qr_dialog(Size window, RemoteLoginView::Ptr login, Labels::Ptr labels,
         .options = mat::DialogOptions { .outside_press = vui::OutsidePressPolicy::Ignore,
                                         .width = Some(Scalar(width)),
                                         .layout = { .body_spacing = 16 } },
-        .title = Some(
-            mat::DialogSlot { [title = rstd::move(title)](const mat::DialogContentStyle &style) {
-                return cx::text(title.as_str()).format(style.text.view()).color(style.color);
-            } }),
+        .title = Some(dialog_title(rstd::move(title))),
         .content = Some(mat::DialogSlot { [content](const mat::DialogContentStyle &) {
             return content;
         } }),
@@ -726,42 +697,24 @@ auto remote_manage(Size window, DiscoverSnapshot::Ptr browser, RemoteManageSnaps
                                     label.clone(),
                                     actions));
                             }
-                            body.push(cx::Column { cx::column(rstd::move(fields))
-                                                       .style(NodeStyleBuilder {}
-                                                                  .width(width - 32)
-                                                                  .gap(2)
-                                                                  .horizontal(Alignment::Center)
-                                                                  .build()) }
-                                          .style(NodeStyleBuilder {}
-                                                     .width(width)
-                                                     .radius(16)
-                                                     .background(current.colors.surface_container)
-                                                     .build()));
+                            auto modifier = cx::Modifier {}.width(width).background(current.colors.surface_container, 16).padding(vui::Insets { 16, 0, 16, 0 });
+                            body.push(cx::column({ .modifier = rstd::move(modifier), .gap = 2 }, rstd::move(fields)));
                         }
                         if (state->saving) {
-                            body.push(spacer(8));
-                            body.push(cx::Row {
-                                cx::native(vui::LayoutKind::Leaf).weight(1),
-                                mat::circular_progress_indicator(
-                                    { .extent = Some(Scalar(18)), .label = strings::saving() }),
-                                wrap(strings::saving().as_str(), current, Role::BodySmall, true) }
-                                          .gap(8));
+                            auto top = cx::Modifier {}.padding(vui::Insets { 0, 8, 0, 0 });
+                            body.push(cx::row({ .modifier = rstd::move(top), .gap = 8 }, [&](cx::RowScope &row) {
+                                row.add(cx::native(vui::LayoutKind::Leaf, { .modifier = row.weight(1) }, {}));
+                                row.add(mat::circular_progress_indicator(
+                                    { .extent = Some(Scalar(18)), .label = strings::saving() }));
+                                row.add(wrap(strings::saving().as_str(), current, Role::BodySmall, true, cx::Modifier {}.then(cx::clear_and_set_semantics())));
+                            }));
                         }
                         if (!account && source->settings.is_empty() && !browser->loading) {
-                            body.push(spacer(48));
-                            body.push(wrap(strings::empty().as_str(),
-                                           current,
-                                           Role::BodyMedium,
-                                           true,
-                                           true)
-                                          .style(NodeStyleBuilder {}.width(width).build()));
+                            body.push(wrap(strings::empty().as_str(), current, Role::BodyMedium, true, cx::Modifier {}.width(width).padding(vui::Insets { 0, 48, 0, 0 }), vui::TextAlignment::Center));
                         }
                         return cx::scroll_view(
-                            cx::column(rstd::move(body))
-                                .style(NodeStyleBuilder {}
-                                           .width(width)
-                                           .horizontal(Alignment::Center)
-                                           .build()),
+                            cx::column({ .modifier = cx::Modifier {}.width(width) }, rstd::move(body))
+                                .align_x(Alignment::Center),
                             { .motion = { .enabled = true, .synchronous_drag = true },
                               .viewport_layout = { .fit_width = true, .fit_height = true } });
                     } },

@@ -6,6 +6,10 @@ using namespace rstd::prelude;
 using rstd::time::Duration;
 
 export namespace waywallen::vui_ui {
+enum class PreviewQuality { Economy,
+                            Balanced,
+                            Full };
+
 using ThumbnailHttpHeader = vui::ImageHttpHeader;
 using ThumbnailResourceVersion = vui::ImageHttpVersion;
 

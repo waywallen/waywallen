@@ -25,7 +25,6 @@ using rstd::rc::make_rc;
 using rstd::sync::Arc;
 using vui::Alignment;
 using vui::Color;
-using vui::NodeStyleBuilder;
 using vui::Rect;
 using vui::Scalar;
 using vui::Size;
@@ -122,47 +121,53 @@ constexpr Scalar expanded_width = 840;
 constexpr auto display_project_url = "https://github.com/waywallen/waywallen-display"_str;
 constexpr auto kde_store_url = "https://store.kde.org/p/2356221"_str;
 
-auto stretch() -> vui::LayoutStyle { return { .horizontal = Alignment::Stretch }; }
-auto centered() -> vui::LayoutStyle { return { .horizontal = Alignment::Center, .vertical = Alignment::Center }; }
-auto center_vertically(cx::Element child) -> cx::Element {
-    return cx::Stack { rstd::move(child) }.layout({ .vertical = Alignment::Center }).hit_self(false);
-}
-auto label(ref<str> text, Role role, Color color, const mat::Theme &theme,
-           TextAlignment alignment = TextAlignment::Start, vui::Index max_lines = {}) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.alignment = alignment;
-    format.wrap = vui::TextWrap::WordOrCharacter;
+auto label(String text, Role role, Color color, TextAlignment alignment = TextAlignment::Start,
+           vui::Index max_lines = {}, cx::Modifier modifier = {}) -> cx::Element {
+    mat::TextArgs args {
+        .value = rstd::move(text),
+        .role = role,
+        .color = Some(Color(color)),
+        .modifier = rstd::move(modifier),
+        .alignment = Some(TextAlignment(alignment)),
+        .wrap = Some(vui::TextWrap::WordOrCharacter),
+    };
     if (max_lines > 0) {
-        format.max_lines = max_lines;
-        format.overflow = vui::TextOverflow::Ellipsis;
+        args.max_lines = Some(vui::Index(max_lines));
+        args.overflow = Some(vui::TextOverflow::Ellipsis);
     }
-    return cx::text(text).format(format).color(color).hit_test_visible(false);
+    return mat::text(rstd::move(args));
 }
 
-auto box(Scalar height) -> cx::Element {
-    return cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.height(height).hit_test_visible(false).build());
-}
-
-auto surface(Color color, Scalar radius = {}) -> cx::Element {
-    return cx::native(vui::LayoutKind::Leaf)
-        .style(NodeStyleBuilder {}.background(color).radius(radius).horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_test_visible(false).build());
+auto surface(Color color) -> cx::Element {
+    return cx::native(vui::LayoutKind::Leaf,
+                      { .style = { .layout = { .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch },
+                                   .background = color,
+                                   .hit_test_visible = false } },
+                      {});
 }
 
 auto position(cx::Element child, Rect rect, vui::Transform transform = {}) -> cx::Element {
     transform.tx += rect.x;
     transform.ty += rect.y;
-    return cx::Stack { rstd::move(child) }
-        .style(NodeStyleBuilder {}.width(rect.width).height(rect.height).horizontal(Alignment::Start).vertical(Alignment::Start).transform(transform).hit_self(false).build());
+    return cx::native(vui::LayoutKind::Stack,
+                      { .style = { .layout = { .width = Some(Scalar(rect.width)), .height = Some(Scalar(rect.height)) },
+                                   .transform = transform,
+                                   .hit_self = false } },
+                      cx::elements({ rstd::move(child) }));
 }
 
 auto outline(cx::Element child, Color border, Color fill, Scalar radius, Scalar thickness) -> cx::Element {
-    return cx::Stack {
-        surface(border, radius),
-        cx::Stack { surface(fill, max(Scalar {}, radius - thickness)) }
-            .style(NodeStyleBuilder {}.padding(thickness).horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_self(false).build()),
-        rstd::move(child),
-    }
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_self(false).build());
+    return cx::stack({ .modifier = cx::Modifier {}.background(border, radius), .hit_self = false }, [&](cx::StackScope &frame) {
+               frame.add(cx::native(vui::LayoutKind::Leaf,
+                                    { .style = { .hit_test_visible = false },
+                                      .modifier = frame.align(Alignment::Stretch, Alignment::Stretch)
+                                                      .padding(thickness)
+                                                      .background(fill, max(Scalar {}, radius - thickness)) },
+                                    {}));
+               frame.add(rstd::move(child));
+           })
+        .align_x(Alignment::Stretch)
+        .align_y(Alignment::Stretch);
 }
 
 auto dimension(u32 width, u32 height) -> String { return rstd::format("{} × {}", width, height); }
@@ -175,44 +180,36 @@ auto canvas_label(const words::Messages &messages, const TargetCanvas &canvas) -
     return canvas.name.is_empty() ? messages.unnamed_canvas() : canvas.name.clone();
 }
 
-auto tag(ref<str> text, const mat::Theme &theme, Color color, Color fill) -> cx::Element {
-    return label(text, Role::LabelSmall, color, theme, TextAlignment::Natural)
-        .modifier(cx::Modifier {}.background(fill, 16).padding(vui::Insets { 7, 3, 7, 3 }));
+auto tag(ref<str> text, Color color, Color fill) -> cx::Element {
+    return label(String::make(text), Role::LabelSmall, color, TextAlignment::Natural, 0, cx::Modifier {}.background(fill, 16).padding(vui::Insets { 7, 3, 7, 3 }));
 }
 auto tag(ref<str> text, const mat::Theme &theme) -> cx::Element {
-    return tag(text, theme, theme.colors.on_surface_variant, theme.colors.surface_container_highest);
+    return tag(text, theme.colors.on_surface_variant, theme.colors.surface_container_highest);
 }
 
 auto condition_tag(const words::Messages &messages, const DisplayCondition &condition,
                    const mat::Theme &theme) -> cx::Element {
     const auto &c = theme.colors;
     if (condition.kind == i32(3))
-        return tag(
-            messages.condition_hang().as_str(),
-            theme,
-            c.on_error_container,
-            c.error_container);
+        return tag(messages.condition_hang().as_str(), c.on_error_container, c.error_container);
     if (condition.kind == i32(2))
-        return tag(messages.condition_waiting().as_str(),
-                   theme,
-                   c.on_tertiary_container,
-                   c.tertiary_container);
+        return tag(messages.condition_waiting().as_str(), c.on_tertiary_container, c.tertiary_container);
     if (condition.kind == i32(1))
-        return tag(messages.condition_loading().as_str(),
-                   theme,
-                   c.on_secondary_container,
-                   c.secondary_container);
-    return tag(messages.condition_issue().as_str(), theme, c.on_secondary_container, c.secondary_container);
+        return tag(messages.condition_loading().as_str(), c.on_secondary_container, c.secondary_container);
+    return tag(messages.condition_issue().as_str(), c.on_secondary_container, c.secondary_container);
 }
 
 auto press_target(cx::Element content, String name, mat::ClickAction activate, bool selected,
                   bool draggable = false) -> cx::Element {
-    return cx::with_semantics(cx::pressable(rstd::move(content), [activate] {
-                                  activate();
-                              },
-                                            { .focus_on_press = false, .capture_on_press = !draggable })
-                                  .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build()),
-                              { .role = vui::SemanticsRole::Button, .label = rstd::move(name), .actions = vui::semantics_action_mask(vui::SemanticsAction::Activate) | vui::semantics_action_mask(vui::SemanticsAction::Focus), .selected = Some(selected) });
+    auto button = cx::pressable(rstd::move(content), [activate] {
+        activate();
+    },
+                                { .focus_on_press = false, .capture_on_press = !draggable });
+    return cx::with_semantics(rstd::move(button).align_x(Alignment::Stretch).align_y(Alignment::Stretch),
+                              { .role = vui::SemanticsRole::Button,
+                                .label = rstd::move(name),
+                                .actions = vui::semantics_action_mask(vui::SemanticsAction::Activate) | vui::semantics_action_mask(vui::SemanticsAction::Focus),
+                                .selected = Some(selected) });
 }
 
 auto display_tile(const words::Messages &messages, const TargetDisplay &display, bool selected,
@@ -223,20 +220,27 @@ auto display_tile(const words::Messages &messages, const TargetDisplay &display,
     const auto &c = theme.colors;
     const auto fg = linked ? c.on_primary_container : c.on_surface;
     const auto muted = linked ? c.on_primary_container : c.on_surface_variant;
-    auto title = cx::Column {
-        label(name.as_str(), Role::TitleSmall, fg, theme, TextAlignment::Center, 2).layout(stretch()),
-        label(dimension(display.width, display.height).as_str(), Role::LabelMedium, muted, theme, TextAlignment::Center, 1).layout(stretch()),
-    }
-                     .gap(4)
-                     .style(NodeStyleBuilder {}.padding(6).horizontal(Alignment::Stretch).vertical(Alignment::Center).hit_test_visible(false).build());
-    auto number = cx::Stack { label(rstd::format("#{}", display.id).as_str(), Role::LabelSmall, muted, theme) }
-                      .style(NodeStyleBuilder {}.padding(6).horizontal(Alignment::Start).vertical(Alignment::Start).hit_test_visible(false).build());
     Vec<cx::Element> conditions;
     for (const auto &condition : display.conditions)
         conditions.push(condition_tag(messages, condition, theme));
-    auto status = cx::Stack { cx::flow_row(rstd::move(conditions), { .column_spacing = 4, .row_spacing = 4 }) }
-                      .style(NodeStyleBuilder {}.padding(6).horizontal(Alignment::Stretch).vertical(Alignment::End).hit_test_visible(false).build());
-    auto layers = cx::Stack { rstd::move(title), rstd::move(number), rstd::move(status) }.hit_test_visible(false).layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch });
+    auto layers = cx::stack({ .hit_test_visible = false }, [&](cx::StackScope &tile) {
+                      tile.add(cx::column({
+                                              .modifier = tile.align(Alignment::Stretch, Alignment::Center).padding(6),
+                                              .horizontal = Some(Alignment::Stretch),
+                                              .hit_test_visible = false,
+                                          },
+                                          {
+                                              label(name.clone(), Role::TitleSmall, fg, TextAlignment::Center, 2, cx::Modifier {}.then(cx::clear_and_set_semantics())),
+                                              label(dimension(display.width, display.height), Role::LabelMedium, muted, TextAlignment::Center, 1),
+                                          }));
+                      tile.add(label(rstd::format("#{}", display.id), Role::LabelSmall, muted, TextAlignment::Start, 0, tile.align(Alignment::Start, Alignment::Start).padding(6)));
+                      tile.add(cx::stack({
+                                             .modifier = tile.align(Alignment::Stretch, Alignment::End).padding(6),
+                                             .hit_test_visible = false,
+                                         },
+                                         { cx::flow_row(rstd::move(conditions), { .column_spacing = 4, .row_spacing = 4 }) }));
+                  }).align_x(Alignment::Stretch)
+                      .align_y(Alignment::Stretch);
     auto content = outline(rstd::move(layers), selected ? c.primary : c.outline, linked ? c.primary_container : c.surface_container_highest, 10, selected ? 3 : 1.5f);
     return press_target(rstd::move(content), rstd::move(name), activate, selected, draggable);
 }
@@ -245,20 +249,25 @@ auto member_tile(const words::Messages &messages, String name, usize online,
                  const mat::Theme &theme, mat::ClickAction activate, bool draggable, bool dragging)
     -> cx::Element {
     const auto &colors = theme.colors;
-    auto content = cx::Column {
-        label(name.as_str(), Role::LabelMedium, dragging ? colors.on_primary_container : colors.on_surface, theme, TextAlignment::Center, 2).layout(stretch()),
-    }
-                       .gap(4)
-                       .style(NodeStyleBuilder {}.padding(6).horizontal(Alignment::Stretch).vertical(Alignment::Center).hit_test_visible(false).build());
+    auto content = cx::column({
+                                  .modifier = cx::Modifier {}.padding(6),
+                                  .horizontal = Some(Alignment::Stretch),
+                                  .hit_test_visible = false,
+                              },
+                              {
+                                  label(name.clone(), Role::LabelMedium, dragging ? colors.on_primary_container : colors.on_surface, TextAlignment::Center, 2, cx::Modifier {}.then(cx::clear_and_set_semantics())),
+                              })
+                       .align_x(Alignment::Stretch)
+                       .align_y(Alignment::Center);
     if (online != usize(1)) {
         auto status = online > usize(1) ? messages.overlapping_displays(i64(online.to_primitive()))
                                         : messages.offline();
-        content = cx::Column {
-            rstd::move(content),
-            label(status.as_str(), Role::LabelSmall, dragging ? colors.on_primary_container : colors.on_surface_variant, theme, TextAlignment::Center, 1).layout(stretch()),
-        }
-                      .gap(4)
-                      .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Center).hit_test_visible(false).build());
+        content = cx::column({ .horizontal = Some(Alignment::Stretch), .hit_test_visible = false }, {
+                                                                                                        rstd::move(content),
+                                                                                                        label(rstd::move(status), Role::LabelSmall, dragging ? colors.on_primary_container : colors.on_surface_variant, TextAlignment::Center, 1),
+                                                                                                    })
+                      .align_x(Alignment::Stretch)
+                      .align_y(Alignment::Center);
     }
     return press_target(outline(rstd::move(content), colors.outline_variant, dragging ? colors.primary_container : colors.surface_container_highest, 8, 1),
                         rstd::move(name),
@@ -303,18 +312,28 @@ auto canvas_tile(const words::Messages &messages, const displays::Tile &tile,
     const auto inner_width = max(Scalar {}, title_width - 2 * inset);
     const auto summary_limit = min(inner_width / 2, max(Scalar {}, inner_width - icon_size - 2 * gap));
     const auto member_count = tile.draft ? tile.draft->members.len() : canvas.members.len();
-    const auto summary = rstd::format("{} · {} × {}", member_count, unsigned(tile.logical.width), unsigned(tile.logical.height));
-    auto caption = cx::Row {
-        icons::render(icons::dashboard(), icon_size, fg),
-        label(name.as_str(), Role::LabelMedium, fg, theme, TextAlignment::Start, 1).weight(1),
-        label(summary.as_str(), Role::LabelSmall, sub, theme, TextAlignment::Natural, 1).max_width(summary_limit),
-    }
-                       .style(NodeStyleBuilder {}.width(title_width).padding(inset).gap(gap).horizontal(Alignment::Stretch).clip({ true, { 0, 0, title_width, displays::canvas_header }, 0 }).vertical(Alignment::Center).hit_test_visible(false).build())
-                       .cross_axis_alignment(Alignment::Center);
+    auto caption = cx::row({
+                               .modifier = cx::Modifier {}.width(title_width).clip(vui::Shape::rectangle({ 0, 0, title_width, displays::canvas_header })).padding(inset),
+                               .gap = gap,
+                               .vertical = Some(Alignment::Center),
+                               .hit_test_visible = false,
+                           },
+                           [&](cx::RowScope &row) {
+                               row.add(icons::render(icons::dashboard(), icon_size, fg));
+                               row.add(label(name.clone(), Role::LabelMedium, fg, TextAlignment::Start, 1, row.weight(1).then(cx::clear_and_set_semantics())));
+                               row.add(label(rstd::format("{} · {} × {}", member_count, unsigned(tile.logical.width), unsigned(tile.logical.height)),
+                                             Role::LabelSmall,
+                                             sub,
+                                             TextAlignment::Natural,
+                                             1)
+                                           .max_width(summary_limit));
+                           })
+                       .align_x(Alignment::Stretch)
+                       .align_y(Alignment::Center);
     auto title = position(rstd::move(caption), { 0, 0, title_width, displays::canvas_header }, vertical ? vui::Transform { 0, -1, 1, 0, 0, title_width } : vui::Transform {});
     Vec<cx::Element> contents;
     contents.push(press_target(outline({}, selected || drop_here ? c.primary : c.outline, linked ? c.secondary_container : c.surface_container_high, 12, selected || drop_here ? 3 : 1.5f),
-                               name.clone(),
+                               rstd::move(name),
                                activate,
                                selected));
     contents.push(title.hit_test_visible(false));
@@ -364,7 +383,9 @@ auto canvas_tile(const words::Messages &messages, const displays::Tile &tile,
             contents.push(rstd::move(element));
     };
     if (member_count == usize {}) {
-        auto hint = label(messages.empty_canvas().as_str(), Role::BodyMedium, sub, theme, TextAlignment::Center).layout(centered());
+        auto hint = label(messages.empty_canvas(), Role::BodyMedium, sub, TextAlignment::Center)
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center);
         contents.push(position(rstd::move(hint), { header_x, header_y, body.width, body.height }));
     } else if (tile.draft) {
         for (const auto &member : tile.draft->members)
@@ -376,43 +397,37 @@ auto canvas_tile(const words::Messages &messages, const displays::Tile &tile,
     }
     if (moving)
         contents.push(moving.unwrap());
-    return cx::stack(rstd::move(contents))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_self(false).build());
+    return cx::stack({ .hit_self = false }, rstd::move(contents))
+        .align_x(Alignment::Stretch)
+        .align_y(Alignment::Stretch);
 }
 
 [[vui::compose]]
 auto action_icon(String caption, mat::VectorIcon glyph, mat::ClickAction action, bool enabled = true,
-                 mat::ButtonSize size = mat::ButtonSize::Small) -> cx::Element {
-    auto button = mat::icon_button({
-        .label = caption.clone(),
+                 mat::ButtonSize size = mat::ButtonSize::Small, cx::Modifier modifier = {}) -> cx::Element {
+    return mat::icon_button({
+        .label = rstd::move(caption),
         .on_click = action,
         .enabled = enabled,
         .size = size,
+        .modifier = rstd::move(modifier),
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(glyph),
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = caption.clone() });
-        } },
     });
 }
 
 [[vui::compose]]
 auto external_button(String label_text, ref<str> url, const DisplaysPageInputs &inputs) -> cx::Element {
     auto link = make_rc<String>(String::make(url));
-    auto button = mat::button({
+    return mat::button({
         .label = rstd::move(label_text),
         .on_click = mat::ClickAction { [open = inputs.open_link, link] {
             open(link->as_str());
         } },
         .variant = mat::ButtonVariant::FilledTonal,
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content = mat::TooltipContent { [link](const mat::TooltipScope &) {
+        .modifier = mat::tooltip_trigger(mat::TooltipContent { [link](const mat::TooltipScope &) {
             return mat::plain_tooltip({ .label = link->clone() });
-        } },
+        } }),
     });
 }
 
@@ -436,23 +451,24 @@ auto empty_state(TargetSnapshot::Ptr snapshot, Scalar width, const DisplaysPageI
     const auto &c = theme.colors;
     Vec<cx::Element> body;
     const auto centered_text = [&](String text, Role role) {
-        return label(text.as_str(), role, role == Role::BodyMedium ? c.on_surface : c.on_surface_variant, theme, TextAlignment::Center).layout(stretch());
+        return label(rstd::move(text), role, role == Role::BodyMedium ? c.on_surface : c.on_surface_variant, TextAlignment::Center)
+            .align_x(Alignment::Stretch);
     };
     body.push(centered_text(words::no_displays(), Role::TitleMedium));
     if (snapshot->backend) {
         const auto &backend = *snapshot->backend;
         if (backend.name.as_str() == "kde-plasma"_str) {
             body.push(centered_text(words::kde_install(), Role::BodyMedium));
-            body.push(cx::Row {
-                external_button(words::github(), display_project_url, inputs),
-                external_button(words::kde_store(), kde_store_url, inputs),
-            }
-                          .gap(8)
-                          .layout(centered()));
+            body.push(cx::row({
+                                  external_button(words::github(), display_project_url, inputs),
+                                  external_button(words::kde_store(), kde_store_url, inputs),
+                              })
+                          .align_x(Alignment::Center)
+                          .align_y(Alignment::Center));
             body.push(centered_text(words::kde_configure(), Role::BodySmall));
         } else if (backend.name.as_str() == "gnome-shell"_str) {
             body.push(centered_text(words::gnome_install(), Role::BodyMedium));
-            body.push(external_button(words::github(), display_project_url, inputs).layout(centered()));
+            body.push(external_button(words::github(), display_project_url, inputs).align_x(Alignment::Center).align_y(Alignment::Center));
         } else if (backend.name.as_str() == "layer-shell"_str && (backend.state.as_str() == "binary_missing"_str || backend.state.as_str() == "flatpak_restricted"_str)) {
             auto desktop = desktop_name(backend.desktop.as_str());
             const bool restricted = backend.state.as_str() == "flatpak_restricted"_str;
@@ -460,11 +476,13 @@ auto empty_state(TargetSnapshot::Ptr snapshot, Scalar width, const DisplaysPageI
             body.push(centered_text(restricted ? words::layer_flatpak(desktop.as_str(), flatpak.as_str())
                                                : words::layer_missing(desktop.as_str()),
                                     Role::BodyMedium));
-            body.push(external_button(words::github(), display_project_url, inputs).layout(centered()));
+            body.push(external_button(words::github(), display_project_url, inputs).align_x(Alignment::Center).align_y(Alignment::Center));
             body.push(centered_text(restricted ? words::layer_flatpak_help() : words::layer_missing_help(), Role::BodySmall));
         }
     }
-    return cx::column(rstd::move(body)).gap(12).style(NodeStyleBuilder {}.width(width).horizontal(Alignment::Center).vertical(Alignment::Center).hit_self(false).build());
+    return cx::column({ .modifier = cx::Modifier {}.width(width), .hit_self = false }, rstd::move(body))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -484,7 +502,8 @@ auto canvas_content(Size size, TargetSnapshot::Ptr snapshot, const Rc<const Stri
                          (void)selection.set(String {});
                  },
                                { .focus_on_press = false })
-                     .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
+                     .align_x(Alignment::Stretch)
+                     .align_y(Alignment::Stretch);
     children.push(cx::with_semantics(cx::focusable(rstd::move(blank), vui::Focusability::Never),
                                      { .exclude_subtree = true }));
     if (layout.tiles.is_empty()) {
@@ -544,8 +563,9 @@ auto canvas_content(Size size, TargetSnapshot::Ptr snapshot, const Rc<const Stri
         if (moving)
             children.push(moving.unwrap());
     }
-    auto stage = displays::canvas_drag(cx::stack(rstd::move(children))
-                                           .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_self(false).build()),
+    auto stage = displays::canvas_drag(cx::stack({ .hit_self = false }, rstd::move(children))
+                                           .align_x(Alignment::Stretch)
+                                           .align_y(Alignment::Stretch),
                                        make_rc<CanvasDragLayout>(rstd::move(gestures)).to_const(),
                                        preview,
                                        displays::CanvasDropAction { [snapshot = snapshot.clone(), selection, editor](const CanvasDrop &drop) {
@@ -559,48 +579,56 @@ auto canvas_content(Size size, TargetSnapshot::Ptr snapshot, const Rc<const Stri
                                          (void)editor.draft.set({ CanvasDraft::begin(existing->value().draft->observed.clone()) });
                                  } },
                                  !editor.busy(),
-                                 mat::ButtonSize::ExtraSmall)
-                         .layout({ .vertical = Alignment::Center }));
+                                 mat::ButtonSize::ExtraSmall));
         actions.push(action_icon(words::canvas_apply(), icons::check(), mat::ClickAction { [editor, inputs] {
                                      const auto current = vui::state::read(editor.draft.value());
                                      if (current && current->value().draft && current->value().draft->is_dirty())
                                          send_canvas(inputs, editor, current->value().draft->input());
                                  } },
                                  editor.can_mutate(),
-                                 mat::ButtonSize::ExtraSmall)
-                         .layout({ .vertical = Alignment::Center }));
+                                 mat::ButtonSize::ExtraSmall));
     }
-    actions.push(action_icon(words::refresh_displays(), icons::refresh(), inputs.refresh, inputs.refresh_available && !busy, mat::ButtonSize::ExtraSmall).layout({ .vertical = Alignment::Center }));
-    actions.push(mat::assist_chip(
-                     {
-                         .label = words::create_canvas(),
-                         .on_click = mat::ClickAction { [editor,
-                                                         inputs,
-                                                         count = snapshot->canvases.len(),
-                                                         messages = words::messages()] {
-                             send_canvas(inputs,
-                                         editor,
-                                         { .operation = CanvasOperation::Create,
-                                           .name = messages.canvas_number(
-                                               i64((count + usize(1)).to_primitive())) });
-                         } },
-                         .enabled = editor.can_mutate(),
-                         .leading = Some(mat::ChipSlot { [](const mat::ChipContentScope &scope) {
-                             return icons::render(icons::add(), scope.icon_size, scope.color);
-                         } }),
-                     })
-                     .layout({ .vertical = Alignment::Center }));
-    auto toolbar = cx::row(rstd::move(actions)).gap(6).style(NodeStyleBuilder {}.height(48).horizontal(Alignment::End).vertical(Alignment::Start).hit_self(false).build());
-    return cx::Stack { rstd::move(stage), rstd::move(toolbar) }
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_self(false).build());
+    actions.push(action_icon(words::refresh_displays(), icons::refresh(), inputs.refresh, inputs.refresh_available && !busy, mat::ButtonSize::ExtraSmall));
+    actions.push(mat::assist_chip({
+        .label = words::create_canvas(),
+        .on_click = mat::ClickAction { [editor, inputs, count = snapshot->canvases.len(), messages = words::messages()] {
+            send_canvas(inputs,
+                        editor,
+                        { .operation = CanvasOperation::Create,
+                          .name = messages.canvas_number(i64((count + usize(1)).to_primitive())) });
+        } },
+        .enabled = editor.can_mutate(),
+        .leading = Some(mat::ChipSlot { [](const mat::ChipContentScope &scope) {
+            return icons::render(icons::add(), scope.icon_size, scope.color);
+        } }),
+    }));
+    return cx::stack({ .hit_self = false }, [&](cx::StackScope &frame) {
+               frame.add(rstd::move(stage));
+               frame.add(cx::row({
+                                     .modifier = frame.align(Alignment::End, Alignment::Start).height(48),
+                                     .vertical = Some(Alignment::Center),
+                                     .hit_self = false,
+                                 },
+                                 rstd::move(actions)));
+           })
+        .align_x(Alignment::Stretch)
+        .align_y(Alignment::Stretch);
+}
+
+struct PaneExtent {
+    cx::NodeRef node;
+    cx::State<Size> size;
+};
+
+[[vui::compose]]
+auto remember_pane_extent() -> PaneExtent {
+    return { cx::node(), cx::state(Size {}) };
 }
 
 [[vui::compose]]
-auto measured_pane(cx::ContentFor<Size> content, Color background) -> cx::Element {
-    const auto node = cx::node();
-    const auto extent = cx::state(Size {});
-    cx::effect({}, [node, extent](cx::CommittedContext &context) -> cx::ComposeResult<cx::EffectLease> {
-        auto id = node.id();
+auto observe_pane_geometry(const PaneExtent &pane) -> void {
+    cx::effect({ pane.node }, [node = pane.node, extent = pane.size](cx::CommittedContext &context) -> cx::ComposeResult<cx::EffectLease> {
+        auto id = context.resolve(node);
         if (!id)
             return Err(id.unwrap_err());
         auto observed = context.session().document().on_geometry_changed(*id, *id, [extent](const Option<vui::RelativeGeometry> &geometry) {
@@ -618,10 +646,20 @@ auto measured_pane(cx::ContentFor<Size> content, Color background) -> cx::Elemen
             binding.disconnect();
         }));
     });
-    const auto size = extent.get();
-    return cx::Stack { surface(background, 16), content(size) }
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_self(false).build())
-        .reference(node);
+}
+
+[[vui::compose]]
+auto measured_pane(cx::ContentFor<Size> content, Color background) -> cx::Element {
+    const auto pane = remember_pane_extent();
+    observe_pane_geometry(pane);
+    return cx::stack({
+                         .modifier = cx::Modifier {}.background(background, 16),
+                         .hit_self = false,
+                         .reference = Some(cx::NodeRef(pane.node)),
+                     },
+                     { content(pane.size.get()) })
+        .align_x(Alignment::Stretch)
+        .align_y(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -691,18 +729,17 @@ auto target_layout_form(const TargetDisplay *display, const TargetCanvas *canvas
 
 [[vui::compose]]
 auto layout_controls(const TargetLayoutForm &form, Scalar width, const mat::Theme &theme) -> cx::Element {
-    Vec<cx::Element> header;
-    header.push(label(words::layout().as_str(), Role::TitleSmall, theme.colors.on_surface, theme)
-                    .layout({ .vertical = Alignment::Center })
-                    .weight(1));
-    if (form.wallpaper_override)
-        header.push(mat::assist_chip({
-            .label = words::wallpaper_override(),
-            .on_click = mat::ClickAction { [] {
-            } },
-        }));
     const bool ready = form.connected && !form.busy;
-    header.push(action_icon(words::revert_layout(), icons::settings_backup_restore(), form.reset, ready && form.can_reset, mat::ButtonSize::ExtraSmall));
+    auto header = cx::row([&](cx::RowScope &row) {
+        row.add(label(words::layout(), Role::TitleSmall, theme.colors.on_surface, TextAlignment::Start, 0, row.weight(1).then(row.align(Alignment::Center))));
+        if (form.wallpaper_override)
+            row.add(mat::assist_chip({
+                .label = words::wallpaper_override(),
+                .on_click = mat::ClickAction { [] {
+                } },
+            }));
+        row.add(action_icon(words::revert_layout(), icons::settings_backup_restore(), form.reset, ready && form.can_reset, mat::ButtonSize::ExtraSmall));
+    });
     const auto edit_field = cx::Action<void(LayoutFieldEdit)> { [send = form.edit, location = form.values.location](
                                                                     LayoutFieldEdit edit) {
         using Field = LayoutFieldEdit::Field;
@@ -725,32 +762,29 @@ auto layout_controls(const TargetLayoutForm &form, Scalar width, const mat::Them
             break;
         }
     } };
-    return cx::Column {
-        box(8),
-        mat::list_item_divider().layout(stretch()),
-        cx::row(rstd::move(header)).gap(8).layout(stretch()),
-        layout_fields(form.values, width, ready, form.connected, edit_field),
-    }
-        .gap(8)
-        .layout(stretch());
+    return cx::column({
+                          cx::native(vui::LayoutKind::Leaf, { .style = { .hit_test_visible = false }, .modifier = cx::Modifier {}.height(8) }, {}),
+                          mat::list_item_divider().align_x(Alignment::Stretch),
+                          rstd::move(header).align_x(Alignment::Stretch),
+                          layout_fields(form.values, width, ready, form.connected, edit_field),
+                      })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
 auto renderer_connection(const DisplayLink *link, const mat::Theme &theme) -> cx::Element {
     const bool connected = link && link->active;
     const auto &c = theme.colors;
-    return cx::Column {
-        mat::list_item_divider().layout(stretch()),
-        label((connected ? words::connected() : words::assigned()).as_str(), Role::TitleSmall, c.on_surface, theme),
-        cx::Row {
-            center_vertically(icons::render(connected ? icons::play_arrow() : icons::pause(), 24, connected ? c.primary : c.on_surface_variant)),
-            label(link ? link->renderer_id.as_str() : words::idle().as_str(), Role::BodyMedium, c.on_surface_variant, theme, TextAlignment::Start, 1).layout({ .vertical = Alignment::Center }).weight(1),
-        }
-            .gap(8)
-            .layout(stretch()),
-    }
-        .gap(8)
-        .layout(stretch());
+    auto renderer = cx::row({ .vertical = Some(Alignment::Center) }, [&](cx::RowScope &row) {
+        row.add(icons::render(connected ? icons::play_arrow() : icons::pause(), 24, connected ? c.primary : c.on_surface_variant));
+        row.add(label(link ? link->renderer_id.clone() : words::idle(), Role::BodyMedium, c.on_surface_variant, TextAlignment::Start, 1, row.weight(1)));
+    });
+    return cx::column({
+                          mat::list_item_divider().align_x(Alignment::Stretch),
+                          label(connected ? words::connected() : words::assigned(), Role::TitleSmall, c.on_surface),
+                          rstd::move(renderer).align_x(Alignment::Stretch),
+                      })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -799,7 +833,7 @@ auto member_dimension(u32 amount, String caption, bool enabled, cx::Action<void(
                 .enabled = enabled,
                 .size = mat::TextFieldSize::ExtraSmall,
             })
-            .layout({ .width = Some(Scalar(68)), .vertical = Alignment::Center });
+            .modifier(cx::Modifier {}.width(68));
     return cx::on_focus_changed(rstd::move(input), cx::FocusChangedAction { [focus, commit](vui::FocusState state) mutable {
                                     const bool previous = *focus;
                                     *focus.get() = state.has_focus;
@@ -822,9 +856,8 @@ auto member_fields(String name, usize index, CanvasEditor editor,
     auto source_size = original
                            ? words::original_size(dimension(original->width, original->height).as_str())
                            : words::offline();
-    auto lock_text = locked ? words::unlock_aspect() : words::lock_aspect();
     auto lock = mat::icon_toggle_button({
-        .label = lock_text.clone(),
+        .label = locked ? words::unlock_aspect() : words::lock_aspect(),
         .checked = locked,
         .on_change = cx::Action<void(bool)> { [state = editor.draft, key](bool value) {
             change_canvas(state, [&](CanvasDraft &draft) {
@@ -833,52 +866,43 @@ auto member_fields(String name, usize index, CanvasEditor editor,
         } },
         .enabled = enabled,
         .size = mat::ButtonSize::ExtraSmall,
+        .modifier = cx::Modifier {}.width(36),
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(locked ? icons::lock() : icons::lock_open()),
     });
-    auto lock_with_tip = mat::tooltip_box({
-        .anchor = rstd::move(lock),
-        .content =
-            mat::TooltipContent { [caption = rstd::move(lock_text)](const mat::TooltipScope &) {
-                return mat::plain_tooltip({ .label = caption.clone() });
-            } },
+    auto header = cx::row({ .vertical = Some(Alignment::Center) }, [&](cx::RowScope &row) {
+        row.add(label(rstd::move(name), Role::BodyLarge, c.on_surface, TextAlignment::Start, 1, row.weight(1)));
+        row.add(tag(source_size.as_str(), theme).max_width(148));
     });
-    return cx::Column {
-        cx::Row {
-            label(name.as_str(), Role::BodyLarge, c.on_surface, theme, TextAlignment::Start, 1)
-                .layout({ .vertical = Alignment::Center })
-                .weight(1),
-            tag(source_size.as_str(), theme).layout({ .max_width = Some(Scalar(148)), .vertical = Alignment::Center }),
-        }
-            .gap(8)
-            .layout(stretch()),
-        cx::Row {
-            member_dimension(width, words::width(), enabled, cx::Action<void(u32)> { [state = editor.draft, key](u32 amount) {
-                                 change_canvas(state, [&](CanvasDraft &draft) {
-                                     return draft.configure(key->as_str(), true, amount);
-                                 });
-                             } }),
-            label("×"_str, Role::BodyLarge, c.on_surface_variant, theme, TextAlignment::Center, 1)
-                .layout({ .width = Some(Scalar(16)), .vertical = Alignment::Center }),
-            member_dimension(height, words::height(), enabled, cx::Action<void(u32)> { [state = editor.draft, key](u32 amount) {
-                                 change_canvas(state, [&](CanvasDraft &draft) {
-                                     return draft.configure(key->as_str(), false, amount);
-                                 });
-                             } }),
-            center_vertically(rstd::move(lock_with_tip))
-                .layout({ .width = Some(Scalar(36)), .vertical = Alignment::Center }),
-            action_icon(words::reset_original_size(), icons::settings_backup_restore(), mat::ClickAction { [state = editor.draft, key] {
-                            change_canvas(state, [&](CanvasDraft &draft) {
-                                return draft.reset_size(key->as_str());
-                            });
-                        } },
-                        enabled && original && (width != original->width || height != original->height),
-                        mat::ButtonSize::ExtraSmall)
-                .layout({ .width = Some(Scalar(36)), .vertical = Alignment::Center }),
-        }
-            .gap(6),
-    }
-        .gap(8)
-        .style(NodeStyleBuilder {}.padding(12).background(c.surface_container).radius(12).hit_self(false).build());
+    return cx::column({
+                          .modifier = cx::Modifier {}.background(c.surface_container, 12).padding(12),
+                          .hit_self = false,
+                      },
+                      {
+                          rstd::move(header).align_x(Alignment::Stretch),
+                          cx::row({ .gap = 6, .vertical = Some(Alignment::Center) }, {
+                                                                                         member_dimension(width, words::width(), enabled, cx::Action<void(u32)> { [state = editor.draft, key](u32 amount) {
+                                                                                                              change_canvas(state, [&](CanvasDraft &draft) {
+                                                                                                                  return draft.configure(key->as_str(), true, amount);
+                                                                                                              });
+                                                                                                          } }),
+                                                                                         label("×"_Str, Role::BodyLarge, c.on_surface_variant, TextAlignment::Center, 1, cx::Modifier {}.width(16)),
+                                                                                         member_dimension(height, words::height(), enabled, cx::Action<void(u32)> { [state = editor.draft, key](u32 amount) {
+                                                                                                              change_canvas(state, [&](CanvasDraft &draft) {
+                                                                                                                  return draft.configure(key->as_str(), false, amount);
+                                                                                                              });
+                                                                                                          } }),
+                                                                                         rstd::move(lock),
+                                                                                         action_icon(words::reset_original_size(), icons::settings_backup_restore(), mat::ClickAction { [state = editor.draft, key] {
+                                                                                                         change_canvas(state, [&](CanvasDraft &draft) {
+                                                                                                             return draft.reset_size(key->as_str());
+                                                                                                         });
+                                                                                                     } },
+                                                                                                     enabled && original && (width != original->width || height != original->height),
+                                                                                                     mat::ButtonSize::ExtraSmall,
+                                                                                                     cx::Modifier {}.width(36)),
+                                                                                     }),
+                      });
 }
 
 [[vui::compose]]
@@ -898,13 +922,12 @@ auto canvas_members(CanvasEditor editor, TargetSnapshot::Ptr snapshot, const mat
             editor,
             theme));
     }
-    return cx::Column {
-        mat::list_item_divider().layout(stretch()),
-        label(words::displays().as_str(), Role::TitleSmall, c.on_surface, theme),
-        cx::flow_row(rstd::move(members), { .column_spacing = 8, .row_spacing = 8 }).layout(stretch()),
-    }
-        .gap(8)
-        .layout(stretch());
+    return cx::column({
+                          mat::list_item_divider().align_x(Alignment::Stretch),
+                          label(words::displays(), Role::TitleSmall, c.on_surface),
+                          cx::flow_row(rstd::move(members), { .column_spacing = 8, .row_spacing = 8 }).align_x(Alignment::Stretch),
+                      })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -915,41 +938,39 @@ auto controls(Scalar width, TargetSnapshot::Ptr snapshot, const TargetDisplay *d
     if (!display && !canvas)
         return {};
     const auto &c = theme.colors;
-    Vec<cx::Element> header;
-    auto target_title = display         ? display_label(words::messages(), *display)
-                        : editor.active ? editor.active->name.clone()
-                                        : canvas_label(words::messages(), *canvas);
-    header.push(label(target_title.as_str(), Role::TitleMedium, c.on_surface, theme, TextAlignment::Start, 2)
-                    .layout({ .vertical = Alignment::Center })
-                    .weight(1));
-    if (display) {
-        for (const auto &condition : display->conditions)
-            header.push(condition_tag(words::messages(), condition, theme)
-                            .layout({ .vertical = Alignment::Center }));
-        header.push(pause_button(display->id, display->manual_paused, inputs, busy).layout({ .vertical = Alignment::Center }));
-        if (inputs.rename_supported) {
-            header.push(action_icon(words::edit_display(), icons::edit(), mat::ClickAction { [editing, id = display->id] {
+    auto header = cx::row([&](cx::RowScope &row) {
+        auto title = display         ? display_label(words::messages(), *display)
+                     : editor.active ? editor.active->name.clone()
+                                     : canvas_label(words::messages(), *canvas);
+        row.add(label(rstd::move(title), Role::TitleMedium, c.on_surface, TextAlignment::Start, 2, row.weight(1).then(row.align(Alignment::Center))));
+        if (display) {
+            for (const auto &condition : display->conditions)
+                row.add(condition_tag(words::messages(), condition, theme).align_y(Alignment::Center));
+            row.add(pause_button(display->id, display->manual_paused, inputs, busy).align_y(Alignment::Center));
+            if (inputs.rename_supported) {
+                row.add(action_icon(words::edit_display(), icons::edit(), mat::ClickAction { [editing, id = display->id] {
                                         (void)editing.set(id);
                                     } },
                                     !busy)
-                            .layout({ .vertical = Alignment::Center }));
-        }
-    } else {
-        const bool enabled = editor.active && editor.can_mutate() && !editor.dirty();
-        header.push(action_icon(words::edit_canvas(), icons::edit(), mat::ClickAction { [route = editor.dialog] {
+                            .align_y(Alignment::Center));
+            }
+        } else {
+            const bool enabled = editor.active && editor.can_mutate() && !editor.dirty();
+            row.add(action_icon(words::edit_canvas(), icons::edit(), mat::ClickAction { [route = editor.dialog] {
                                     (void)route.set(CanvasDialog::Rename);
                                 } },
                                 enabled));
-        header.push(action_icon(words::delete_canvas(), icons::delete_forever(), mat::ClickAction { [route = editor.dialog] {
+            row.add(action_icon(words::delete_canvas(), icons::delete_forever(), mat::ClickAction { [route = editor.dialog] {
                                     (void)route.set(CanvasDialog::Delete);
                                 } },
                                 enabled));
-    }
-    header.push(action_icon(words::close(), icons::close(), mat::ClickAction { [selection] {
+        }
+        row.add(action_icon(words::close(), icons::close(), mat::ClickAction { [selection] {
                                 (void)selection.set(String {});
                             } },
                             !editor.dirty() && !editor.busy())
-                    .layout({ .vertical = Alignment::Center }));
+                    .align_y(Alignment::Center));
+    });
 
     Vec<cx::Element> properties;
     if (canvas) {
@@ -957,19 +978,13 @@ auto controls(Scalar width, TargetSnapshot::Ptr snapshot, const TargetDisplay *d
             if (entry->canvas_id.as_str() != canvas->id.as_str())
                 continue;
             const auto row = cx::group(cx::Key { vui::Serial(entry->id.to_primitive()) });
-            Vec<cx::Element> item;
-            item.push(label(display_label(words::messages(), *entry).as_str(),
-                            Role::LabelMedium,
-                            c.on_surface,
-                            theme,
-                            TextAlignment::Start,
-                            1)
-                          .layout({ .vertical = Alignment::Center }));
-            item.push(pause_button(entry->id, entry->manual_paused, inputs, busy));
-            if (entry->paused)
-                item.push(tag((entry->manual_paused ? words::paused() : words::automatically_paused()).as_str(), theme)
-                              .layout({ .vertical = Alignment::Center }));
-            properties.push(cx::row(rstd::move(item)).gap(4).hit_self(false));
+            properties.push(cx::row({ .gap = 4, .hit_self = false }, [&](cx::RowScope &item) {
+                item.add(label(display_label(words::messages(), *entry), Role::LabelMedium, c.on_surface, TextAlignment::Start, 1, item.align(Alignment::Center)));
+                item.add(pause_button(entry->id, entry->manual_paused, inputs, busy));
+                if (entry->paused)
+                    item.add(tag((entry->manual_paused ? words::paused() : words::automatically_paused()).as_str(), theme)
+                                 .align_y(Alignment::Center));
+            }));
         }
     } else if (display->paused) {
         properties.push(tag((display->manual_paused ? words::paused() : words::automatically_paused()).as_str(), theme));
@@ -1021,21 +1036,21 @@ auto controls(Scalar width, TargetSnapshot::Ptr snapshot, const TargetDisplay *d
                                 .as_str(),
                             theme));
     }
-    Vec<cx::Element> rows;
-    rows.push(cx::row(rstd::move(header)).gap(8).layout(stretch()));
-    rows.push(cx::flow_row(rstd::move(properties), { .column_spacing = 8, .row_spacing = 8 }).layout(stretch()));
-    if (layout) {
-        const auto key = display ? display_key(display->id) : canvas_key(canvas->id.as_str());
-        const auto scope = cx::group(cx::Key { key.as_str() });
-        rows.push(layout_controls(*layout, width, theme));
-    }
-    const auto *link = display && !display->links.is_empty() ? &display->links[usize {}] : nullptr;
-    rows.push(renderer_connection(link, theme));
-    if (canvas)
-        rows.push(canvas_members(editor, snapshot.clone(), theme));
-    auto content = cx::column(rstd::move(rows)).gap(8);
-    return cx::Stack { rstd::move(content) }
-        .style(NodeStyleBuilder {}.padding(16).horizontal(Alignment::Stretch).hit_self(false).build());
+    auto content = cx::column({ .gap = 8 }, [&](cx::ColumnScope &rows) {
+        rows.add(rstd::move(header).align_x(Alignment::Stretch));
+        rows.add(cx::flow_row(rstd::move(properties), { .column_spacing = 8, .row_spacing = 8 }).align_x(Alignment::Stretch));
+        if (layout) {
+            const auto key = display ? display_key(display->id) : canvas_key(canvas->id.as_str());
+            const auto scope = cx::group(cx::Key { key.as_str() });
+            rows.add(layout_controls(*layout, width, theme));
+        }
+        const auto *link = display && !display->links.is_empty() ? &display->links[usize {}] : nullptr;
+        rows.add(renderer_connection(link, theme));
+        if (canvas)
+            rows.add(canvas_members(editor, snapshot.clone(), theme));
+    });
+    return cx::stack({ .modifier = cx::Modifier {}.padding(16), .hit_self = false }, { rstd::move(content) })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -1043,13 +1058,15 @@ auto details_scroll(cx::Element body) -> cx::Element {
     const auto scroll = cx::node();
     auto viewport = cx::scroll_view(rstd::move(body),
                                     { .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = true } })
-                        .layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch })
+                        .align_x(Alignment::Stretch)
+                        .align_y(Alignment::Stretch)
                         .reference(scroll);
     return mat::non_interactive_scrollbar({
                                               .viewport = rstd::move(viewport),
                                               .scroll = scroll,
                                           })
-        .layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch });
+        .align_x(Alignment::Stretch)
+        .align_y(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -1112,15 +1129,15 @@ auto rename_dialog(const TargetDisplay *display, const DisplaysPageInputs &input
                 .input = { .propagate_escape = true },
                 .size = mat::TextFieldSize::ExtraSmall,
             })
-            .layout(stretch());
+            .align_x(Alignment::Stretch);
     return mat::alert_dialog({
         .on_dismiss_request =
             cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
                 close();
             } },
         .options = { .width = Some(min(Scalar(400), max(Scalar(0), width - 48))) },
-        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &style) {
-            return cx::text(words::edit_display().as_str()).format(style.text.view()).color(style.color);
+        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+            return mat::text({ .value = words::edit_display() });
         } }),
         .content = Some(mat::DialogSlot { [entry](const mat::DialogContentStyle &) {
             return entry;
@@ -1163,10 +1180,8 @@ auto rename_dialog(const TargetDisplay *display, const DisplaysPageInputs &input
 [[vui::compose]]
 auto revert_layout_dialog(Scalar width, const TargetLayoutForm &layout, mat::ClickAction close) -> cx::Element {
     const auto text = [](String value) {
-        return mat::DialogSlot { [caption = rstd::move(value)](const mat::DialogContentStyle &style) {
-            auto format = style.text.view();
-            format.wrap = vui::TextWrap::WordOrCharacter;
-            return cx::text(caption.as_str()).format(format).color(style.color);
+        return mat::DialogSlot { [caption = rstd::move(value)](const mat::DialogContentStyle &) {
+            return mat::text({ .value = caption.clone(), .wrap = Some(vui::TextWrap::WordOrCharacter) });
         } };
     };
     auto confirm = mat::ClickAction { [edit = layout.edit, close] {
@@ -1340,15 +1355,24 @@ auto displays_page(Size size, bool compact_window, const DisplaysPageInputs &inp
                                             .pane_motion = vui::SplitPaneMotion::Slide,
                                         },
                                     })
-                        .layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch });
-    auto main = cx::Stack { rstd::move(splitter) }
-                    .style(NodeStyleBuilder {}.padding(page_inset).horizontal(Alignment::Stretch).vertical(Alignment::Stretch).hit_self(false).build());
+                        .align_x(Alignment::Stretch)
+                        .align_y(Alignment::Stretch);
     auto title = compact_window ? mat::top_app_bar({ .title = words::displays() }) : cx::Element {};
-    auto header = cx::Stack { rstd::move(title) }
-                      .style(NodeStyleBuilder {}.height(compact_window ? 64 : 0).horizontal(Alignment::Stretch).hit_self(false).build())
-                      .key(cx::Key { "displays-page-header"_str });
-    main = cx::Column { rstd::move(header), rstd::move(main).weight(1).key(cx::Key { "displays-split-body"_str }) }
-               .layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch });
+    auto main = cx::column({ .horizontal = Some(Alignment::Stretch) }, [&](cx::ColumnScope &page) {
+                    page.add(cx::stack({
+                                           .modifier = cx::Modifier {}.height(compact_window ? 64 : 0),
+                                           .hit_self = false,
+                                       },
+                                       { rstd::move(title) })
+                                 .key(cx::Key { "displays-page-header"_str }));
+                    page.add(cx::stack({
+                                           .modifier = page.weight(1).padding(page_inset),
+                                           .hit_self = false,
+                                       },
+                                       { rstd::move(splitter) })
+                                 .key(cx::Key { "displays-split-body"_str }));
+                }).align_x(Alignment::Stretch)
+                    .align_y(Alignment::Stretch);
     const auto *edit_target = editing_id == u64 {} ? nullptr : snapshot->find_display(editing_id);
     Vec<cx::Element> overlays;
     if (show_revert)

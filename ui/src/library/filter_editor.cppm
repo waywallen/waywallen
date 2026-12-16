@@ -4,6 +4,7 @@ import :l10n.filters;
 import :library.filter_rules;
 import :library.filter_options;
 import :library.filter_tags;
+import :ui.text;
 import rstd;
 import vui;
 import vui.material3;
@@ -16,7 +17,6 @@ using rstd::rc::make_rc;
 using rstd::rc::Rc;
 using vui::Alignment;
 using vui::Index;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Serial;
 using vui::TextEdit;
@@ -296,28 +296,21 @@ auto rule_menu(const RuleMenu &menu, Draft current, FilterOptionsView options, F
     });
 }
 
-auto text_label(ref<str> text, const mat::Theme &theme, mat::TypographyRole role, vui::Color color)
-    -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    return cx::text(text).format(format).color(color);
-}
-
 [[vui::compose]]
 auto select_chip(String text, u64 key, MenuKind kind, MenuState state, bool enabled, Scalar width)
     -> cx::Element {
     const auto anchor = cx::node();
-    return mat::input_chip(
-               {
-                   .label = rstd::move(text),
-                   .selected = false,
-                   .on_click = mat::ClickAction { [state, open = RuleMenu { key, kind, anchor }] {
-                       (void)state.set(Some(RuleMenu(open)));
-                   } },
-                   .enabled = enabled,
-               })
+    return mat::input_chip({
+                               .label = rstd::move(text),
+                               .selected = false,
+                               .on_click = mat::ClickAction { [state, open = RuleMenu { key, kind, anchor }] {
+                                   (void)state.set(Some(RuleMenu(open)));
+                               } },
+                               .enabled = enabled,
+                           })
         .reference(anchor)
-        .style(NodeStyleBuilder {}.max_width(width).vertical(Alignment::Center).build());
+        .max_width(width)
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -328,18 +321,17 @@ auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool ena
     });
     const auto &editor = *cx::require(model.get());
     if (!editing.get()) {
-        return mat::input_chip({
-                                   .label = text.is_empty() ? tr::enter_value() : text.clone(),
-                                   .selected = false,
-                                   .on_click = mat::ClickAction { [editor = editor.clone(),
-                                                                   text = rstd::move(text),
-                                                                   editing]() mutable {
-                                       (void)editor.set_text(text.as_str());
-                                       (void)editing.set(true);
-                                   } },
-                                   .enabled = enabled,
-                               })
-            .style(NodeStyleBuilder {}.max_width(width).build());
+        return mat::input_chip(
+                   {
+                       .label = text.is_empty() ? tr::enter_value() : text.clone(),
+                       .selected = false,
+                       .on_click = mat::ClickAction { [editor = editor.clone(), text = rstd::move(text), editing]() mutable {
+                           (void)editor.set_text(text.as_str());
+                           (void)editing.set(true);
+                       } },
+                       .enabled = enabled,
+                   })
+            .max_width(width);
     }
     const auto edit = cx::snapshot(editor.value());
     const bool ready = enabled && !edit.value().composing;
@@ -372,18 +364,18 @@ auto inline_value(String text, u64 key, DraftState draft, Scalar width, bool ena
                                                         .width(max(Scalar(44), min(width - 44, Scalar(96))))
                                                         .height(30)
                                                         .align_y(Alignment::Center);
-                                       return cx::Row { rstd::move(input), filter_icon(tr::done(), icons::check(), done, ready, true) }
-                                           .gap(2);
+                                       return cx::row({ .gap = 2 },
+                                                      { rstd::move(input),
+                                                        filter_icon(tr::done(), icons::check(), done, ready, true) });
                                    } };
     return mat::input_chip({
                                .selected = false,
-                               .on_click = mat::ClickAction { [] {
-                               } },
+                               .on_click = mat::ClickAction { [] {} },
                                .enabled = enabled,
                                .content_padding = Some(vui::Insets { 12, 0, 0, 0 }),
                                .content = Some(rstd::move(content)),
                            })
-        .style(NodeStyleBuilder {}.max_width(width).build());
+        .max_width(width);
 }
 
 [[vui::compose]]
@@ -535,11 +527,22 @@ auto rule_row(u64 key, Draft current, FilterOptionsView choices, FilterLabelsVie
         { .column_spacing = 12, .row_spacing = 12 });
     if (row.field == FilterField::AspectRatio) {
         const bool valid = row.aspect_ratio().is_some();
-        auto hint = text_label((valid ? tr::ratio_hint() : tr::invalid_ratio()).as_str(), theme, mat::TypographyRole::BodySmall, valid ? theme.colors.on_surface_variant : theme.colors.error);
-        flow = cx::Column { rstd::move(flow), rstd::move(hint) }.gap(4);
+        auto hint = wrapped_text((valid ? tr::ratio_hint() : tr::invalid_ratio()),
+                                 mat::TypographyRole::BodySmall,
+                                 valid ? theme.colors.on_surface_variant : theme.colors.error);
+        flow = cx::column({ .gap = 4 }, { rstd::move(flow), rstd::move(hint) });
     }
-    return cx::Row { rstd::move(flow).weight(1), filter_icon(tr::remove(), icons::close(), remove, !busy) }
-        .style(NodeStyleBuilder {}.width(width).padding(12).gap(8).radius(first || last ? 12 : 0).background(background.unwrap_or(theme.colors.surface)).vertical(Alignment::Center).hit_self(false).build());
+    return cx::row({ .modifier = cx::Modifier {}
+                                     .width(width)
+                                     .background(background.unwrap_or(theme.colors.surface), first || last ? 12 : 0)
+                                     .padding(12),
+                     .gap = 8,
+                     .hit_self = false },
+                   [&](cx::RowScope &line) {
+                       line.add(rstd::move(flow).modifier(line.weight(1)));
+                       line.add(filter_icon(tr::remove(), icons::close(), remove, !busy));
+                   })
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -583,18 +586,13 @@ auto group_header(i32 group, usize ordinal, FilterOperation logic, DraftState dr
     actions.push(filter_icon(tr::add_rule(), icons::add(), add, !busy));
     actions.push(filter_icon(tr::delete_group(), icons::icon_delete(), erase, !busy));
     const auto title = tr::group_number(i64(ordinal.to_primitive()));
-    auto caption = text_label(title.as_str(),
-                              theme,
-                              mat::TypographyRole::LabelMedium,
-                              theme.colors.on_surface_variant)
-                       .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
-    auto buttons = cx::row(rstd::move(actions))
-                       .style(NodeStyleBuilder {}.gap(2).horizontal(Alignment::End).build());
+    auto caption = wrapped_text(title.clone(), mat::TypographyRole::LabelMedium, theme.colors.on_surface_variant)
+                       .align_y(Alignment::Center);
+    auto buttons = cx::row({ .gap = 2 }, rstd::move(actions)).align_x(Alignment::End);
     if (width < 295 && ordinal > usize(1))
-        return cx::Column { rstd::move(caption), rstd::move(buttons) }.style(
-            NodeStyleBuilder {}.width(width).build());
-    return cx::Stack { rstd::move(caption), rstd::move(buttons) }.style(
-        NodeStyleBuilder {}.width(width).height(40).hit_self(false).build());
+        return cx::column({ .modifier = cx::Modifier {}.width(width) }, { rstd::move(caption), rstd::move(buttons) });
+    return cx::stack({ .modifier = cx::Modifier {}.size(width, 40), .hit_self = false },
+                     { rstd::move(caption), rstd::move(buttons) });
 }
 struct RuleEditorPanel {
     cx::Action<void(FilterRules)> apply;
@@ -644,9 +642,7 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
             return version + 1;
         });
     } };
-    auto title = text_label((panel ? tr::rules() : presentation.title.clone()).as_str(), theme, mat::TypographyRole::TitleMedium, theme.colors.on_surface).weight(1).align_y(Alignment::Center);
     Vec<cx::Element> actions;
-    actions.push(rstd::move(title));
     if (panel) {
         auto submit = mat::ClickAction { [draft, saved = seed.clone(), menu, apply = panel->apply] {
             const auto current = vui::state::read(draft.value());
@@ -679,7 +675,14 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
                              clear,
                              !busy && !live.rules().is_empty()));
     actions.push(filter_icon(tr::add_group(), icons::add_box(), add, !busy));
-    auto tools = cx::row(rstd::move(actions)).width(width).align_y(Alignment::Center);
+    auto tools = cx::row({ .modifier = cx::Modifier {}.width(width) }, [&](cx::RowScope &bar) {
+                     bar.add(wrapped_text(panel ? tr::rules() : presentation.title.clone(),
+                                          mat::TypographyRole::TitleMedium,
+                                          theme.colors.on_surface,
+                                          bar.weight(1).then(bar.align(Alignment::Center))));
+                     for (auto &action : actions)
+                         bar.add(rstd::move(action));
+                 }).align_y(Alignment::Center);
     Vec<cx::Element> overlays;
     if (opened && opened->expanded) {
         if (const auto row = live.find(opened->key);
@@ -731,9 +734,10 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
             items.push(rule_row(row.key, state, choices, labels, draft, menu, theme, width, max(Scalar(80), height - 120), busy, configuration->options.rule_background, first, last).key(key));
         }
         if (configuration->panel && !configuration->panel->error.is_empty()) {
-            items.push(text_label(configuration->panel->error.as_str(), theme, mat::TypographyRole::BodySmall, theme.colors.error));
+            items.push(
+                wrapped_text(configuration->panel->error.clone(), mat::TypographyRole::BodySmall, theme.colors.error));
         }
-        return cx::column(rstd::move(items)).width(width).gap(2);
+        return cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 2 }, rstd::move(items));
     } };
     if (!panel)
         return cx::window_popup_host(mat::combo_box_host({ .content = rstd::move(content) }),
@@ -760,11 +764,10 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
                     mat::interactive_scrollbar({ .viewport = rstd::move(scroll), .scroll = node });
                 return mat::alert_dialog({
                     .on_dismiss_request =
-                        cx::Action<void(vui::PopupCloseReason)> {
-                            [close, busy](vui::PopupCloseReason) {
-                                if (!busy)
-                                    close();
-                            } },
+                        cx::Action<void(vui::PopupCloseReason)> { [close, busy](vui::PopupCloseReason) {
+                            if (!busy)
+                                close();
+                        } },
                     .options = mat::DialogOptions { .width = Some(Scalar(size.width)),
                                                     .tonal_elevation = 3,
                                                     .layout = { .padding = { 0, 24, 0, 16 },
@@ -773,13 +776,11 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
                                                                 .actions_padding = { 16, 0, 16, 0 },
                                                                 .body_spacing = 16 } },
                     .overlays = rstd::move(combo_layers),
-                    .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &style) {
-                        return cx::text(tr::filters().as_str())
-                            .format(style.text.view())
-                            .color(style.color);
+                    .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+                        return mat::text({ .value = tr::filters() });
                     } }),
-                    .content = Some(mat::DialogSlot {
-                        [scroll_body = rstd::move(scroll_body)](const mat::DialogContentStyle &) {
+                    .content = Some(
+                        mat::DialogSlot { [scroll_body = rstd::move(scroll_body)](const mat::DialogContentStyle &) {
                             return rstd::as<rstd::clone::Clone>(scroll_body).clone();
                         } }),
                     .confirm_button =

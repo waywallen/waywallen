@@ -24,7 +24,6 @@ using rstd::cmp::min;
 using rstd::sync::Arc;
 using vui::Alignment;
 using vui::Index;
-using vui::NodeStyleBuilder;
 using vui::PathCommand;
 using vui::PathVerb;
 using vui::Scalar;
@@ -177,7 +176,7 @@ auto selectors(cx::NodeRef anchor, Dialog kind, DiscoverSnapshot::Ptr snapshot,
                 close();
             } },
         .content =
-            [items = cx::column(cx::elements({ rstd::move(group) }))] {
+            [items = cx::column({ rstd::move(group) })] {
                 return items;
             },
     });
@@ -304,7 +303,7 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
                                  .edit_idle_ns = vui::Serial(1'000'000'000),
                                  .enabled = search_enabled,
                              })
-                .style(NodeStyleBuilder {}.hit_self(false).build())
+                .hit_self(false)
                 .key(cx::Key { "discover-search"_str }));
     }
 
@@ -321,12 +320,14 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
     actions.push(library_toolbar_item(WallpaperToolbarIcon::Refresh, tr::refresh(), inputs.refresh, false, browse && !data.loading));
 
     const auto field_limit = max(Scalar(0), size.width - 2 * toolbar_inset - toolbar_height);
-    return cx::Row {
-        cx::element(ToolbarFields { search_shown }, rstd::move(fields)).max_width(field_limit).hit_self(false),
-        cx::Stack { library_toolbar_actions(rstd::move(actions)) }.hit_self(false).weight(1),
-    }
-        .style(NodeStyleBuilder {}.width(size.width).height(toolbar_top + toolbar_height).hit_self(false).build())
-        .modifier(cx::Modifier {}.padding(vui::Insets { toolbar_inset, toolbar_top, toolbar_inset, 0 }));
+    auto modifier = cx::Modifier {}.size(size.width, toolbar_top + toolbar_height).padding(vui::Insets { toolbar_inset, toolbar_top, toolbar_inset, 0 });
+    return cx::row({ .modifier = rstd::move(modifier), .hit_self = false }, [&](cx::RowScope &row) {
+        row.add(cx::element(ToolbarFields { search_shown },
+                            { .style = { .layout = { .max_width = Some(Scalar(field_limit)) }, .hit_self = false } },
+                            rstd::move(fields)));
+        row.add(cx::stack({ .modifier = row.weight(1), .hit_self = false },
+                          { library_toolbar_actions(rstd::move(actions)) }));
+    });
 }
 
 [[vui::compose]]
@@ -349,22 +350,29 @@ auto feedback_button(mat::ButtonSlots slots, mat::ClickAction clicked, mat::Butt
                            .shapes = Some(mat::ButtonShapes(metrics.shapes)),
                            .leading = rstd::move(slots.leading),
                        })
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
+        .align_x(Alignment::Center);
 }
 
 auto feedback_label(ref<str> value, const mat::Theme &theme, mat::TypographyRole role, bool centered,
                     Scalar width, Option<Index> limit = {}) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.alignment = centered ? vui::TextAlignment::Center : vui::TextAlignment::Start;
-    format.wrap = centered ? vui::TextWrap::Word : vui::TextWrap::WordOrCharacter;
-    if (!centered)
+    Option<vui::TextFormatValue> style;
+    if (!centered) {
+        auto format = theme.typography.get(role).format();
         format.tab_stop_distance = Some(Scalar(80));
-    if (limit) {
-        format.max_lines = *limit;
-        format.overflow = vui::TextOverflow::Ellipsis;
+        style = Some(vui::TextFormatValue(format));
     }
     const auto color = role == mat::TypographyRole::TitleMedium ? theme.colors.on_surface : theme.colors.on_surface_variant;
-    return cx::text(value).format(format).color(color).style(NodeStyleBuilder {}.width(width).hit_test_visible(false).build());
+    return mat::text({
+        .value = String::make(value),
+        .role = role,
+        .color = Some(vui::Color(color)),
+        .modifier = cx::Modifier {}.width(width),
+        .alignment = Some(centered ? vui::TextAlignment::Center : vui::TextAlignment::Start),
+        .max_lines = limit,
+        .overflow = limit ? Some(vui::TextOverflow::Ellipsis) : None<vui::TextOverflow>(),
+        .wrap = Some(centered ? vui::TextWrap::Word : vui::TextWrap::WordOrCharacter),
+        .style = rstd::move(style),
+    });
 }
 
 [[vui::compose]]
@@ -377,7 +385,8 @@ auto empty_feedback(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<
     Vec<cx::Element> content;
     const auto needs_login = source && (*source)->needs_login;
     if ((data.loading && !needs_login) || (!data.loaded && data.sources.is_empty() && data.error.is_empty())) {
-        content.push(mat::loading_indicator({ .size = Some(Scalar(48)), .label = Some(tr::loading()), .active_size = Some(Scalar(40)), .fit = mat::LoadingIndicatorFit::Radial }).style(NodeStyleBuilder {}.width(48).height(48).horizontal(Alignment::Center).hit_test_visible(false).build()));
+        content.push(mat::loading_indicator({ .size = Some(Scalar(48)), .label = Some(tr::loading()), .active_size = Some(Scalar(40)), .fit = mat::LoadingIndicatorFit::Radial })
+                         .align_x(Alignment::Center));
     } else if (needs_login) {
         const auto &provider = **source;
         const auto *action = provider.browse_login();
@@ -393,7 +402,7 @@ auto empty_feedback(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<
         if (caption.is_empty())
             caption = l10n::manage::log_in();
         content.push(icons::render(icons::person(), 40, theme.colors.on_surface_variant)
-                         .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
+                         .align_x(Alignment::Center));
         content.push(feedback_label(title.as_str(), theme, mat::TypographyRole::TitleMedium, true, width));
         content.push(feedback_label(hint.as_str(), theme, mat::TypographyRole::BodyMedium, true, width, Some(Index(4))));
         if (action && action->kind == RemoteActionKind::Browser) {
@@ -435,8 +444,12 @@ auto empty_feedback(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<
     } else {
         content.push(feedback_label(tr::empty().as_str(), theme, mat::TypographyRole::BodyLarge, true, width));
     }
-    return cx::Stack { cx::column(rstd::move(content)).style(NodeStyleBuilder {}.width(width).gap(12).horizontal(Alignment::Center).vertical(Alignment::Center).hit_self(false).build()) }
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+    return cx::stack({ .modifier = cx::Modifier {}.size(size), .hit_self = false }, [&](cx::StackScope &pane) {
+        pane.add(cx::column({ .modifier = pane.align(Alignment::Center, Alignment::Center).width(width),
+                              .gap = 12,
+                              .hit_self = false },
+                            rstd::move(content)));
+    });
 }
 
 } // namespace
@@ -476,26 +489,25 @@ auto discover_page(Size size, const DiscoverPageInputs &inputs, const Option<Dis
         auto indicator = mat::linear_progress_indicator({ .extent = Some(Scalar(size.width - 2 * toolbar_inset)),
                                                           .thickness = Some(Scalar(search_indicator_height)),
                                                           .label = tr::loading() });
-        children.push(rstd::move(indicator).style(NodeStyleBuilder {}.horizontal(Alignment::Center).width(size.width - 2 * toolbar_inset).height(search_indicator_height).hit_test_visible(false).build()).key(cx::Key { "discover-search-progress"_str }));
+        children.push(rstd::move(indicator).align_x(Alignment::Center).key(cx::Key { "discover-search-progress"_str }));
     }
     if (has_rows) {
         const auto installations = cx::snapshot(inputs.installations);
         auto gallery = discover_gallery({ size.width, viewport }, data.clone(), grid, inputs.images, scale, inputs.more, inputs.open, installations.value().clone(), inputs.view_options, cx::read(inputs.tweak_preferences), selected);
-        auto retry = data->search_failed && !data->searching
-                         ? cx::Column { feedback_button({ .label = tr::retry() }, inputs.retry, mat::ButtonVariant::Elevated) }
-                               .style(NodeStyleBuilder {}.horizontal(Alignment::Center).vertical(Alignment::End).padding(16).hit_self(false).build())
-                               .key(cx::Key { "discover-retry"_str })
-                         : cx::Element {};
-        children.push(cx::Stack { rstd::move(gallery), rstd::move(retry) }
-                          .style(NodeStyleBuilder {}.width(size.width).height(viewport).hit_self(false).build())
-                          .key(cx::Key { "discover-results"_str }));
+        auto results = cx::stack({ .modifier = cx::Modifier {}.size(size.width, viewport), .hit_self = false },
+                                 [&](cx::StackScope &pane) {
+                                     pane.add(rstd::move(gallery));
+                                     if (data->search_failed && !data->searching)
+                                         pane.add(cx::column({ .modifier = pane.align(Alignment::Center, Alignment::End).padding(16),
+                                                               .hit_self = false },
+                                                             { feedback_button({ .label = tr::retry() }, inputs.retry, mat::ButtonVariant::Elevated) })
+                                                      .key(cx::Key { "discover-retry"_str }));
+                                 });
+        children.push(rstd::move(results).key(cx::Key { "discover-results"_str }));
     } else {
         children.push(empty_feedback({ size.width, viewport }, data.clone(), source, translations.value().clone(), locale.as_str(), inputs));
     }
-    auto page =
-        cx::column(rstd::move(children))
-            .style(
-                NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+    auto page = cx::column({ .modifier = cx::Modifier {}.size(size), .hit_self = false }, rstd::move(children));
     Vec<cx::Element> overlays;
     if (shown != Dialog::None) {
         const auto scope = cx::group(cx::Key { vui::Serial(shown) });

@@ -18,6 +18,7 @@ export struct ThumbnailPresentation {
     vui::Serial ticket {};
     u32 resident_width {}, resident_height {};
     bool bound {}, animated {};
+    Rc<const vui::state::Cell<vui::ImageData>> animation_image;
 
     auto seen() const -> vui::Serial { return frame ? frame->image.id() : ticket; }
     auto intrinsic_width() const -> u32 { return frame ? frame->intrinsic_width : bound ? resident_width
@@ -31,7 +32,8 @@ export struct ThumbnailPresentation {
                  resident_width,
                  resident_height,
                  bound,
-                 animated };
+                 animated,
+                 animation_image };
     }
 };
 } // namespace waywallen::vui_ui
@@ -57,6 +59,7 @@ export class ThumbnailStore {
     void request_stop();
     auto close() -> coro<void>;
     void set_animation_active(bool active);
+    void set_preview_options(PreviewQuality quality, u32 gif_fps);
     void set_thumbnail_playing(Rc<bool> playing, bool value);
     void refresh_network_cache();
     void clear_network_cache();

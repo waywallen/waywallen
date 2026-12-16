@@ -15,7 +15,6 @@ using rstd::rc::make_rc;
 using rstd::rc::Rc;
 using vui::Alignment;
 using vui::Index;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 
 namespace cx = vui::compose;
@@ -130,18 +129,25 @@ bool same_values(const Vec<String> &lhs, const Vec<String> &rhs) {
     return true;
 }
 
-auto filter_label(ref<str> text, const mat::Theme &theme, mat::TypographyRole type, bool secondary = false)
-    -> cx::Element {
-    auto format = theme.typography.get(type).format();
-    format.wrap = vui::TextWrap::Word;
-    return cx::text(text).format(format).color(secondary ? theme.colors.on_surface_variant : theme.colors.on_surface);
+auto filter_label(ref<str> text, const mat::Theme &theme, mat::TypographyRole type,
+                  bool secondary = false, cx::Modifier modifier = {}) -> cx::Element {
+    return mat::text({
+        .value = String::make(text),
+        .role = type,
+        .color = Some(vui::Color(secondary ? theme.colors.on_surface_variant : theme.colors.on_surface)),
+        .modifier = rstd::move(modifier),
+        .wrap = Some(vui::TextWrap::Word),
+    });
 }
 
 auto title_slot(String title) -> mat::DialogSlot {
     return mat::DialogSlot { [title = rstd::move(title)](const mat::DialogContentStyle &style) {
-        auto format = style.text.view();
-        format.alignment = vui::TextAlignment::Center;
-        return cx::text(title.as_str()).format(format).color(style.color);
+        return mat::text({
+            .value = title.clone(),
+            .color = Some(vui::Color(style.color)),
+            .alignment = Some(vui::TextAlignment::Center),
+            .style = Some(vui::TextFormatValue(style.text)),
+        });
     } };
 }
 
@@ -180,12 +186,10 @@ auto scroll_body(cx::Element child, Scalar max_height) -> cx::Element {
     auto scroll = cx::scroll_view(rstd::move(child),
                                   { .motion = { .enabled = true, .synchronous_drag = true },
                                     .viewport_layout = { .fit_width = true, .fit_height = true } })
-                      .style(NodeStyleBuilder {}.max_height(max_height).horizontal(Alignment::Stretch).build())
                       .reference(scroll_node);
-    return mat::interactive_scrollbar({
-        .viewport = rstd::move(scroll),
-        .scroll = scroll_node,
-    });
+    return mat::interactive_scrollbar({ .viewport = rstd::move(scroll), .scroll = scroll_node })
+        .max_height(max_height)
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -225,7 +229,7 @@ auto combo(View view, const DiscoverFilter *field, String label) -> cx::Element 
                    .max_popup_height = Some(Scalar(320)),
                    .show_label = false,
                })
-        .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch });
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -234,7 +238,7 @@ auto toggle_row(View view, const DiscoverFilter *field, SelectedFilter active, c
     const auto &current = view->data->filters;
     auto title = view->translate(filter.title);
     auto description = view->translate(filter.description);
-    auto labels = cx::elements({ filter_label(title.as_str(), theme, mat::TypographyRole::TitleSmall) });
+    auto labels = cx::elements({ filter_label(title.as_str(), theme, mat::TypographyRole::TitleSmall, false, cx::Modifier {}.then(cx::clear_and_set_semantics())) });
     if (!description.is_empty())
         labels.push(filter_label(description.as_str(), theme, mat::TypographyRole::BodySmall, true));
     const bool enabled = !filter.options.is_empty();
@@ -258,9 +262,11 @@ auto toggle_row(View view, const DiscoverFilter *field, SelectedFilter active, c
         } },
         .enabled = enabled,
     });
-    return cx::Row { cx::column(rstd::move(labels)).layout({ .gap = 2, .weight = 1 }),
-                     cx::Stack { rstd::move(control) }.layout({ .vertical = Alignment::Center }) }
-        .layout(vui::LayoutStyle { .gap = 12, .horizontal = Alignment::Stretch });
+    return cx::row({ .gap = 12 }, [&](cx::RowScope &row) {
+               row.add(cx::column({ .modifier = row.weight(1), .gap = 2 }, rstd::move(labels)));
+               row.add(cx::stack({ .modifier = row.align(Alignment::Center) }, { rstd::move(control) }));
+           })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -292,14 +298,16 @@ auto match_mode(View view, const DiscoverFilter *field) -> cx::Element {
 
 auto chip_flow(Vec<cx::Element> chips, Scalar gap) -> cx::Element {
     return cx::flow_row(rstd::move(chips), { .column_spacing = gap, .row_spacing = gap })
-        .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch });
+        .align_x(Alignment::Stretch);
 }
 
 auto summary_tag(ref<str> name, bool excluded, const mat::Theme &theme) -> cx::Element {
-    const auto label = excluded ? rstd::format("− {}", name) : String::make(name);
-    auto format = theme.typography.get(mat::TypographyRole::LabelSmall).format();
-    return cx::Stack { cx::text(label.as_str()).format(format).color(theme.colors.on_primary_container) }
-        .style(NodeStyleBuilder {}.padding(4).radius(12).background(theme.colors.primary_container).hit_test_visible(false).build());
+    return mat::text({
+        .value = excluded ? rstd::format("− {}", name) : String::make(name),
+        .role = mat::TypographyRole::LabelSmall,
+        .color = Some(vui::Color(theme.colors.on_primary_container)),
+        .modifier = cx::Modifier {}.background(theme.colors.primary_container, 12).padding(4),
+    });
 }
 
 [[vui::compose]]
@@ -308,20 +316,21 @@ auto multi_row(View view, const DiscoverFilter *field, SelectedFilter active, co
     const auto &current = view->data->filters;
     const bool inline_values = !filter.supports_exclusion && filter.options.len() <= usize(6);
     const auto title = view->translate(filter.title);
-    auto headings = cx::elements({ filter_label(title.as_str(), theme, mat::TypographyRole::TitleSmall)
-                                       .layout(vui::LayoutStyle { .vertical = Alignment::Center, .weight = 1 }) });
-    if (filter.match_modes.len() > usize(1))
-        headings.push(cx::Stack { match_mode(view, field) }.layout({ .vertical = Alignment::Center }));
-    if (!inline_values)
-        headings.push(mat::icon_button({
-            .label = tr::edit_filter_values(),
-            .on_click = mat::ClickAction { [active, id = filter.id.clone()] {
-                (void)active.set(Some(cx::Key { id.as_str() }));
-            } },
-            .size = mat::ButtonSize::Small,
-            .content = icons::slot(icons::edit()),
-        }));
-    auto rows = cx::elements({ cx::row(rstd::move(headings)).layout(vui::LayoutStyle { .horizontal = Alignment::Stretch }) });
+    auto heading = cx::row([&](cx::RowScope &row) {
+        row.add(filter_label(title.as_str(), theme, mat::TypographyRole::TitleSmall, false, row.weight(1).then(row.align(Alignment::Center))));
+        if (filter.match_modes.len() > usize(1))
+            row.add(cx::stack({ .modifier = row.align(Alignment::Center) }, { match_mode(view, field) }));
+        if (!inline_values)
+            row.add(mat::icon_button({
+                .label = tr::edit_filter_values(),
+                .on_click = mat::ClickAction { [active, id = filter.id.clone()] {
+                    (void)active.set(Some(cx::Key { id.as_str() }));
+                } },
+                .size = mat::ButtonSize::Small,
+                .content = icons::slot(icons::edit()),
+            }));
+    });
+    auto rows = cx::elements({ rstd::move(heading).align_x(Alignment::Stretch) });
     const auto description = view->translate(filter.description);
     if (!description.is_empty())
         rows.push(filter_label(description.as_str(), theme, mat::TypographyRole::BodySmall, true));
@@ -354,7 +363,7 @@ auto multi_row(View view, const DiscoverFilter *field, SelectedFilter active, co
     }
     if (!chips.is_empty())
         rows.push(chip_flow(rstd::move(chips), inline_values ? 8 : 6));
-    return cx::column(rstd::move(rows)).layout(vui::LayoutStyle { .gap = 4, .horizontal = Alignment::Stretch });
+    return cx::column({ .gap = 4 }, rstd::move(rows)).align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -366,7 +375,7 @@ auto filter_content(View view, SelectedFilter active) -> cx::Element {
         const auto group = cx::group(key);
         if (!rows.is_empty()) {
             rows.push(mat::list_item_divider({ .variant = mat::ListItemVariant::Baseline })
-                          .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch }));
+                          .align_x(Alignment::Stretch));
         }
         if (filter.kind == DiscoverFilterKind::Toggle) {
             rows.push(toggle_row(view, &filter, active, theme).key(key));
@@ -375,14 +384,14 @@ auto filter_content(View view, SelectedFilter active) -> cx::Element {
         } else {
             auto title = view->translate(filter.title);
             const auto description = view->translate(filter.description);
-            auto column = cx::elements({ filter_label(title.as_str(), theme, mat::TypographyRole::TitleSmall) });
+            auto column = cx::elements({ filter_label(title.as_str(), theme, mat::TypographyRole::TitleSmall, false, cx::Modifier {}.then(cx::clear_and_set_semantics())) });
             if (!description.is_empty())
                 column.push(filter_label(description.as_str(), theme, mat::TypographyRole::BodySmall, true));
             column.push(combo(view, &filter, rstd::move(title)));
-            rows.push(cx::column(rstd::move(column)).layout({ .gap = 4, .horizontal = Alignment::Stretch }).key(key));
+            rows.push(cx::column({ .gap = 4 }, rstd::move(column)).align_x(Alignment::Stretch).key(key));
         }
     }
-    return cx::column(rstd::move(rows)).layout(vui::LayoutStyle { .gap = 10, .horizontal = Alignment::Stretch });
+    return cx::column({ .gap = 10 }, rstd::move(rows)).align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -404,9 +413,12 @@ auto confirm_toggle(View view, const DiscoverFilter *field, Close close) -> cx::
         .title = Some(title_slot(view->translate(filter.title))),
         .content = Some(mat::DialogSlot {
             [message = view->translate(filter.confirmation)](const mat::DialogContentStyle &style) {
-                auto format = style.text.view();
-                format.wrap = vui::TextWrap::Word;
-                return cx::text(message.as_str()).format(format).color(style.color);
+                return mat::text({
+                    .value = message.clone(),
+                    .color = Some(vui::Color(style.color)),
+                    .wrap = Some(vui::TextWrap::Word),
+                    .style = Some(vui::TextFormatValue(style.text)),
+                });
             } }),
         .dismiss_button =
             [close] {
@@ -470,7 +482,7 @@ auto tag_picker(View view, const DiscoverFilter *field, Scalar window_width, Clo
                 (void)draft.set(pending(selected_values(read->value()->filters, field)));
     } };
     auto body = mat::DialogSlot { [view, id = filter.id.clone(), draft, tab, excluded]
-                                  [[vui::compose]] (const mat::DialogContentStyle &) {
+                                  [[vui::compose]] (const mat::DialogContentStyle &style) {
                                       auto rows = cx::elements({});
                                       for (const auto &field : view->source->filters.as_slice()) {
                                           if (field.id != id)
@@ -514,12 +526,16 @@ auto tag_picker(View view, const DiscoverFilter *field, Scalar window_width, Clo
                                                       .key(key));
                                           }
                                           if (chips.is_empty())
-                                              rows.push(cx::text(tr::filter_no_values().as_str()));
+                                              rows.push(mat::text({
+                                                  .value = tr::filter_no_values(),
+                                                  .color = Some(vui::Color(style.color)),
+                                                  .style = Some(vui::TextFormatValue(style.text)),
+                                              }));
                                           else
                                               rows.push(chip_flow(rstd::move(chips), 8));
                                           break;
                                       }
-                                      return scroll_body(cx::column(rstd::move(rows)).layout({ .gap = 8, .horizontal = Alignment::Stretch }), 360);
+                                      return scroll_body(cx::column({ .gap = 8 }, rstd::move(rows)).align_x(Alignment::Stretch), 360);
                                   } };
     auto dialog = options(max(Scalar(1), min(Scalar(330), window_width - 48)), false);
     dialog.layout.body_padding = { 16, 0, 16, 0 };

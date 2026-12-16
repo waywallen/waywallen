@@ -41,11 +41,7 @@ struct AppearancePreferences {
         return *this;
     }
 
-    friend auto operator==(const AppearancePreferences &a, const AppearancePreferences &b)
-        -> bool {
-        return a.theme == b.theme && a.accent == b.accent && a.accent_rgb == b.accent_rgb &&
-               a.language.as_str() == b.language.as_str() && a.sidebar_auto_expand == b.sidebar_auto_expand;
-    }
+    friend auto operator==(const AppearancePreferences &, const AppearancePreferences &) -> bool = default;
 };
 } // namespace waywallen::vui_ui
 

@@ -14,21 +14,6 @@ using rstd::sync::Mutex;
 
 namespace waywallen::vui_ui {
 namespace {
-template <class T>
-bool same(const Vec<T> &left, const Vec<T> &right) {
-    if (left.len() != right.len())
-        return false;
-    for (usize i; i < left.len(); ++i) {
-        if constexpr (rstd::mtp::same_as<T, String>) {
-            if (left[i].as_str() != right[i].as_str())
-                return false;
-        } else if (left[i] != right[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
 auto read_request() -> control::M_Request {
     control::M_Request request;
     request.o_payload = Some(control::M_Request::C_o_payload::make_settings_get(
@@ -114,11 +99,10 @@ export struct BrowserFilterSnapshot {
     }
 
     auto matches_query(const BrowserFilterSnapshot &other) const -> bool {
-        return loaded == other.loaded && rules == other.rules && same(sorts_, other.sorts_) &&
-               same(skip_types_, other.skip_types_) && same(tags_, other.tags_) &&
-               same(skip_orientations_, other.skip_orientations_) &&
-               same(skip_ratings_, other.skip_ratings_) &&
-               same(hidden_libraries_, other.hidden_libraries_) &&
+        return loaded == other.loaded && rules == other.rules && sorts_ == other.sorts_ &&
+               skip_types_ == other.skip_types_ && tags_ == other.tags_ &&
+               skip_orientations_ == other.skip_orientations_ && skip_ratings_ == other.skip_ratings_ &&
+               hidden_libraries_ == other.hidden_libraries_ &&
                has_library_visibility_ == other.has_library_visibility_ &&
                hidden_filter_ == other.hidden_filter_;
     }
@@ -410,7 +394,7 @@ export class FilterSettings {
         auto &global = **latest.f_global;
         if (mutation_->is<Edit::Sort>()) {
             const auto &edit = mutation_->as<Edit::Sort>();
-            if (!same(view_.sorts_, edit.expected)) {
+            if (view_.sorts_ != edit.expected) {
                 finish("The sort order changed in another window. Try again."_Str);
                 return;
             }
@@ -431,7 +415,7 @@ export class FilterSettings {
             global.f_wallpaper_library_visibility = Some(rstd::move(visibility));
         } else if (mutation_->is<Edit::QuickList>()) {
             const auto &edit = mutation_->as<Edit::QuickList>();
-            if (!same(view_.quick_list(edit.field), edit.expected)) {
+            if (view_.quick_list(edit.field) != edit.expected) {
                 finish("Quick filters changed in another window. Review them before trying again."_Str);
                 return;
             }
@@ -448,7 +432,7 @@ export class FilterSettings {
             }
         } else if (mutation_->is<Edit::Orientations>()) {
             const auto &edit = mutation_->as<Edit::Orientations>();
-            if (!same(view_.skip_orientations_, edit.expected)) {
+            if (view_.skip_orientations_ != edit.expected) {
                 finish("Quick filters changed in another window. Review them before trying again."_Str);
                 return;
             }
@@ -496,10 +480,10 @@ export class FilterSettings {
         }
         if (mutation_->is<Edit::QuickList>()) {
             const auto &edit = mutation_->as<Edit::QuickList>();
-            return same(view_.quick_list(edit.field), edit.replacement);
+            return view_.quick_list(edit.field) == edit.replacement;
         }
         if (mutation_->is<Edit::Orientations>())
-            return same(view_.skip_orientations_, mutation_->as<Edit::Orientations>().replacement);
+            return view_.skip_orientations_ == mutation_->as<Edit::Orientations>().replacement;
         if (mutation_->is<Edit::Visibility>())
             return view_.hidden_filter_ == mutation_->as<Edit::Visibility>().replacement;
         return view_.rules == mutation_->as<Edit::Filters>().replacement;
@@ -635,7 +619,7 @@ export class FilterSettings {
         if (closed_ || !session_ || pending_ || !view_.loaded)
             return;
         const auto &saved = view_.quick_list(field);
-        if (!same(saved, selection))
+        if (saved != selection)
             begin_mutation(Mutation::with<Edit::QuickList>(QuickListEdit {
                 field,
                 saved.clone(),

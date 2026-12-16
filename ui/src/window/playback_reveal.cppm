@@ -102,9 +102,10 @@ auto playback_popup(cx::Element panel, cx::NodeRef anchor, Size size, Size compa
                                 max(bounds.y, area.y + top) };
         } },
     });
-    auto surface = cx::Stack { rstd::move(panel) }
-                       .style(vui::NodeStyleBuilder {}.width(size.width).height(size.height).opacity(0).enabled(expanded).build())
-                       .behavior(Reveal { retained, size, compact, expanded, mat::current_theme().motion.fast_effects });
+    auto surface = cx::native(vui::LayoutKind::Stack,
+                              { .style = { .opacity = 0, .enabled = expanded },
+                                .modifier = cx::Modifier {}.size(size).then(Reveal { retained, size, compact, expanded, mat::current_theme().motion.fast_effects }) },
+                              cx::elements({ rstd::move(panel) }));
     return cx::popup(rstd::move(surface), [close](vui::PopupCloseReason) {
         close();
     },

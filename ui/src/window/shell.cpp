@@ -69,7 +69,6 @@ using namespace rstd::literals;
 namespace cx = vui::compose;
 namespace mat = vui::material3;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 
 namespace waywallen::vui_ui {
@@ -101,11 +100,11 @@ auto top_notices(Scalar width, mat::SnackbarHostState state) -> cx::Element {
                                                   } }),
                                           },
                                       })
-                       .style(NodeStyleBuilder {}.max_width(width - 48).build());
-    return cx::Column { cx::native(vui::LayoutKind::Leaf)
-                            .style(NodeStyleBuilder {}.height(caption_height + 32).hit_test_visible(false).build()),
-                        rstd::move(notices) }
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Center).vertical(Alignment::Start).hit_self(false).build());
+                       .max_width(width - 48);
+    return cx::column({ .modifier = cx::Modifier {}.padding(vui::Insets { .top = caption_height + 32 }),
+                        .hit_self = false },
+                      { rstd::move(notices) })
+        .align_x(Alignment::Center);
 }
 
 using Page = RootPage;
@@ -164,14 +163,17 @@ struct DetailSites {
 [[vui::compose]]
 auto detail_frame(DetailSites sites, cx::Element list, const cx::MovableContent &detail) -> cx::Element {
     const auto theme = mat::current_theme();
-    const auto pane_style = [&](Scalar width) {
-        return NodeStyleBuilder {}.width(width).height(sites.list.height).background(theme.colors.surface).clip({ true, { 0, 0, width, sites.list.height }, sites.inset == 0 ? 0 : theme.shapes.large.radii.top_left }).build();
+    const auto radius = sites.inset == 0 ? Scalar(0) : theme.shapes.large.radii.top_left;
+    const auto pane = [&](Scalar width) {
+        return cx::Modifier {}.size(width, sites.list.height).clip(radius).background(theme.colors.surface);
     };
-    auto panes = cx::elements({ cx::Column { rstd::move(list) }.style(pane_style(sites.list.width)) });
-    if (sites.docked)
-        panes.push(cx::Stack { detail() }.style(pane_style(detail_width)));
-    return cx::Stack { cx::row(rstd::move(panes)).gap(detail_spacing) }.style(
-        NodeStyleBuilder {}.width(sites.frame.width).height(sites.frame.height).padding(sites.inset).build());
+    return cx::row({ .modifier = cx::Modifier {}.size(sites.frame).padding(sites.inset),
+                     .gap = detail_spacing },
+                   [&](cx::RowScope &panes) {
+                       panes.add(cx::column({ .modifier = pane(sites.list.width) }, { rstd::move(list) }));
+                       if (sites.docked)
+                           panes.add(cx::stack({ .modifier = pane(detail_width) }, { detail() }));
+                   });
 }
 
 [[vui::compose]]
@@ -220,14 +222,10 @@ auto discover_tweak_badges(DiscoverSnapshot::Source source, DiscoverTweakState::
                                     })
                        .key(cx::Key { definition.id.as_str() }));
     }
-    return cx::Column {
-        cx::text(l10n::library::badges_title().as_str())
-            .format(theme.typography.get(mat::TypographyRole::LabelMedium).format())
-            .color(theme.colors.on_surface_variant),
-        cx::flow_row(rstd::move(chips), { .column_spacing = 6, .row_spacing = 6 })
-            .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()),
-    }
-        .gap(8);
+    return cx::column({ .gap = 8 }, {
+                                        mat::text({ .value = l10n::library::badges_title(), .role = mat::TypographyRole::LabelMedium, .color = Some(vui::Color(theme.colors.on_surface_variant)) }),
+                                        cx::flow_row(rstd::move(chips), { .column_spacing = 6, .row_spacing = 6 }).align_x(Alignment::Stretch),
+                                    });
 }
 
 [[vui::compose]]
@@ -310,35 +308,33 @@ auto artist_browser(vui::Size size, const DiscoverRouteInputs &route, DiscoverAr
     const auto translations = cx::read(route.translations);
     const auto source = data->find_source(artist->source_id.as_str());
     auto caption = source ? (*source)->display_name(*translations, locale.as_str()) : String {};
-    return cx::Column {
-        mat::tooltip_host({
-            .content = cx::Content { [caption = rstd::move(caption),
-                                      artist = artist.clone(),
-                                      inputs,
-                                      open = route.detail_actions.open_link] [[vui::compose]] {
-                return discover_artist_heading(
-                    caption.as_str(),
-                    artist.clone(),
-                    inputs.images,
-                    cx::read(inputs.scale),
-                    open);
-            } },
-        }),
-        cx::with_constraints(
-            cx::Key { "artist-browser-viewport"_str },
-            [inputs, detail = detail.clone()](cx::CompositionContext &,
-                                              vui::LayoutConstraints limits) {
-                const vui::Size viewport { limits.max_width.unwrap_or(limits.min_width),
-                                           limits.max_height.unwrap_or(limits.min_height) };
-                return discover_page(viewport, inputs, detail->row);
-            })
-            .style(NodeStyleBuilder {}
-                       .horizontal(Alignment::Stretch)
-                       .vertical(Alignment::Stretch)
-                       .build())
-            .weight(1),
-    }
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
+    auto heading = mat::tooltip_host({
+        .content = cx::Content { [caption = rstd::move(caption),
+                                  artist = artist.clone(),
+                                  inputs,
+                                  open = route.detail_actions.open_link] [[vui::compose]] {
+            return discover_artist_heading(
+                caption.as_str(),
+                artist.clone(),
+                inputs.images,
+                cx::read(inputs.scale),
+                open);
+        } },
+    });
+    auto browser = cx::with_constraints(
+        cx::Key { "artist-browser-viewport"_str },
+        [inputs, detail = detail.clone()](cx::CompositionContext &,
+                                          vui::LayoutConstraints limits) {
+            const vui::Size viewport { limits.max_width.unwrap_or(limits.min_width),
+                                       limits.max_height.unwrap_or(limits.min_height) };
+            return discover_page(viewport, inputs, detail->row);
+        });
+    return cx::column({ .modifier = cx::Modifier {}.size(size) }, [&](cx::ColumnScope &page) {
+        page.add(rstd::move(heading));
+        page.add(rstd::move(browser)
+                     .align_y(Alignment::Stretch)
+                     .modifier(page.weight(1).then(page.align(Alignment::Stretch))));
+    });
 }
 
 [[vui::compose]]
@@ -356,9 +352,11 @@ auto discover_stack(vui::Size size, bool compact, const DiscoverRouteInputs &rou
                             cx::Element parked_detail;
                             if (detail->row && !sites.docked && page &&
                                 (page->phase == cx::PagePhase::Exiting || page->phase == cx::PagePhase::Covered))
-                                parked_detail = cx::Stack { browser_panel() }.style(NodeStyleBuilder {}.visible(false).build());
-                            return cx::Stack { rstd::move(body), rstd::move(parked_detail) }
-                                .style(NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+                                parked_detail = cx::native(vui::LayoutKind::Stack,
+                                                           { .style = { .visible = false } },
+                                                           cx::elements({ browser_panel() }));
+                            return cx::stack({ .modifier = cx::Modifier {}.size(size), .hit_self = false },
+                                             { rstd::move(body), rstd::move(parked_detail) });
                         } },
                         cx::PageRetention::KeepMounted });
     const auto &artist = cx::read(route.artist);
@@ -386,8 +384,8 @@ auto discover_stack(vui::Size size, bool compact, const DiscoverRouteInputs &rou
                                             });
                                         } }),
                                 });
-                                return cx::Column { rstd::move(header), rstd::move(body) }
-                                    .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
+                                return cx::column({ .modifier = cx::Modifier {}.size(size) },
+                                                  { rstd::move(header), rstd::move(body) });
                             } } });
     }
     const auto motion = cx::remember_ref<cx::NavDisplayOptions>([] {
@@ -403,7 +401,8 @@ auto discover_stack(vui::Size size, bool compact, const DiscoverRouteInputs &rou
                                return cx::PopDecision::Accepted;
                            } },
                            *cx::require(motion.get()))
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).clip({ true, { 0, 0, size.width, size.height }, 0 }).hit_self(false).build());
+        .modifier(cx::Modifier {}.size(size).clip())
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -416,8 +415,6 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
                   const cx::MovableContent &detail_panel, const cx::MovableContent &remote_panel,
                   const cx::MovableContent &artist_panel) -> cx::Element {
     const auto theme = mat::current_theme();
-    auto body = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-    body.wrap = vui::TextWrap::WordOrCharacter;
     auto snapshot = cx::snapshot(connection);
     const auto &status = snapshot.value();
     if (page == Page::Status) {
@@ -496,19 +493,14 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
                                     rstd::move(toolbar),
                                     Some(LibrarySelectionCardActions(library.selection)));
         if (!browser->loaded && !browser->error.is_empty()) {
-            content =
-                cx::Column {
-                    cx::text(words::filters_load_failed().as_str())
-                        .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
-                        .color(theme.colors.on_surface),
-                    mat::button({
-                        .label = words::retry(),
-                        .on_click = library.filters.retry,
-                        .variant = mat::ButtonVariant::Text,
-                    }),
-                }
-                    .gap(12)
-                    .style(NodeStyleBuilder {}.padding(24).build());
+            content = cx::column({ .modifier = cx::Modifier {}.padding(24) }, {
+                                                                                  mat::text({ .value = words::filters_load_failed(), .role = mat::TypographyRole::TitleMedium, .color = Some(vui::Color(theme.colors.on_surface)) }),
+                                                                                  mat::button({
+                                                                                      .label = words::retry(),
+                                                                                      .on_click = library.filters.retry,
+                                                                                      .variant = mat::ButtonVariant::Text,
+                                                                                  }),
+                                                                              });
         }
         auto body = detail_frame(sites, rstd::move(content), detail_panel);
         body = library_selection_sheet(size, rstd::move(body), cx::read(library.selection.state), playlist_view.clone(), library.selection_sheet);
@@ -544,36 +536,26 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
         detail = words::status_unavailable();
         break;
     }
-    auto lines = cx::elements({
-        cx::text(heading.as_str())
-            .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
-            .color(theme.colors.on_surface),
-        cx::text(detail.as_str()).format(body).color(theme.colors.on_surface_variant),
+    auto message = cx::column({ .modifier = cx::Modifier {}.padding(24), .gap = 8 }, [&](cx::ColumnScope &lines) {
+        lines.add(mat::text({ .value = rstd::move(heading),
+                              .role = mat::TypographyRole::TitleMedium,
+                              .color = Some(vui::Color(theme.colors.on_surface)) }));
+        lines.add(mat::text({ .value = rstd::move(detail),
+                              .role = mat::TypographyRole::BodyMedium,
+                              .color = Some(vui::Color(theme.colors.on_surface_variant)),
+                              .wrap = Some(vui::TextWrap::WordOrCharacter) }));
+        if (!status.message.is_empty())
+            lines.add(mat::text({ .value = status.message.clone(),
+                                  .role = mat::TypographyRole::BodyMedium,
+                                  .color = Some(vui::Color(theme.colors.on_surface_variant)),
+                                  .wrap = Some(vui::TextWrap::WordOrCharacter) }));
     });
-    if (!status.message.is_empty())
-        lines.push(cx::text(status.message.as_str()).format(body).color(theme.colors.on_surface_variant));
-    auto message =
-        cx::column(rstd::move(lines))
-            .style(NodeStyleBuilder {}
-                       .gap(8)
-                       .padding(24)
-                       .max_width(480)
-                       .horizontal(Alignment::Center)
-                       .vertical(Alignment::Center)
-                       .build());
-    auto toolbar = mat::TopAppBarArgs { .title = root_page_title(page) };
-    auto unavailable =
-        cx::Column {
-            mat::top_app_bar(rstd::move(toolbar)),
-            cx::Stack { rstd::move(message) }.style(
-                NodeStyleBuilder {}.width(size.width).height(size.height - app_bar_height).build()),
-        }
-            .style(NodeStyleBuilder {}
-                       .width(size.width)
-                       .height(size.height)
-                       .background(theme.colors.surface)
-                       .build());
-    return unavailable;
+    auto pane = cx::stack({ .modifier = cx::Modifier {}.size(size.width, size.height - app_bar_height) },
+                          [&](cx::StackScope &panel) {
+                              panel.add(rstd::move(message).max_width(480).modifier(panel.align(Alignment::Center, Alignment::Center)));
+                          });
+    return cx::column({ .modifier = cx::Modifier {}.size(size).background(theme.colors.surface) },
+                      { mat::top_app_bar({ .title = root_page_title(page) }), rstd::move(pane) });
 }
 } // namespace
 
@@ -1010,7 +992,7 @@ auto shell(vui::host::WindowCaption *caption, vui::state::Value<vui::Size> viewp
                                                        : cx::Element {},
                                                });
                                            } });
-            return cx::Stack { rstd::move(surface), top_notices(size.width, notices) };
+            return cx::stack({ rstd::move(surface), top_notices(size.width, notices) });
         }
     };
     auto themed_body = cx::Content {

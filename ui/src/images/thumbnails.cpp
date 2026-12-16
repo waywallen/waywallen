@@ -82,10 +82,6 @@ constexpr auto local_thumbnail_options() -> vui::ImageReadOptions {
     return options;
 }
 
-auto animation_spec(vui::Index extent) -> vui::ImageDecodeSpec {
-    return { thumbnail_options, extent, extent };
-}
-
 class ThumbnailStore::State {
     using Callback = rstd::dyn<Fn<void()>>;
     using Slots = rstd::async::Semaphore;
@@ -107,7 +103,7 @@ class ThumbnailStore::State {
     struct Prepared {
         Option<Arc<Encoded>> encoded;
         Option<Arc<LocalThumbnailSource>> local;
-        bool retain_cpu {}, retain_gpu {};
+        bool reusable {}, retain_still_gpu {};
 
         auto input() const -> vui::AsyncImageInput {
             return local ? (*local)->first.input.clone() : vui::AsyncImageInput((*encoded)->bytes.clone());
@@ -166,7 +162,7 @@ class ThumbnailStore::State {
 
         auto accepts(ref<str> value, slice<ThumbnailHttpHeader> request_headers, bool bypass) const -> bool {
             return url.as_str() == value && bypass_disk == bypass && !control->is_canceled() &&
-                   same_headers(headers.as_slice(), request_headers);
+                   headers.as_slice() == request_headers;
         }
     };
     struct NetworkProof {
@@ -193,8 +189,10 @@ class ThumbnailStore::State {
         Option<Ticket> flight;
         Option<ThumbnailCancellation> checking;
         Option<ThumbnailCancellation> animating;
+        Ticket animation_ticket {};
         Option<ThumbnailPlayback> playback;
         Option<DecodedThumbnail> frame, next_frame;
+        Rc<vui::state::Cell<vui::ImageData>> animation_image;
         vui::ImagePlaybackClock animation_clock;
         bool fallback {}, exhausted {}, bypass_disk {}, retried_local {};
 
@@ -217,9 +215,6 @@ class ThumbnailStore::State {
                     return true;
             return false;
         }
-        auto image_request(bool pixels) const -> vui::AsyncImageRequest {
-            return { { request.extent(), request.extent(), 1 }, vui::ImageFit::Contain, pixels };
-        }
         void cancel() {
             if (checking)
                 checking->cancel();
@@ -239,6 +234,7 @@ class ThumbnailStore::State {
     };
 
     struct Local {
+        vui::state::Graph animation_images {};
         ThumbnailVector<Entry> entries = thumbnail_vector<Entry>();
         Ticket serial {};
 
@@ -308,6 +304,22 @@ class ThumbnailStore::State {
     Option<Instant> animation_deadline_;
     usize animation_next_;
     bool animation_active_ { true };
+    PreviewQuality quality_ { PreviewQuality::Balanced };
+    u32 gif_fps_ { 60 };
+
+    auto preview_extent(const Entry &entry) const -> vui::Index {
+        return rstd::cmp::min(entry.request.extent(), preview_limit(quality_));
+    }
+
+    auto image_request(const Entry &entry, bool pixels) const -> vui::AsyncImageRequest {
+        const auto extent = preview_extent(entry);
+        return { { extent, extent, 1 }, vui::ImageFit::Contain, pixels };
+    }
+
+    auto animation_spec(const Entry &entry) const -> vui::ImageDecodeSpec {
+        const auto extent = preview_extent(entry);
+        return { .options = thumbnail_options, .max_width = extent, .max_height = extent, .compress_texture = quality_ != PreviewQuality::Full };
+    }
 
     static auto run_cache_work(RuntimeHandle runtime, Arc<Inbox> inbox, CacheWork work,
                                Option<Arc<ThumbnailDiskCache>> disk, u32 current, u32 value) -> coro<void> {
@@ -482,7 +494,7 @@ class ThumbnailStore::State {
                     return local->validate();
                 }));
                 if (local->reusable())
-                    lookup = local_cache_.lookup(key.source());
+                    lookup = local_cache_.lookup(key.source(), preview_limit(quality_));
                 if (local->timeline())
                     decode = Some(Box<vui::AsyncImageSource::Decode>::make(
                         [local = local.clone()](const vui::AsyncImageInput &input, const vui::ImageDecodeSpec &spec, SharedAllocator working, const vui::AsyncImageCancellation &cancel) {
@@ -497,14 +509,16 @@ class ThumbnailStore::State {
                     co_return Ok(input.clone());
                 }),
                 .options = entry.remote() ? thumbnail_options : local_thumbnail_options(),
-                .retain_cpu = prepared->retain_cpu,
-                .retain_gpu = prepared->retain_gpu,
+                .retain_cpu = prepared->reusable,
+                .retain_gpu = prepared->retain_still_gpu,
                 .validate = rstd::move(validate),
                 .lookup = rstd::move(lookup),
                 .decode = rstd::move(decode),
+                .compress_texture = quality_ == PreviewQuality::Economy,
+                .retain_animation_gpu = Some(bool(prepared->reusable)),
             });
         }
-        const auto request = entry.image_request(entry.pixels_only());
+        const auto request = image_request(entry, entry.pixels_only());
         const auto seen = loader_.sample(key, request).stamp();
         return loader_.watch(key.clone(), request, rstd::move(source), seen, Box<Callback>::make([wake = inbox_->wake] {
                                  (void)wake.request();
@@ -525,7 +539,7 @@ class ThumbnailStore::State {
             return false;
         const auto &proof = network_proofs_[*index];
         auto key = thumbnail_source_key(entry.input(), {}, proof.generation, {}, !entry.fallback);
-        auto sample = loader_.sample(key, entry.image_request(entry.pixels_only()));
+        auto sample = loader_.sample(key, image_request(entry, entry.pixels_only()));
         if (sample.status != vui::AsyncImageState::Ready || !sample.sufficient)
             return false;
         start_pixels(entry, rstd::move(key), None());
@@ -582,7 +596,7 @@ class ThumbnailStore::State {
                 const bool reusable = source.reusable();
                 const bool gpu = reusable && !entry.fallback;
                 auto key = thumbnail_source_key(entry.input(), {}, reusable ? 0 : entry.ticket, source.identity.as_str(), gpu);
-                if (auto sample = loader_.sample(key, entry.image_request(entry.pixels_only()));
+                if (auto sample = loader_.sample(key, image_request(entry, entry.pixels_only()));
                     sample.status == vui::AsyncImageState::Ready && sample.sufficient) {
                     start_pixels(entry, rstd::move(key), None());
                 } else {
@@ -722,11 +736,14 @@ class ThumbnailStore::State {
         if (!cancel)
             return false;
         auto prepared = initial ? Some(entry.image->prepared->input()) : None<vui::AsyncImageInput>();
+        auto cache = initial && entry.image->prepared->reusable ? loader_.animation_cache(entry.image->key)
+                                                                : vui::ImageAnimationCache {};
         auto playback = entry.playback.take();
-        auto job = runtime_.spawn_blocking([inbox = inbox_.clone(), ticket = entry.ticket, initial, prepared = rstd::move(prepared), playback = rstd::move(playback), spec = animation_spec(entry.request.extent()), working = working_memory_.clone(), stop = cancel->clone(), slot = Some(rstd::move(permit).unwrap())]() mutable {
+        const auto ticket = ++local_.get()->serial;
+        auto job = runtime_.spawn_blocking([inbox = inbox_.clone(), ticket, initial, prepared = rstd::move(prepared), cache = rstd::move(cache), playback = rstd::move(playback), spec = animation_spec(entry), fps = gif_fps_, working = working_memory_.clone(), stop = cancel->clone(), slot = Some(rstd::move(permit).unwrap())]() mutable {
             AnimationOutcome outcome { .ticket = ticket, .initial = initial };
             if (prepared) {
-                auto opened = open_thumbnail_animation(*prepared, spec, rstd::move(working), stop);
+                auto opened = open_thumbnail_animation(*prepared, spec, rstd::move(working), stop, rstd::move(cache), fps);
                 if (opened) {
                     auto result = rstd::move(opened).unwrap();
                     outcome.frame = Some(rstd::move(result.first));
@@ -735,7 +752,7 @@ class ThumbnailStore::State {
                     outcome.error = Some(opened.unwrap_err().stage);
                 }
             } else {
-                auto frame = playback->advance();
+                auto frame = playback->advance(fps);
                 if (frame)
                     outcome.frame = rstd::move(frame).unwrap();
                 if (outcome.frame)
@@ -748,6 +765,7 @@ class ThumbnailStore::State {
         });
         if (!job)
             return false;
+        entry.animation_ticket = ticket;
         entry.animating = rstd::move(cancel);
         return true;
     }
@@ -786,7 +804,7 @@ class ThumbnailStore::State {
         }();
         for (auto &outcome : done) {
             for (auto &entry : local.entries) {
-                if (entry.ticket != outcome.ticket || !entry.animating)
+                if (!entry.animating || entry.animation_ticket != outcome.ticket)
                     continue;
                 const bool canceled = entry.animating->cancelled();
                 entry.animating = None();
@@ -799,6 +817,13 @@ class ThumbnailStore::State {
                         entry.image = None();
                         entry.frame = rstd::move(outcome.frame);
                         entry.playback = rstd::move(outcome.playback);
+                        if (entry.playback) {
+                            auto cell = local.animation_images.cell(entry.frame->image);
+                            if (cell)
+                                entry.animation_image = rstd::rc::make_rc_in<vui::state::Cell<vui::ImageData>>(
+                                    thumbnail_control_memory(),
+                                    rstd::move(cell).unwrap());
+                        }
                         notice(notices, entry);
                     } else {
                         fail_image(entry, outcome.error);
@@ -822,15 +847,23 @@ class ThumbnailStore::State {
                 continue;
             const bool playing = animation_active_ && entry.playing() && (entry.playback || entry.animating);
             entry.animation_clock.update(now, playing, entry.frame->duration);
-            if (!entry.next_frame)
-                continue;
-            if (entry.animation_clock.due(now)) {
+            if (entry.next_frame && entry.animation_clock.due(now)) {
+                const bool resized = entry.frame->intrinsic_width != entry.next_frame->intrinsic_width ||
+                                     entry.frame->intrinsic_height != entry.next_frame->intrinsic_height ||
+                                     entry.frame->image.natural_size() != entry.next_frame->image.natural_size();
                 entry.frame = entry.next_frame.take();
                 entry.animation_clock.presented(now, entry.frame->duration);
-                for (const auto &watch : entry.watches)
-                    if (watch.playing && *watch.playing)
-                        notices.push({ entry.ticket, watch });
-            } else if (const auto due = entry.animation_clock.deadline(); due && (!deadline || *due < *deadline)) {
+                if (entry.animation_image && entry.animation_image.get()->set(entry.frame->image).is_err())
+                    entry.animation_image.reset();
+                if (resized || !entry.animation_image) {
+                    for (const auto &watch : entry.watches)
+                        if (watch.playing && *watch.playing)
+                            notices.push({ entry.ticket, watch });
+                }
+            }
+            if (playing && !entry.next_frame && entry.playback)
+                entry.next_frame = entry.playback->advance_cached(gif_fps_);
+            if (const auto due = entry.animation_clock.deadline(); entry.next_frame && due && (!deadline || *due < *deadline)) {
                 deadline = due;
             }
         }
@@ -860,7 +893,7 @@ class ThumbnailStore::State {
             image.lease = lease(entry, image.key, image.prepared ? rstd::addressof(*image.prepared) : nullptr);
             image.pixels_only = pixels;
         }
-        auto sample = loader_.sample(image.key, entry.image_request(pixels));
+        auto sample = loader_.sample(image.key, image_request(entry, pixels));
         auto stamp = sample.stamp();
         if (rstd::exchange(image.seen, stamp) != stamp)
             notice(notices, entry);
@@ -945,6 +978,35 @@ class ThumbnailStore::State {
             (void)inbox_->wake.request();
     }
 
+    void set_preview_options(PreviewQuality quality, u32 gif_fps) {
+        gif_fps_ = gif_fps;
+        const auto previous = rstd::exchange(quality_, quality);
+        if (closing_ || previous == quality)
+            return;
+        const bool reload_stills = previous == PreviewQuality::Economy || quality == PreviewQuality::Economy;
+        if (reload_stills)
+            loader_.reset();
+        Vec<Notice> notices;
+        for (auto &entry : local_.get()->entries) {
+            if (!reload_stills && !entry.frame && !entry.animating)
+                continue;
+            if (entry.animating)
+                entry.animating->cancel();
+            entry.animating = None();
+            entry.playback = None();
+            entry.frame = None();
+            entry.next_frame = None();
+            entry.animation_image.reset();
+            entry.animation_clock.reset();
+            auto prior = entry.image.take();
+            if (prior && prior->prepared)
+                start_pixels(entry, rstd::move(prior->key), rstd::move(prior->prepared));
+            notice(notices, entry);
+        }
+        notify(notices.as_slice());
+        (void)inbox_->wake.request();
+    }
+
     void set_thumbnail_playing(Rc<bool> playing, bool value) {
         if (rstd::exchange(*playing.get(), value) != value)
             (void)inbox_->wake.request();
@@ -1002,7 +1064,7 @@ class ThumbnailStore::State {
             return Some(DecodedThumbnail(*entry.frame));
         if (!entry.image)
             return None();
-        auto sample = loader_.sample(entry.image->key, entry.image_request(true));
+        auto sample = loader_.sample(entry.image->key, image_request(entry, true));
         if (!sample.image)
             return None();
         return Some(DecodedThumbnail { sample.image.take().unwrap(), u32(sample.intrinsic_width), u32(sample.intrinsic_height) });
@@ -1016,10 +1078,11 @@ class ThumbnailStore::State {
         const auto &entry = local.entries[*i];
         if (entry.frame)
             return { .frame = Some(DecodedThumbnail(*entry.frame)),
-                     .animated = bool(entry.playback || entry.animating || entry.next_frame) };
+                     .animated = bool(entry.playback || entry.animating || entry.next_frame),
+                     .animation_image = entry.animation_image.to_const() };
         if (!entry.image)
             return {};
-        auto sample = loader_.sample(entry.image->key, entry.image_request(false));
+        auto sample = loader_.sample(entry.image->key, image_request(entry, false));
         const auto width = u32(sample.intrinsic_width), height = u32(sample.intrinsic_height);
         if (sample.image)
             return { .frame = Some(DecodedThumbnail { sample.image.take().unwrap(), width, height }) };
@@ -1106,6 +1169,7 @@ ThumbnailStore::~ThumbnailStore() = default;
 void ThumbnailStore::request_stop() { state_->request_stop(); }
 auto ThumbnailStore::close() -> coro<void> { return state_->close(); }
 void ThumbnailStore::set_animation_active(bool active) { state_->set_animation_active(active); }
+void ThumbnailStore::set_preview_options(PreviewQuality quality, u32 gif_fps) { state_->set_preview_options(quality, gif_fps); }
 void ThumbnailStore::set_thumbnail_playing(Rc<bool> playing, bool value) { state_->set_thumbnail_playing(rstd::move(playing), value); }
 void ThumbnailStore::refresh_network_cache() { state_->refresh_network_cache(); }
 void ThumbnailStore::clear_network_cache() { state_->clear_network_cache(); }
@@ -1166,17 +1230,28 @@ auto with_thumbnail(ThumbnailStore *store, const ThumbnailRequest &request, cons
     auto frame = store->sample_presentation(request);
     const auto revision = cx::state(vui::Serial {});
     (void)cx::snapshot(revision.value());
+    const auto changed = [revision] {
+        (void)revision.update([](vui::Serial n) {
+            return n + 1;
+        });
+    };
     const auto seen = frame.seen();
     const auto visibility = *cx::require(cx::remember_ref<Rc<bool>>([visible = !viewport] {
                                              return rstd::rc::make_rc<bool>(visible);
                                          }).get());
     if (viewport && frame.animated) {
+        if (!*visibility)
+            frame.animation_image.reset();
         const auto layout = viewport->scroll.layout_info_value().unwrap();
         cx::effect({ cx::Key { layout.graph().id() }, cx::Key { vui::Serial(viewport->index) }, cx::Key { vui::Serial(reinterpret_cast<rstd::uintptr_t>(store)) } },
-                   [store, visibility, layout, item = *viewport](cx::CommittedContext &) -> cx::ComposeResult<cx::EffectLease> {
-                       const auto update = [store, visibility, item] {
+                   [store, visibility, changed, layout, item = *viewport](cx::CommittedContext &) -> cx::ComposeResult<cx::EffectLease> {
+                       const auto update = [store, visibility, changed, item] {
                            const auto info = item.scroll.current_layout_info();
-                           store->set_thumbnail_playing(visibility, info && thumbnail_item_visible(*info, item.index));
+                           const bool visible = info && thumbnail_item_visible(*info, item.index);
+                           if (visible != *visibility) {
+                               store->set_thumbnail_playing(visibility, visible);
+                               changed();
+                           }
                        };
                        auto subscription = layout.graph().watch(layout, [update](vui::state::Invalidation) {
                            update();
@@ -1190,21 +1265,23 @@ auto with_thumbnail(ThumbnailStore *store, const ThumbnailRequest &request, cons
                    });
     }
     cx::effect(rstd::move(watch_keys).unwrap(),
-               [store, request = request.clone(), seen, revision, visibility](cx::CommittedContext &) {
-                   return store->watch(request, seen, cx::Action<void()> { [revision] {
-                                           (void)revision.update([](vui::Serial n) {
-                                               return n + 1;
-                                           });
-                                       } },
-                                       true,
-                                       visibility);
+               [store, request = request.clone(), seen, changed, visibility](cx::CommittedContext &) {
+                   return store->watch(request, seen, cx::Action<void()> { changed }, true, visibility);
                });
     return content.compose(slot, rstd::move(frame));
 }
 
 auto thumbnail_artwork(ThumbnailPresentation frame, vui::ImageFit fit) -> cx::Element {
-    if (frame.frame)
-        return cx::image(rstd::move(frame.frame).unwrap().image, fit);
+    if (frame.frame) {
+        auto artwork = cx::image(rstd::move(frame.frame).unwrap().image, fit);
+        if (!frame.animation_image)
+            return artwork;
+        const auto source = frame.animation_image->value();
+        // A retained element can outlive its store subscription during remount.
+        return cx::observe_node(rstd::move(artwork), source, [owner = rstd::move(frame.animation_image)](vui::StateUpdateContext &update, vui::UiId target, const vui::ImageData &image) {
+            return update.document().set_image(target, Some(vui::ImageData(image)));
+        });
+    }
     if (frame.resident.valid())
         return cx::resident_image(frame.resident, frame.ticket, fit);
     return {};
@@ -1218,11 +1295,10 @@ auto thumbnail(ThumbnailStore *store, const ThumbnailRequest &request, cx::Eleme
                               const bool pending = !frame.frame && !frame.bound;
                               auto artwork = thumbnail_artwork(rstd::move(frame), fit);
                               if (extent)
-                                  artwork = rstd::move(artwork).style(
-                                      vui::NodeStyleBuilder {}.width(extent->width).height(extent->height).build());
+                                  artwork = rstd::move(artwork).modifier(cx::Modifier {}.size(*extent));
                               artwork = rstd::move(artwork).hit_test_visible(false);
                               if (pending)
-                                  return cx::Stack { placeholder, rstd::move(artwork) };
+                                  return cx::stack({ placeholder, rstd::move(artwork) });
                               return artwork;
                           } },
                           rstd::move(viewport));

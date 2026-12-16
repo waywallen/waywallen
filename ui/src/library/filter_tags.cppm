@@ -38,20 +38,14 @@ auto filter_icon(String caption, mat::VectorIcon glyph, mat::ClickAction clicked
         button.minimum_width = 32;
         style = Some(button);
     }
-    auto control = mat::icon_button({
-        .label = caption.clone(),
+    return mat::icon_button({
+        .label = rstd::move(caption),
         .on_click = clicked,
         .enabled = enabled,
         .size = mat::ButtonSize::ExtraSmall,
         .style = style,
+        .tooltip = mat::label_tooltip({ .passive_hover = true }),
         .content = icons::slot(glyph),
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(control),
-        .options = { .passive_hover = true },
-        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = caption.clone() });
-        } },
     });
 }
 
@@ -130,7 +124,7 @@ auto filter_tag_picker(vui::Size limits, FilterOptionsView options, FilterLabels
                                                   .key(key));
                                       }
                                       if (chips.is_empty())
-                                          return cx::text(tr::no_tags().as_str()).format(style.text.view()).color(style.color);
+                                          return mat::text({ .value = tr::no_tags() });
                                       const auto node = cx::node();
                                       auto scroll = cx::scroll_view(
                                                         cx::flow_row(rstd::move(chips), { .column_spacing = 8, .row_spacing = 8 }),
@@ -146,10 +140,8 @@ auto filter_tag_picker(vui::Size limits, FilterOptionsView options, FilterLabels
             } },
         .options = { .width = Some(rstd::cmp::min(Scalar(330), limits.width)),
                      .tonal_elevation = 3 },
-        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &style) {
-            return cx::text(tr::select_tags().as_str())
-                .format(style.text.view())
-                .color(style.color);
+        .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+            return mat::text({ .value = tr::select_tags() });
         } }),
         .content = Some(rstd::move(body)),
         .auxiliary_action =

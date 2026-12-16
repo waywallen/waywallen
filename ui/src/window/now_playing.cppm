@@ -12,7 +12,6 @@ using namespace rstd::prelude;
 using namespace rstd::literals;
 using vui::Alignment;
 using vui::Index;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 namespace cx = vui::compose;
 namespace mat = vui::material3;
@@ -60,24 +59,26 @@ struct WallpaperWheel {
     }
 };
 
-auto caption(const mat::Theme &theme, const NowPlayingSnapshot::Item &item, Scalar width)
-    -> cx::Element {
-    const auto line = [&](ref<str> text, mat::TypographyRole role, float opacity) {
-        auto format = theme.typography.get(role).format();
-        format.max_lines = 1;
-        format.overflow = vui::TextOverflow::Ellipsis;
-        return cx::text(text).format(format).color(vui::Color { 1, 1, 1, 1 }.opacity(opacity)).style(NodeStyleBuilder {}.width(width - 24).horizontal(Alignment::Center).build());
-    };
+auto caption_line(ref<str> text, mat::TypographyRole role, float opacity) -> cx::Element {
+    return mat::text({ .value = String::make(text),
+                       .role = role,
+                       .color = Some(vui::Color { 1, 1, 1, 1 }.opacity(opacity)),
+                       .max_lines = Some(Index(1)),
+                       .overflow = Some(vui::TextOverflow::Ellipsis) });
+}
+
+auto caption(const NowPlayingSnapshot::Item &item, Scalar width) -> cx::Element {
     const auto &row = *item.wallpaper;
-    return cx::Column {
-        cx::Stack {}.style(NodeStyleBuilder {}.height(28).build()),
-        line(row.name.is_empty() ? row.id.as_str() : row.name.as_str(), mat::TypographyRole::LabelLarge, 1),
-        item.target_summary.is_empty() ? cx::Element {}
-                                       : line(item.target_summary.as_str(), mat::TypographyRole::LabelSmall, .82f),
-        cx::Stack {}.style(NodeStyleBuilder {}.height(14).build()),
-    }
-        .style(NodeStyleBuilder {}.width(width).vertical(Alignment::End).hit_test_visible(false).build())
-        .behavior(WallpaperTitleScrim { .opacity = .78f });
+    return cx::column(
+               { .modifier = cx::Modifier {}.width(width).then(WallpaperTitleScrim { .opacity = .78f }).then(cx::clear_and_set_semantics()).padding(vui::Insets { 12, 28, 12, 14 }),
+                 .horizontal = Some(Alignment::Stretch),
+                 .hit_test_visible = false },
+               {
+                   caption_line(row.name.is_empty() ? row.id.as_str() : row.name.as_str(), mat::TypographyRole::LabelLarge, 1),
+                   item.target_summary.is_empty() ? cx::Element {}
+                                                  : caption_line(item.target_summary.as_str(), mat::TypographyRole::LabelSmall, .82f),
+               })
+        .align_y(Alignment::End);
 }
 
 [[vui::compose]]
@@ -90,10 +91,12 @@ auto playing_card(NowPlayingSnapshot::Ptr data, Index index, const NowPlayingInp
     if (!item.target_summary.is_empty())
         title = rstd::format("{} · {}", title, item.target_summary);
     auto placeholder = icons::render(icons::wallpaper(), 24, theme.colors.on_surface_variant)
-                           .style(NodeStyleBuilder {}.horizontal(Alignment::Center).vertical(Alignment::Center).build());
+                           .align_x(Alignment::Center)
+                           .align_y(Alignment::Center);
     auto preview = thumbnail(inputs.images, row.preview_request, rstd::move(placeholder), vui::ImageFit::Cover, Some(vui::Size(size)));
-    auto face = cx::Stack { rstd::move(preview), show_caption ? caption(theme, item, size.width) : cx::Element {} }
-                    .style(NodeStyleBuilder {}.width(size.width).height(size.height).background(theme.colors.surface_container_highest).hit_test_visible(false).build());
+    auto face = cx::stack({ .modifier = cx::Modifier {}.size(size).background(theme.colors.surface_container_highest),
+                            .hit_test_visible = false },
+                          { rstd::move(preview), show_caption ? caption(item, size.width) : cx::Element {} });
     auto semantics = vui::Button::default_semantics();
     semantics.label = title.clone();
     constexpr vui::Color clear { 0, 0, 0, 0 };
@@ -105,12 +108,9 @@ auto playing_card(NowPlayingSnapshot::Ptr data, Index index, const NowPlayingInp
                              { .normal = clear, .pressed = clear, .focused = clear });
     auto link = cx::with_pointer_cursors(cx::with_semantics(rstd::move(button), rstd::move(semantics)),
                                          { .hover = Some(vui::CursorShape::PointingHand) });
-    return mat::tooltip_box({
-        .anchor = rstd::move(link),
-        .content = [title = rstd::move(title)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = title.clone() });
-        },
-    });
+    return rstd::move(link).modifier(mat::tooltip_trigger([title = rstd::move(title)] {
+        return mat::plain_tooltip({ .label = title.clone() });
+    }));
 }
 
 [[vui::compose]]
@@ -122,12 +122,15 @@ auto position_indicator(mat::CarouselState state, Index count) -> cx::Element {
     const auto first = rstd::cmp::min(current > 4 ? current - 4 : Index(0), count - visible);
     for (auto i = first; i < first + visible; ++i) {
         const bool active = i == current;
-        dots.push(cx::native(vui::LayoutKind::Leaf)
-                      .style(NodeStyleBuilder {}.width(6).height(active ? 14 : 6).radius(3).background(active ? theme.colors.primary : theme.colors.outline_variant).build()));
+        dots.push(cx::stack({ .modifier = cx::Modifier {}.size(6, active ? 14 : 6).background(active ? theme.colors.primary : theme.colors.outline_variant, 3) },
+                            {}));
     }
-    return cx::column(rstd::move(dots))
-        .style(NodeStyleBuilder {}.gap(4).horizontal(Alignment::End).vertical(Alignment::Center).hit_test_visible(false).build())
-        .modifier(cx::Modifier {}.padding(vui::Insets { .right = 8 }));
+    return cx::column({ .modifier = cx::Modifier {}.padding(vui::Insets { .right = 8 }),
+                        .gap = 4,
+                        .hit_test_visible = false },
+                      rstd::move(dots))
+        .align_x(Alignment::End)
+        .align_y(Alignment::Center);
 }
 } // namespace
 
@@ -168,10 +171,12 @@ auto now_playing_carousel(NowPlayingSnapshot::Ptr data, const NowPlayingInputs &
                                           return playing_card(data.clone(), index, inputs, current, card, show_library);
                                       },
                                   })
-                        .style(NodeStyleBuilder {}.width(card.width).height(height).horizontal(Alignment::Center).build());
-    return cx::Stack { rstd::move(carousel),
-                       expanded && count > 1 ? position_indicator(state, count) : cx::Element {} }
-        .style(NodeStyleBuilder {}.height(height).horizontal(Alignment::Stretch).hit_self(false).build())
-        .behavior(WallpaperWheel { state });
+                        .modifier(cx::Modifier {}.size(card.width, height))
+                        .align_x(Alignment::Center);
+    return cx::stack({ .modifier = cx::Modifier {}.height(height).then(WallpaperWheel { state }),
+                       .hit_self = false },
+                     { rstd::move(carousel),
+                       expanded && count > 1 ? position_indicator(state, count) : cx::Element {} })
+        .align_x(Alignment::Stretch);
 }
 } // namespace waywallen::vui_ui

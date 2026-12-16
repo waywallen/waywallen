@@ -16,6 +16,10 @@ export auto thumbnail_public_cacheable(ref<str> url, slice<ThumbnailHttpHeader> 
 inline constexpr vui::Index thumbnail_extent = 512;
 inline constexpr usize thumbnail_byte_limit { thumbnail_extent * thumbnail_extent * 4 };
 
+constexpr auto preview_limit(PreviewQuality quality) -> vui::Index {
+    return quality == PreviewQuality::Economy ? 192 : thumbnail_extent;
+}
+
 auto local_thumbnail_input(ref<str> value) -> ref<str> {
     if (value.len() <= usize(16 * 1024) && !value.contains("\0"_str) &&
         (value.starts_with("/"_str) || value.starts_with("file://"_str)))
@@ -39,15 +43,6 @@ auto copy_headers(slice<ThumbnailHttpHeader> headers) -> Vec<ThumbnailHttpHeader
         copy.insert(next, rstd::move(current));
     }
     return copy;
-}
-
-auto same_headers(slice<ThumbnailHttpHeader> left, slice<ThumbnailHttpHeader> right) -> bool {
-    if (left.len() != right.len())
-        return false;
-    for (usize i; i < left.len(); ++i)
-        if (left[i] != right[i])
-            return false;
-    return true;
 }
 
 auto extent_bucket(vui::Scalar pixels) -> vui::Index {
@@ -131,8 +126,8 @@ export class ThumbnailRequest {
             return false;
         if (Shared::ptr_eq(sources_, other.sources_))
             return true;
-        return resource() == other.resource() && sources_->preview == other.sources_->preview && sources_->fallback == other.sources_->fallback &&
-               same_headers(sources_->headers.as_slice(), other.sources_->headers.as_slice());
+        return resource() == other.resource() && sources_->preview == other.sources_->preview &&
+               sources_->fallback == other.sources_->fallback && sources_->headers == other.sources_->headers;
     }
 };
 } // namespace waywallen::vui_ui

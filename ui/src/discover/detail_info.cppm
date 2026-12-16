@@ -17,7 +17,6 @@ import vui.material3;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Size;
 
 namespace cx = vui::compose;
@@ -125,43 +124,35 @@ struct InfoEntry {
 auto field_row(String label, String value, String url, cx::Action<void(ref<str>)> open_link,
                const mat::Theme &theme)
     -> cx::Element {
-    auto label_format = theme.typography.get(mat::TypographyRole::LabelMedium).format();
-    label_format.wrap = vui::TextWrap::Word;
-    auto value_format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-    value_format.wrap = vui::TextWrap::Character;
-    auto items = cx::elements({
-        cx::text(label.as_str())
-            .format(label_format)
-            .color(theme.colors.on_surface_variant)
-            .style(NodeStyleBuilder {}.width(104).vertical(Alignment::Start).build()),
-        cx::text(value.as_str())
-            .format(value_format)
-            .color(theme.colors.on_surface)
-            .style(NodeStyleBuilder {}.min_width(0).vertical(Alignment::Start).build())
-            .weight(1),
-    });
-    if (!url.is_empty()) {
-        auto web = mat::icon_button({
-            .label = url.clone(),
-            .on_click = mat::ClickAction { [open_link, url = url.clone()] {
-                if (is_external_web_url(url.as_str()))
-                    open_link(url.as_str());
-            } },
-            .size = mat::ButtonSize::ExtraSmall,
-            .content = icons::slot(icons::web()),
-        });
-        items.push(
-            mat::tooltip_box({
-                                 .anchor = rstd::move(web),
-                                 .content = mat::TooltipContent { [url = rstd::move(url)](
-                                                                      const mat::TooltipScope &) {
-                                     return mat::plain_tooltip({ .label = url.clone() });
-                                 } },
-                             })
-                .style(NodeStyleBuilder {}.vertical(Alignment::Start).build()));
-    }
-    return cx::row(rstd::move(items))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(12).build());
+    return cx::row({ .gap = 12, .vertical = Some(Alignment::Start) }, [&](cx::RowScope &row) {
+               row.add(mat::text({
+                   .value = rstd::move(label),
+                   .role = mat::TypographyRole::LabelMedium,
+                   .color = Some(vui::Color(theme.colors.on_surface_variant)),
+                   .modifier = cx::Modifier {}.width(104),
+                   .wrap = Some(vui::TextWrap::Word),
+               }));
+               row.add(mat::text({
+                   .value = rstd::move(value),
+                   .role = mat::TypographyRole::BodyMedium,
+                   .color = Some(vui::Color(theme.colors.on_surface)),
+                   .modifier = row.weight(1),
+                   .wrap = Some(vui::TextWrap::Character),
+               }));
+               if (!url.is_empty()) {
+                   row.add(mat::icon_button({
+                       .label = url.clone(),
+                       .on_click = mat::ClickAction { [open_link, url = rstd::move(url)] {
+                           if (is_external_web_url(url.as_str()))
+                               open_link(url.as_str());
+                       } },
+                       .size = mat::ButtonSize::ExtraSmall,
+                       .tooltip = mat::label_tooltip(),
+                       .content = icons::slot(icons::web()),
+                   }));
+               }
+           })
+        .align_x(Alignment::Stretch);
 }
 } // namespace
 
@@ -183,7 +174,7 @@ auto remote_detail_fields(DiscoverDetail::Ptr detail, PluginTranslations::Ptr tr
         rows.push(field_row(rstd::move(label), field.value.clone(), field.url.clone(), open_link, theme));
         ++index;
     }
-    return cx::column(rstd::move(rows)).gap(8);
+    return cx::column({ .gap = 8 }, rstd::move(rows));
 }
 
 export [[vui::compose]]

@@ -134,8 +134,6 @@ auto detail_description(Arc<DescriptionMarkup> markup, ThumbnailStore *images,
     const auto identity = vui::Serial(reinterpret_cast<rstd::uintptr_t>(&*markup));
     auto group = cx::group(cx::Key { identity });
     const auto theme = mat::current_theme();
-    auto caption = theme.typography.get(mat::TypographyRole::LabelLarge).format();
-    const auto style = vui::NodeStyleBuilder {}.horizontal(vui::Alignment::Stretch).build();
     auto format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
     format.wrap = vui::TextWrap::Word;
     format.overflow = vui::TextOverflow::EllipsisIfSuffixExceedsWidth;
@@ -188,12 +186,17 @@ auto detail_description(Arc<DescriptionMarkup> markup, ThumbnailStore *images,
                                         open(markup->links[usize(i)].uri.as_str());
                                 } })
                     .reference(text_node)
-                    .style(style);
-    return cx::Column {
-        mat::list_item_divider(),
-        cx::text(l10n::library::description().as_str()).format(caption).color(theme.colors.on_surface_variant).style(style),
-        rstd::move(body),
-    }
-        .style(vui::NodeStyleBuilder {}.horizontal(vui::Alignment::Stretch).gap(4).build());
+                    .align_x(vui::Alignment::Stretch);
+    return cx::column({ .gap = 4 }, {
+                                        mat::list_item_divider(),
+                                        mat::text({
+                                                      .value = l10n::library::description(),
+                                                      .role = mat::TypographyRole::LabelLarge,
+                                                      .color = Some(vui::Color(theme.colors.on_surface_variant)),
+                                                  })
+                                            .align_x(vui::Alignment::Stretch),
+                                        rstd::move(body),
+                                    })
+        .align_x(vui::Alignment::Stretch);
 }
 } // namespace waywallen::vui_ui

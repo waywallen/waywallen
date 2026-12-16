@@ -13,7 +13,6 @@ import vui.material3.adaptive;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -60,9 +59,6 @@ auto detail_info_row(String label, String value, bool tertiary, const mat::Theme
     auto model = cx::remember_ref<vui::TextEdit>([&] {
         return vui::TextEdit::create(value.as_str(), { .single_line = false }).unwrap();
     });
-    auto caption = theme.typography.get(mat::TypographyRole::LabelMedium).format();
-    caption.max_lines = 1;
-    caption.overflow = vui::TextOverflow::Ellipsis;
     auto text = theme.typography.get(mat::TypographyRole::BodyMedium).format();
     text.wrap = vui::TextWrap::Character;
     auto field = cx::basic_text_field(*cx::require(model.get()),
@@ -73,13 +69,20 @@ auto detail_info_row(String label, String value, bool tertiary, const mat::Theme
                                         .semantic_label = label.clone(),
                                         .read_only = true,
                                         .propagate_escape = true })
-                     .style(NodeStyleBuilder {}.min_width(0).min_height(24).horizontal(Alignment::Stretch).build())
-                     .weight(1);
-    return cx::Row {
-        cx::text(label.as_str()).format(caption).color(theme.colors.on_surface_variant).style(NodeStyleBuilder {}.width(104).vertical(Alignment::Start).build()),
-        rstd::move(field),
-    }
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(12).build());
+                     .min_height(24)
+                     .align_x(Alignment::Stretch);
+    return cx::row({ .gap = 12 }, [&](cx::RowScope &row) {
+               row.add(mat::text({
+                   .value = rstd::move(label),
+                   .role = mat::TypographyRole::LabelMedium,
+                   .color = Some(vui::Color(theme.colors.on_surface_variant)),
+                   .modifier = cx::Modifier {}.width(104).then(cx::clear_and_set_semantics()),
+                   .max_lines = Some(vui::Index(1)),
+                   .overflow = Some(vui::TextOverflow::Ellipsis),
+               }));
+               row.add(rstd::move(field).modifier(row.weight(1)));
+           })
+        .align_x(Alignment::Stretch);
 }
 
 export [[vui::compose]]
@@ -104,7 +107,7 @@ auto wallpaper_info_dialog(Size window, String title, String back, Vec<cx::Eleme
             });
         } }),
     });
-    auto scroll = cx::scroll_view(cx::column(rstd::move(rows)).gap(10),
+    auto scroll = cx::scroll_view(cx::column({ .gap = 10 }, rstd::move(rows)),
                                   { .motion = { .enabled = true, .synchronous_drag = true },
                                     .viewport_layout = { .fit_width = true, .fit_height = !compact } })
                       .reference(scroll_ref);

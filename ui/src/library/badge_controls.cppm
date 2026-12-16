@@ -13,7 +13,6 @@ using namespace rstd::literals;
 using rstd::rc::Rc;
 using rstd::rc::make_rc;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 
 namespace cx = vui::compose;
@@ -58,27 +57,23 @@ auto change_badges(const BadgeControls &controls, F edit) -> bool {
 
 [[vui::compose]]
 auto rule_action(String label, mat::VectorIcon glyph, mat::ClickAction click) -> cx::Element {
-    auto button = mat::icon_button({
-        .label = label.clone(),
+    return mat::icon_button({
+        .label = rstd::move(label),
         .on_click = click,
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(glyph),
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content = mat::TooltipContent { [label = rstd::move(label)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = label.clone() });
-        } },
     });
 }
 
 [[vui::compose]]
 auto badge_switch(String label, bool checked, cx::Action<void(bool)> change) -> cx::Element {
-    return cx::Stack { mat::switch_control({
-                           .label = rstd::move(label),
-                           .checked = checked,
-                           .on_change = change,
-                       }) }
-        .style(NodeStyleBuilder {}.vertical(Alignment::Center).hit_self(false).build());
+    return cx::stack({ .hit_self = false },
+                     { mat::switch_control({
+                         .label = rstd::move(label),
+                         .checked = checked,
+                         .on_change = change,
+                     }) })
+        .align_y(Alignment::Center);
 }
 
 struct Draft {
@@ -112,11 +107,14 @@ struct Editors {
 auto rule_row(const BadgeRule &rule, const BadgeControls &controls,
               cx::State<Draft> draft, Rc<Editors> editors, const mat::Theme &theme) -> cx::Element {
     auto caption = words::badges_rule(field_label(rule.field).as_str(), rule.value.as_str(), rule.text.as_str());
-    auto format = theme.typography.get(mat::TypographyRole::LabelMedium).format();
-    format.max_lines = 2;
-    format.overflow = vui::TextOverflow::Ellipsis;
-    format.wrap = vui::TextWrap::Word;
-    auto label = cx::text(caption.as_str()).format(format).color(theme.colors.on_surface).style(NodeStyleBuilder {}.vertical(Alignment::Center).hit_test_visible(false).build()).weight(1);
+    auto label = mat::text({
+        .value = rstd::move(caption),
+        .role = mat::TypographyRole::LabelMedium,
+        .color = Some(vui::Color(theme.colors.on_surface)),
+        .max_lines = Some(vui::Index(2)),
+        .overflow = Some(vui::TextOverflow::Ellipsis),
+        .wrap = Some(vui::TextWrap::Word),
+    });
     auto edit = mat::ClickAction { [rule = rule.clone(), draft, editors]() mutable {
         auto next = Draft { rule.id.clone(), rule.field };
         if (rule.resolution)
@@ -134,18 +132,21 @@ auto rule_row(const BadgeRule &rule, const BadgeControls &controls,
             (void)draft.set(Draft {});
         }
     } };
-    return cx::Row {
-        badge_switch(rule.text.clone(), rule.enabled, cx::Action<void(bool)> { [controls, id = rule.id.clone()](bool enabled) {
-                         (void)change_badges(controls, [&](BadgeSettings &next) {
-                             return next.set_rule_enabled(id.as_str(), enabled);
-                         });
-                     } }),
-        rstd::move(label),
-        cx::Row { rule_action(words::badges_edit(), icons::edit(), rstd::move(edit)),
-                  rule_action(words::badges_remove(), icons::icon_delete(), rstd::move(remove)) }
-            .layout(vui::LayoutStyle { .vertical = Alignment::Center }),
-    }
-        .layout(vui::LayoutStyle { .gap = 6, .horizontal = Alignment::Stretch });
+    return cx::row({ .gap = 6 }, [&](cx::RowScope &row) {
+               row.add(badge_switch(
+                   rule.text.clone(),
+                   rule.enabled,
+                   cx::Action<void(bool)> { [controls, id = rule.id.clone()](bool enabled) {
+                       (void)change_badges(controls, [&](BadgeSettings &next) {
+                           return next.set_rule_enabled(id.as_str(), enabled);
+                       });
+                   } }));
+               row.add(rstd::move(label).modifier(row.weight(1).then(row.align(Alignment::Center))));
+               row.add(cx::row({ rule_action(words::badges_edit(), icons::edit(), rstd::move(edit)),
+                                 rule_action(words::badges_remove(), icons::icon_delete(), rstd::move(remove)) })
+                           .align_y(Alignment::Center));
+           })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -166,38 +167,44 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
     const bool editing = !current.value().id.is_empty();
     const bool can_submit = settings.value()->can_upsert(current.value().id.as_str(), current.value().field, current.value().match_value(pattern.value().text.text()), badge.value().text.text());
 
-    auto help = theme.typography.get(mat::TypographyRole::BodySmall).format();
-    help.wrap = vui::TextWrap::Word;
     auto explanation = current.value().field == BadgeField::Resolution ? words::badges_resolution_help() : words::badges_help();
-    auto children = cx::elements({ cx::text(explanation.as_str()).format(help).color(theme.colors.on_surface) });
+    auto children = cx::elements({ mat::text({
+        .value = explanation.clone(),
+        .role = mat::TypographyRole::BodySmall,
+        .color = Some(vui::Color(theme.colors.on_surface)),
+        .wrap = Some(vui::TextWrap::Word),
+    }) });
     for (const auto &rule : settings.value()->rules()) {
         auto key = cx::group(cx::Key { rule.id.as_str() });
         children.push(rule_row(rule, controls, draft, editors, theme));
     }
-    children.push(cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.height(1).horizontal(Alignment::Stretch).background(theme.colors.outline_variant).hit_test_visible(false).build()));
+    children.push(cx::native(vui::LayoutKind::Leaf)
+                      .modifier(cx::Modifier {}.height(1).background(theme.colors.outline_variant))
+                      .align_x(Alignment::Stretch)
+                      .hit_test_visible(false));
     Vec<mat::ComboBoxItem> items;
     for (const auto field : badge_fields)
         items.push({ field_key(field), field_label(field) });
-    children.push(
-        mat::combo_box({
-                           .label = words::badges_match_field(),
-                           .items = rstd::move(items),
-                           .selected = Some(field_key(current.value().field)),
-                           .on_selected = cx::Action<void(cx::Key)> { [draft, editors](cx::Key key) mutable {
-                               for (auto field : badge_fields) {
-                                   if (key != field_key(field))
-                                       continue;
-                                   if (auto previous = vui::state::read(draft.value())) {
-                                       const auto &item = previous->value();
-                                       if (field == BadgeField::Resolution)
-                                           editors.get()->suggest_badge(item.resolution.as_str());
-                                       (void)draft.set(Draft { item.id.clone(), field, item.resolution.clone() });
-                                   }
-                                   break;
-                               }
-                           } },
-                       })
-            .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch }));
+    children.push(mat::combo_box({
+                                     .label = words::badges_match_field(),
+                                     .items = rstd::move(items),
+                                     .selected = Some(field_key(current.value().field)),
+                                     .on_selected = cx::Action<void(cx::Key)> { [draft, editors](cx::Key key) mutable {
+                                         for (auto field : badge_fields) {
+                                             if (key != field_key(field))
+                                                 continue;
+                                             if (auto previous = vui::state::read(draft.value())) {
+                                                 const auto &item = previous->value();
+                                                 if (field == BadgeField::Resolution)
+                                                     editors.get()->suggest_badge(item.resolution.as_str());
+                                                 (void)draft.set(
+                                                     Draft { item.id.clone(), field, item.resolution.clone() });
+                                             }
+                                             break;
+                                         }
+                                     } },
+                                 })
+                      .align_x(Alignment::Stretch));
     auto field = [] [[vui::compose]] (const vui::TextEdit &text, String label) -> cx::Element {
         return mat::text_field({
                                    .model = text.clone(),
@@ -207,7 +214,7 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
                                    .input = { .propagate_escape = true },
                                    .size = mat::TextFieldSize::ExtraSmall,
                                })
-            .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch });
+            .align_x(Alignment::Stretch);
     };
     if (current.value().field == BadgeField::Resolution) {
         Vec<mat::ComboBoxItem> choices;
@@ -228,7 +235,7 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
                                } },
                                .size = mat::TextFieldSize::ExtraSmall,
                            })
-                .layout(vui::LayoutStyle { .horizontal = Alignment::Stretch }));
+                .align_x(Alignment::Stretch));
     } else {
         children.push(field(editors->pattern, words::badges_matching_value()));
     }
@@ -262,11 +269,16 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
             .on_click = reset,
             .variant = mat::ButtonVariant::Elevated,
         }));
-    children.push(cx::row(rstd::move(actions)).gap(6));
+    children.push(cx::row({ .gap = 6 }, rstd::move(actions)));
     const auto error = cx::snapshot(controls.error);
     if (!error.value().is_empty())
-        children.push(cx::text(error.value().as_str()).format(help).color(theme.colors.error));
-    return cx::column(rstd::move(children)).layout(vui::LayoutStyle { .gap = 12, .horizontal = Alignment::Stretch });
+        children.push(mat::text({
+            .value = error.value().clone(),
+            .role = mat::TypographyRole::BodySmall,
+            .color = Some(vui::Color(theme.colors.error)),
+            .wrap = Some(vui::TextWrap::Word),
+        }));
+    return cx::column({ .gap = 12 }, rstd::move(children)).align_x(Alignment::Stretch);
 }
 } // namespace
 
@@ -274,18 +286,25 @@ export [[vui::compose]]
 auto badge_tweak_section(const BadgeControls &controls, mat::ClickAction open) -> cx::Element {
     const auto theme = mat::current_theme();
     const auto settings = cx::snapshot(controls.settings);
-    return cx::Column {
-        cx::text(words::badges_title().as_str()).format(theme.typography.get(mat::TypographyRole::LabelMedium).format()).color(theme.colors.on_surface_variant),
-        cx::Row { badge_switch(words::badges_show(), settings.value()->enabled(), cx::Action<void(bool)> { [controls](bool enabled) {
-                                   (void)change_badges(controls, [enabled](BadgeSettings &next) {
-                                       next.set_enabled(enabled);
-                                       return true;
-                                   });
-                               } }),
-                  rule_action(words::badges_edit_rules(), icons::edit(), open) }
-            .gap(6),
-    }
-        .layout(vui::LayoutStyle { .gap = 8, .horizontal = Alignment::Stretch });
+    return cx::column({ .gap = 8 },
+                      {
+                          mat::text({
+                              .value = words::badges_title(),
+                              .role = mat::TypographyRole::LabelMedium,
+                              .color = Some(vui::Color(theme.colors.on_surface_variant)),
+                          }),
+                          cx::row({ .gap = 6 },
+                                  { badge_switch(words::badges_show(),
+                                                 settings.value()->enabled(),
+                                                 cx::Action<void(bool)> { [controls](bool enabled) {
+                                                     (void)change_badges(controls, [enabled](BadgeSettings &next) {
+                                                         next.set_enabled(enabled);
+                                                         return true;
+                                                     });
+                                                 } }),
+                                    rule_action(words::badges_edit_rules(), icons::edit(), open) }),
+                      })
+        .align_x(Alignment::Stretch);
 }
 
 export [[vui::compose]]

@@ -57,6 +57,7 @@ rstd-std = { version = "0.1.7" }
 rstd-json = { version = "0.1.7" }
 rstd-argparse = { version = "0.1.7" }
 rstd-log = { version = "0.1.7" }
+rstd-macro = { version = "0.1.21" }
 rstd-toml = { version = "0.1.7" }
 vvk = { version = "0.1.0" }
 ncrequest = { version = "0.2.1" }

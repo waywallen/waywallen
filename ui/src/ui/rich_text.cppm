@@ -122,12 +122,12 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
     auto format = typography.format();
     format.wrap = vui::TextWrap::WordOrCharacter;
     const auto plain = [&] {
-        return cx::text(text.as_str()).format(format).color(foreground).align_x(vui::Alignment::Stretch);
+        return mat::TextArgs { .value = rstd::move(text), .color = Some(vui::Color(foreground)), .style = Some(vui::TextFormatValue(format)) };
     };
     const auto value = text.as_str();
     const bool markup = value.contains("<"_str) || value.contains("&"_str);
     if (value.len() > usize(64 * 1024) || (source == RichTextSource::Html ? !markup : !web_start(value)))
-        return plain();
+        return mat::text(plain()).align_x(vui::Alignment::Stretch);
 
     const auto &theme = mat::current_theme();
     auto style = rstd::format("body{{margin:0;color:{};font-size:{}px;line-height:{}px;font-weight:{}}} "
@@ -144,7 +144,7 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
     });
     const auto &parsed = *cx::require(document.get());
     if (!parsed)
-        return plain();
+        return mat::text(plain()).align_x(vui::Alignment::Stretch);
 
     vui::RichTextOptions options;
     if (settings.interactive)

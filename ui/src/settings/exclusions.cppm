@@ -4,6 +4,7 @@ import :l10n.settings_exclusions;
 import :presentation.targets;
 import :settings.exclusions_model;
 import :settings.page_feed;
+import :ui.text;
 import rstd;
 import vui;
 import vui.material3;
@@ -13,7 +14,6 @@ using namespace rstd::literals;
 using rstd::rc::make_rc;
 using vui::Alignment;
 using vui::Color;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 
 namespace cx = vui::compose;
@@ -28,14 +28,8 @@ constexpr WindowExclusionType window_fields[] {
     WindowExclusionType::ApplicationId, WindowExclusionType::WindowTitle
 };
 
-auto label(String text, Role role, const mat::Theme &theme, Color color) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    return cx::text(text.as_str()).format(format).color(color);
-}
-
 auto inset(Scalar width, Scalar height) -> cx::Element {
-    return cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.width(width).height(height).hit_test_visible(false).build());
+    return cx::native(vui::LayoutKind::Leaf).modifier(cx::Modifier {}.size(width, height)).hit_test_visible(false);
 }
 
 [[vui::compose]] auto type_label(WindowExclusionType type) -> String {
@@ -70,16 +64,20 @@ auto exclusion_item(mat::ListItemArgs args, bool first, bool last, const mat::Th
     args.colors = Some(colors);
     args.shapes = Some(mat::ListItemShapes { shape, shape, shape, shape, Some(shape) });
     args.variant = mat::ListItemVariant::Baseline;
-    return mat::list_item(rstd::move(args)).layout({ .horizontal = Alignment::Stretch });
+    return mat::list_item(rstd::move(args)).align_x(Alignment::Stretch);
 }
 
 auto value_slot() -> mat::ListItemSlot {
     return mat::ListItemSlot { [](const mat::ListItemScope &scope) {
-        auto format = scope.text_style.view();
-        format.wrap = vui::TextWrap::WordOrCharacter;
-        format.max_lines = 3;
-        format.overflow = vui::TextOverflow::Ellipsis;
-        return cx::text(scope.headline()).format(format).color(scope.color);
+        return mat::text({
+            .value = String::make(scope.headline()),
+            .color = Some(vui::Color(scope.color)),
+            .modifier = cx::Modifier {}.then(cx::clear_and_set_semantics()),
+            .max_lines = Some(vui::Index(3)),
+            .overflow = Some(vui::TextOverflow::Ellipsis),
+            .wrap = Some(vui::TextWrap::WordOrCharacter),
+            .style = Some(vui::TextFormatValue(scope.text_style)),
+        });
     } };
 }
 
@@ -159,36 +157,29 @@ auto insert_exclusion(vui::state::Value<SettingsSnapshot::Ptr> settings, EditAct
         edit(rule_edit(true, bucket, String::make(text)));
         (void)(*model)->set_text(""_str);
     } };
-    auto input =
-        mat::text_field(
-            {
-                .model = model->clone(),
-                .placeholder = words::new_exclusion(),
-                .semantic_label = words::new_exclusion(),
-                .on_submit = Some(cx::TextFieldSubmitAction { [add](const vui::TextEditState &) {
-                    add();
-                } }),
-                .variant = mat::TextFieldVariant::Outlined,
-                .enabled = ready,
-                .input = { .propagate_escape = true },
-                .size = mat::TextFieldSize::ExtraSmall,
-                .trailing = Some(mat::TextFieldContent {
-                    [enabled, add] [[vui::compose]] (const mat::TextFieldContentScope &) {
-                        return mat::tooltip_box({
-                            .anchor = mat::icon_button({
-                                                           .label = words::add(),
-                                                           .on_click = add,
-                                                           .enabled = enabled,
-                                                           .size = mat::ButtonSize::ExtraSmall,
-                                                           .content = icons::slot(icons::check()),
-                                                       })
-                                          .height(40),
-                            .content = mat::TooltipContent { [](const mat::TooltipScope &) {
-                                return mat::plain_tooltip({ .label = words::add() });
-                            } },
-                        });
-                    } }),
+    auto input = mat::text_field({
+        .model = model->clone(),
+        .placeholder = words::new_exclusion(),
+        .semantic_label = words::new_exclusion(),
+        .on_submit = Some(cx::TextFieldSubmitAction { [add](const vui::TextEditState &) {
+            add();
+        } }),
+        .variant = mat::TextFieldVariant::Outlined,
+        .enabled = ready,
+        .input = { .propagate_escape = true },
+        .size = mat::TextFieldSize::ExtraSmall,
+        .trailing = Some(mat::TextFieldContent { [enabled, add] [[vui::compose]] (const mat::TextFieldContentScope &) {
+            return mat::icon_button({
+                .label = words::add(),
+                .on_click = add,
+                .enabled = enabled,
+                .size = mat::ButtonSize::ExtraSmall,
+                .modifier = cx::Modifier {}.height(40),
+                .tooltip = mat::label_tooltip(),
+                .content = icons::slot(icons::check()),
             });
+        } }),
+    });
     Vec<mat::ComboBoxItem> types;
     for (auto field : fields)
         types.push({ cx::Key { vui::Serial(field) }, type_label(field) });
@@ -206,16 +197,17 @@ auto insert_exclusion(vui::state::Value<SettingsSnapshot::Ptr> settings, EditAct
         .enabled = ready,
     });
     if (narrow)
-        return cx::Column {
-            rstd::move(picker).layout({ .horizontal = Alignment::Stretch }),
-            rstd::move(input).layout({ .horizontal = Alignment::Stretch }),
-        }
-            .layout({ .gap = 8, .horizontal = Alignment::Stretch });
-    return cx::Row {
-        rstd::move(input).weight(1),
-        rstd::move(picker).layout({ .width = Some(Scalar(180)), .vertical = Alignment::Center }),
-    }
-        .layout({ .gap = 8, .horizontal = Alignment::Stretch });
+        return cx::column({ .gap = 8 },
+                          {
+                              rstd::move(picker).align_x(Alignment::Stretch),
+                              rstd::move(input).align_x(Alignment::Stretch),
+                          })
+            .align_x(Alignment::Stretch);
+    return cx::row({ .gap = 8 }, [&](cx::RowScope &row) {
+               row.add(rstd::move(input).modifier(row.weight(1)));
+               row.add(rstd::move(picker).modifier(cx::Modifier {}.width(180)).align_y(Alignment::Center));
+           })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -227,7 +219,7 @@ auto stream_properties(const SettingsSnapshot::Ptr &view, usize index,
         if (!stream.value(field).is_empty())
             ++count;
     if (count == usize {})
-        return label(words::no_properties(), Role::BodyMedium, theme, theme.colors.on_surface_variant);
+        return wrapped_text(words::no_properties(), Role::BodyMedium, theme.colors.on_surface_variant);
     Vec<cx::Element> properties;
     for (auto field : playback_fields) {
         const auto value = stream.value(field);
@@ -253,28 +245,33 @@ auto stream_properties(const SettingsSnapshot::Ptr &view, usize index,
                                        at + usize(1) == count,
                                        theme));
     }
-    return cx::column(rstd::move(properties)).layout({ .gap = 2, .horizontal = Alignment::Stretch });
+    return cx::column({ .gap = 2 }, rstd::move(properties)).align_x(Alignment::Stretch);
 }
 }
 
 export [[vui::compose]]
 auto exclusion_link(String title, bool enabled, mat::ClickAction open, const mat::Theme &theme) -> cx::Element {
-    return exclusion_item({
-                              .headline = rstd::move(title),
-                              .on_click = open,
-                              .enabled = enabled,
-                              .trailing = Some(mat::ListItemSlot { [](const mat::ListItemScope &scope) {
-                                  return icons::render(icons::chevron_right(), scope.icon_size, scope.color);
-                              } }),
-                              .content = Some(mat::ListItemSlot { [ink = theme.typography.get(Role::LabelLarge)](const mat::ListItemScope &scope) {
-                                  auto format = ink.format();
-                                  format.wrap = vui::TextWrap::WordOrCharacter;
-                                  return cx::text(scope.headline()).format(format).color(scope.color);
-                              } }),
-                          },
-                          false,
-                          true,
-                          theme);
+    return exclusion_item(
+        {
+            .headline = rstd::move(title),
+            .on_click = open,
+            .enabled = enabled,
+            .trailing = Some(mat::ListItemSlot { [](const mat::ListItemScope &scope) {
+                return icons::render(icons::chevron_right(), scope.icon_size, scope.color);
+            } }),
+            .content = Some(mat::ListItemSlot { [](const mat::ListItemScope &scope) {
+                return mat::text({
+                    .value = String::make(scope.headline()),
+                    .role = Role::LabelLarge,
+                    .color = Some(vui::Color(scope.color)),
+                    .modifier = cx::Modifier {}.then(cx::clear_and_set_semantics()),
+                    .wrap = Some(vui::TextWrap::WordOrCharacter),
+                });
+            } }),
+        },
+        false,
+        true,
+        theme);
 }
 
 export [[vui::compose]]
@@ -289,7 +286,7 @@ auto window_exclusions_content(vui::state::Value<SettingsSnapshot::Ptr> settings
     Vec<cx::Element> entries;
     const auto count = view->exclusions.count();
     if (count == usize {}) {
-        entries.push(label(words::empty(), Role::BodyMedium, theme, theme.colors.on_surface_variant));
+        entries.push(wrapped_text(words::empty(), Role::BodyMedium, theme.colors.on_surface_variant));
     } else {
         for (unsigned index {}; index < 4; ++index) {
             const auto bucket = WindowExclusionBucket(index);
@@ -301,20 +298,22 @@ auto window_exclusions_content(vui::state::Value<SettingsSnapshot::Ptr> settings
         }
     }
     Vec<cx::Element> rows;
-    rows.push(label(words::help(), Role::BodySmall, theme, theme.colors.on_surface_variant).layout({ .horizontal = Alignment::Stretch }));
+    rows.push(
+        wrapped_text(words::help(), Role::BodySmall, theme.colors.on_surface_variant).align_x(Alignment::Stretch));
     rows.push(insert_exclusion(settings, edit, slice<WindowExclusionType>::from_array(window_fields), view->loaded, narrow));
-    rows.push(cx::Column { inset(0, 8), label(words::exclusions(), Role::TitleSmall, theme, theme.colors.on_surface_variant) });
-    rows.push(cx::column(rstd::move(entries)).layout({ .gap = 2, .horizontal = Alignment::Stretch }));
+    rows.push(cx::column(
+        { inset(0, 8), wrapped_text(words::exclusions(), Role::TitleSmall, theme.colors.on_surface_variant) }));
+    rows.push(cx::column({ .gap = 2 }, rstd::move(entries)).align_x(Alignment::Stretch));
     for (const auto &display : topology->displays) {
         if (display->unsupported_window_exclusions == u32 {})
             continue;
         const auto name = display->display_label();
-        rows.push(label(words::unsupported(name.as_str()), Role::BodySmall, theme, theme.colors.error)
-                      .layout({ .horizontal = Alignment::Stretch }));
+        rows.push(wrapped_text(words::unsupported(name.as_str()), Role::BodySmall, theme.colors.error)
+                      .align_x(Alignment::Stretch));
     }
     if (!view->error.is_empty())
-        rows.push(label(view->error.clone(), Role::BodyMedium, theme, theme.colors.error));
-    return cx::column(rstd::move(rows)).layout({ .gap = 16, .horizontal = Alignment::Stretch });
+        rows.push(wrapped_text(view->error.clone(), Role::BodyMedium, theme.colors.error));
+    return cx::column({ .gap = 16 }, rstd::move(rows)).align_x(Alignment::Stretch);
 }
 
 export [[vui::compose]]
@@ -326,10 +325,10 @@ auto playback_exclusions_content(vui::state::Value<SettingsSnapshot::Ptr> settin
     const bool ready = view->loaded && view->playback_exclusions_supported;
     const auto ink = theme.colors.on_surface_variant;
     Vec<cx::Element> rows;
-    rows.push(label(words::playback_help(), Role::BodyMedium, theme, theme.colors.on_surface));
-    rows.push(label(words::help(), Role::BodySmall, theme, ink));
+    rows.push(wrapped_text(words::playback_help(), Role::BodyMedium, theme.colors.on_surface));
+    rows.push(wrapped_text(words::help(), Role::BodySmall, ink));
     rows.push(insert_exclusion(settings, edit, slice<PlaybackField>::from_array(playback_fields), ready, narrow));
-    rows.push(label(words::exclusions(), Role::TitleSmall, theme, ink));
+    rows.push(wrapped_text(words::exclusions(), Role::TitleSmall, ink));
     Vec<cx::Element> entries;
     const auto count = view->playback_exclusions.count();
     for (auto field : playback_fields) {
@@ -345,37 +344,40 @@ auto playback_exclusions_content(vui::state::Value<SettingsSnapshot::Ptr> settin
         }
     }
     if (entries.is_empty())
-        rows.push(label(words::playback_empty(), Role::BodyMedium, theme, ink));
+        rows.push(wrapped_text(words::playback_empty(), Role::BodyMedium, ink));
     else
-        rows.push(cx::column(rstd::move(entries)).layout({ .gap = 2, .horizontal = Alignment::Stretch }));
+        rows.push(cx::column({ .gap = 2 }, rstd::move(entries)).align_x(Alignment::Stretch));
     if (!view->error.is_empty())
-        rows.push(label(view->error.clone(), Role::BodyMedium, theme, theme.colors.error));
+        rows.push(wrapped_text(view->error.clone(), Role::BodyMedium, theme.colors.error));
 
-    rows.push(cx::Row {
-        label(words::current_streams(), Role::TitleSmall, theme, ink).weight(1).align_y(Alignment::Center),
-        mat::icon_button({
-            .label = words::refresh(),
-            .on_click = refresh,
-            .enabled = ready && !view->playback_streams_loading,
-            .content = icons::slot(icons::refresh()),
-        }),
-    }
-                  .layout({ .horizontal = Alignment::Stretch }));
+    rows.push(cx::row([&](cx::RowScope &row) {
+                  row.add(wrapped_text(
+                      words::current_streams(),
+                      Role::TitleSmall,
+                      ink,
+                      row.weight(1).then(row.align(Alignment::Center))));
+                  row.add(mat::icon_button({
+                      .label = words::refresh(),
+                      .on_click = refresh,
+                      .enabled = ready && !view->playback_streams_loading,
+                      .content = icons::slot(icons::refresh()),
+                  }));
+              }).align_x(Alignment::Stretch));
     if (view->playback_streams_loading) {
-        rows.push(label(words::loading(), Role::BodyMedium, theme, ink));
+        rows.push(wrapped_text(words::loading(), Role::BodyMedium, ink));
     } else if (!view->playback_streams_available) {
-        rows.push(label(words::streams_unavailable(), Role::BodyMedium, theme, ink));
+        rows.push(wrapped_text(words::streams_unavailable(), Role::BodyMedium, ink));
         if (!view->playback_streams_error.is_empty())
-            rows.push(label(view->playback_streams_error.clone(), Role::BodySmall, theme, theme.colors.error));
+            rows.push(wrapped_text(view->playback_streams_error.clone(), Role::BodySmall, theme.colors.error));
     } else if (view->playback_streams->is_empty()) {
-        rows.push(label(words::no_streams(), Role::BodyMedium, theme, ink));
+        rows.push(wrapped_text(words::no_streams(), Role::BodyMedium, ink));
     } else {
-        rows.push(label(words::select_property(), Role::BodySmall, theme, ink));
+        rows.push(wrapped_text(words::select_property(), Role::BodySmall, ink));
         for (usize index {}; index < view->playback_streams->len(); ++index) {
             const auto stream = cx::group(cx::Key { index.to_primitive() });
             rows.push(stream_properties(view, index, edit, theme));
         }
     }
-    return cx::column(rstd::move(rows)).layout({ .gap = 16, .horizontal = Alignment::Stretch });
+    return cx::column({ .gap = 16 }, rstd::move(rows)).align_x(Alignment::Stretch);
 }
 }

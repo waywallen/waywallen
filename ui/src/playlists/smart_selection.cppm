@@ -104,13 +104,8 @@ export class PlaylistSmartSelection {
     auto clone() const -> PlaylistSmartSelection { return *this; }
 
     auto operator==(const PlaylistSmartSelection &other) const -> bool {
-        if (!Arc<Selection>::ptr_eq(context_, other.context_) || rules != other.rules ||
-            sorts_.len() != other.sorts_.len())
-            return false;
-        for (usize i; i < sorts_.len(); ++i)
-            if (sorts_[i] != other.sorts_[i])
-                return false;
-        return true;
+        return Arc<Selection>::ptr_eq(context_, other.context_) && rules == other.rules &&
+               sorts_ == other.sorts_;
     }
 
     auto sort() const -> PlaylistSmartSort {

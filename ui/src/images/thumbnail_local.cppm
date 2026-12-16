@@ -24,10 +24,10 @@ using rstd::sync::atomic::Ordering;
 
 namespace waywallen::vui_ui {
 namespace {
-auto reduced_thumbnail(const vui::DecodedImage &frame) -> bool {
+auto reduced_thumbnail(const vui::DecodedImage &frame, vui::Index extent) -> bool {
     return frame.intrinsic_width >= frame.image.width() && frame.intrinsic_height >= frame.image.height() &&
-           (frame.intrinsic_width > thumbnail_extent || frame.intrinsic_height > thumbnail_extent) &&
-           (frame.image.width() == thumbnail_extent || frame.image.height() == thumbnail_extent);
+           (frame.intrinsic_width > extent || frame.intrinsic_height > extent) &&
+           (frame.image.width() == extent || frame.image.height() == extent);
 }
 
 auto thumbnail_dimensions(const vui::DecodedImage &frame) -> Bytes {
@@ -59,7 +59,7 @@ auto read_local_frame(const licache::Snapshot &item, const vui::ImageDecodeSpec 
         return None();
     frame->intrinsic_width = dimension(0);
     frame->intrinsic_height = dimension(4);
-    if (!reduced_thumbnail(*frame))
+    if (!reduced_thumbnail(*frame, spec.max_width))
         return None();
     return rstd::move(frame).ok();
 }
@@ -104,12 +104,13 @@ class LocalThumbnailCache {
         Database disk;
         SmallStr key;
         u64 epoch;
+        vui::Index extent;
 
-        auto clone() const -> Source { return { shared.clone(), disk.clone(), key.clone(), epoch }; }
+        auto clone() const -> Source { return { shared.clone(), disk.clone(), key.clone(), epoch, extent }; }
         bool current() const { return epoch == shared->epoch.load(Ordering::Acquire); }
 
         void save(const vui::DecodedImage &frame, u64 generation) const {
-            if (!reduced_thumbnail(frame))
+            if (!reduced_thumbnail(frame, extent))
                 return;
             auto writes = shared->writes.lock().unwrap();
             writes->retain([](const JoinHandle<void> &job) {
@@ -132,7 +133,7 @@ class LocalThumbnailCache {
         }
 
         auto lookup(const vui::ImageDecodeSpec &spec, SharedAllocator working) const -> Lookup {
-            if (spec.max_width != thumbnail_extent || spec.max_height != thumbnail_extent ||
+            if (spec.max_width != extent || spec.max_height != extent ||
                 spec.cover || spec.allow_gif_first_frame || !current())
                 return {};
             auto found = disk.lookup(key);
@@ -215,11 +216,11 @@ class LocalThumbnailCache {
         start(Work::Open);
     }
 
-    auto lookup(ref<str> identity) const -> Option<Box<vui::AsyncImageSource::Lookup>> {
+    auto lookup(ref<str> identity, vui::Index extent) const -> Option<Box<vui::AsyncImageSource::Lookup>> {
         if (!disk_ || closing_ || paused_ || maximum_ == u32())
             return None();
-        auto name = rstd::format("jpeg-v1:{}:{}", thumbnail_extent, identity);
-        Source source { shared_.clone(), disk_->clone(), SmallStr::make_in(name.as_str(), disk_->allocator().clone()), shared_->epoch.load(Ordering::Acquire) };
+        auto name = rstd::format("jpeg-v1:{}:{}", extent, identity);
+        Source source { shared_.clone(), disk_->clone(), SmallStr::make_in(name.as_str(), disk_->allocator().clone()), shared_->epoch.load(Ordering::Acquire), extent };
         return Some(Box<vui::AsyncImageSource::Lookup>::make(
             [source = rstd::move(source)](const vui::ImageDecodeSpec &spec, SharedAllocator working) {
                 return source.lookup(spec, rstd::move(working));

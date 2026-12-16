@@ -43,8 +43,9 @@ export auto brand_logo(vui::Scalar extent) -> cx::Element {
     }();
     if (!picture)
         return {};
-    return cx::native(vui::LayoutKind::Leaf)
-        .style(vui::NodeStyleBuilder {}.width(extent).height(extent).hit_test_visible(false).build())
-        .behavior(LogoPainter { *picture });
+    return cx::native(vui::LayoutKind::Leaf,
+                      { .style = { .hit_test_visible = false },
+                        .modifier = cx::Modifier {}.size(extent, extent).then(LogoPainter { *picture }) },
+                      {});
 }
 } // namespace waywallen::vui_ui

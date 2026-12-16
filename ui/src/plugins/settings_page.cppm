@@ -7,6 +7,7 @@ import :plugins.settings_feed;
 import :status.feed;
 import :ui.rich_text;
 import :ui.window_insets;
+import :ui.text;
 import rstd;
 import vui;
 import vui.material3;
@@ -18,7 +19,6 @@ using rstd::cmp::max;
 using rstd::cmp::min;
 using vui::Alignment;
 using vui::Color;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -34,18 +34,11 @@ export struct PluginSettingsInputs {
     cx::Action<void()> reset, apply;
 };
 
-namespace {
-namespace tr = l10n::plugin_settings;
-using Role = mat::TypographyRole;
-using Edit = cx::Action<void(String)>;
-
-struct SettingSurface {
+struct [[pmacro::derive("rstd::PartialEq")]] SettingSurface {
     using Node = SettingSurface;
     Color color;
     vui::CornerRadii radii;
 
-    auto eq(const SettingSurface &other) const noexcept -> bool { return color == other.color && radii == other.radii; }
-    auto ne(const SettingSurface &other) const noexcept -> bool { return !eq(other); }
     auto create() const -> cx::ComposeResult<Node> { return Ok(*this); }
     auto update(Node &state, cx::BehaviorContext &) const -> cx::ComposeResult<empty> {
         state = *this;
@@ -59,24 +52,16 @@ struct SettingSurface {
     }
 };
 
-auto gap(Scalar width, Scalar height) -> cx::Element {
-    return cx::Stack {}.style(NodeStyleBuilder {}.width(width).height(height).hit_self(false).build());
-}
-
-auto text(String value, Role role, Color color, const mat::Theme &theme) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    return cx::text(value.as_str()).format(format).color(color);
-}
+namespace {
+namespace tr = l10n::plugin_settings;
+using Role = mat::TypographyRole;
+using Edit = cx::Action<void(String)>;
 
 [[vui::compose]] auto tooltip(cx::Element child, String value) -> cx::Element {
-    return mat::tooltip_box({
-        .anchor = rstd::move(child),
-        .options = { .hover_delay_ns = vui::Serial(300'000'000) },
-        .content = mat::TooltipContent { [value = rstd::move(value)](const mat::TooltipScope &) {
+    return rstd::move(child).modifier(
+        mat::tooltip_trigger(mat::TooltipContent { [value = rstd::move(value)](const mat::TooltipScope &) {
             return mat::plain_tooltip({ .label = value.clone() });
-        } },
-    });
+        } }));
 }
 
 [[vui::compose]] auto resolution_caption(RendererResolution preset) -> String {
@@ -168,23 +153,25 @@ auto wire_number(Scalar value, bool integer) -> String {
                                    Edit edit, const mat::Theme &theme) -> cx::Element {
     auto parsed = rstd::from_str<f64>(data.as_str());
     const auto value = parsed && parsed->is_finite() ? parsed->to_primitive() : range.minimum;
-    auto track =
-        mat::slider(
-            {
-                .label = caption.clone(),
-                .value = value,
-                .on_change = mat::ValueAction { [edit, integer = range.integer](Scalar number) {
-                    edit(wire_number(number, integer));
-                } },
-                .input = { .minimum = range.minimum,
-                           .maximum = range.maximum,
-                           .step = range.step,
-                           .keyboard_step = range.step },
-                .label_visibility = mat::SliderLabelVisibility::Never,
-                .enabled = enabled,
-            })
-            .weight(1);
-    return cx::Row { rstd::move(track), text(display_number(value, range.integer), Role::LabelMedium, theme.colors.on_surface_variant, theme).layout({ .vertical = Alignment::Center }) }.gap(8).layout({ .horizontal = Alignment::Stretch });
+    auto track = mat::slider({
+        .label = caption.clone(),
+        .value = value,
+        .on_change = mat::ValueAction { [edit, integer = range.integer](Scalar number) {
+            edit(wire_number(number, integer));
+        } },
+        .input = { .minimum = range.minimum,
+                   .maximum = range.maximum,
+                   .step = range.step,
+                   .keyboard_step = range.step },
+        .label_visibility = mat::SliderLabelVisibility::Never,
+        .enabled = enabled,
+    });
+    return cx::row([&](cx::RowScope &row) {
+               row.add(rstd::move(track).modifier(row.weight(1)));
+               row.add(wrapped_text(display_number(value, range.integer), Role::LabelMedium, theme.colors.on_surface_variant)
+                           .align_y(Alignment::Center));
+           })
+        .align_x(Alignment::Stretch);
 }
 
 auto numeric_text(ref<str> input, bool integer, bool positive) -> bool {
@@ -247,7 +234,7 @@ struct SettingText {
                                .input = { .propagate_escape = true },
                                .size = mat::TextFieldSize::ExtraSmall,
                            })
-        .layout({ .horizontal = Alignment::Stretch });
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]] auto render_field(PluginSettingsSnapshot::Ptr state, RendererSettingSchema::Ptr schema,
@@ -258,14 +245,14 @@ struct SettingText {
     auto value = state->value(field);
     switch (field.control) {
     case RendererSettingControl::Switch:
-        return cx::Row { mat::switch_control({
+        return cx::row({ mat::switch_control({
             .label = caption.clone(),
             .checked = value == "true"_str,
             .on_change = cx::Action<void(bool)> { [edit](bool checked) {
                 edit(checked ? "true"_Str : "false"_Str);
             } },
             .enabled = enabled,
-        }) };
+        }) });
     case RendererSettingControl::Slider:
         return slider_field(field.range, rstd::move(caption), String::make(value), enabled, edit, theme);
     case RendererSettingControl::Choice: {
@@ -277,25 +264,23 @@ struct SettingText {
                 selected = n;
             choices.push({ cx::Key { n.to_primitive() }, translations->translate(item.label, locale) });
         }
-        return mat::combo_box({
-                                  .label = caption.clone(),
-                                  .items = rstd::move(choices),
-                                  .selected = Some(cx::Key { selected.to_primitive() }),
-                                  .on_selected =
-                                      cx::Action<void(cx::Key)> {
-                                          [schema = schema.clone(), g, i, edit](cx::Key key) {
-                                              const auto &items =
-                                                  schema->groups[g].fields[i].choices;
-                                              for (usize n {}; n < items.len(); ++n)
-                                                  if (key == cx::Key { n.to_primitive() }) {
-                                                      edit(items[n].value.clone());
-                                                      return;
-                                                  }
-                                          } },
-                                  .enabled = enabled,
-                                  .show_label = false,
-                              })
-            .layout({ .horizontal = Alignment::Stretch });
+        return mat::combo_box(
+                   {
+                       .label = caption.clone(),
+                       .items = rstd::move(choices),
+                       .selected = Some(cx::Key { selected.to_primitive() }),
+                       .on_selected = cx::Action<void(cx::Key)> { [schema = schema.clone(), g, i, edit](cx::Key key) {
+                           const auto &items = schema->groups[g].fields[i].choices;
+                           for (usize n {}; n < items.len(); ++n)
+                               if (key == cx::Key { n.to_primitive() }) {
+                                   edit(items[n].value.clone());
+                                   return;
+                               }
+                       } },
+                       .enabled = enabled,
+                       .show_label = false,
+                   })
+            .align_x(Alignment::Stretch);
     }
     case RendererSettingControl::Resolution: {
         Vec<cx::Element> chips;
@@ -332,14 +317,16 @@ struct SettingText {
     const bool input = field.control == RendererSettingControl::Text || field.control == RendererSettingControl::Number;
     Vec<cx::Element> parts;
     if (!input || field.identity) {
-        auto heading = input ? gap(0, 0) : text(label.clone(), Role::LabelLarge, theme.colors.on_surface, theme);
         auto right = field.identity
                          ? tooltip(icons::render(icons::restart_alt(), 16, theme.colors.on_surface_variant), tr::restart())
                          : cx::Element {};
         if (input)
-            parts.push(cx::Row { rstd::move(right) }.layout({ .horizontal = Alignment::Stretch }));
+            parts.push(cx::row({ rstd::move(right) }).align_x(Alignment::Stretch));
         else
-            parts.push(cx::Row { rstd::move(heading).weight(1), rstd::move(right) }.gap(6).layout({ .horizontal = Alignment::Stretch }));
+            parts.push(cx::row([&](cx::RowScope &row) {
+                           row.add(wrapped_text(label.clone(), Role::LabelLarge, theme.colors.on_surface, row.weight(1)));
+                           row.add(rstd::move(right));
+                       }).align_x(Alignment::Stretch));
     }
     parts.push(render_field(state.clone(), schema.clone(), g, i, rstd::move(label), state->connected && state->loaded && !state->saving, Edit { [submit = inputs.edit, key = field.key.clone()](String value) {
                                 submit(key.as_str(), rstd::move(value));
@@ -352,7 +339,10 @@ struct SettingText {
         parts.push(rich_label(rstd::move(hint), theme.typography.get(Role::BodySmall), theme.colors.on_surface_variant, RichTextSource::AutoLink));
     const Scalar top = i == usize() ? 16 : 0;
     const Scalar bottom = i + usize(1) == group.fields.len() ? 16 : 0;
-    return cx::Column { gap(0, 8), cx::Row { gap(16, 0), cx::column(rstd::move(parts)).gap(4).weight(1), gap(16, 0) }.layout({ .horizontal = Alignment::Stretch }), gap(0, 8) }.layout({ .horizontal = Alignment::Stretch }).behavior(SettingSurface { theme.colors.surface_container, { top, top, bottom, bottom } });
+    auto background = SettingSurface { theme.colors.surface_container, { top, top, bottom, bottom } };
+    return cx::column({ .modifier = cx::Modifier {}.then(background).padding(vui::Insets { 16, 8, 16, 8 }), .gap = 4 },
+                      rstd::move(parts))
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]] auto setting_list(PluginSettingsSnapshot::Ptr state, StatusSnapshot::Ptr status,
@@ -360,7 +350,7 @@ struct SettingText {
                                    const PluginSettingsInputs &inputs, const mat::Theme &theme) -> cx::Element {
     Vec<cx::Element> group_rows;
     if (!state->error.is_empty())
-        group_rows.push(text(state->error.clone(), Role::BodySmall, theme.colors.error, theme));
+        group_rows.push(wrapped_text(state->error.clone(), Role::BodySmall, theme.colors.error));
     if (state->schema) {
         auto schema = state->schema->clone();
         for (usize g {}; g < schema->groups.len(); ++g) {
@@ -368,16 +358,20 @@ struct SettingText {
             auto title = translations->translate(group.label, locale);
             if (title.is_empty())
                 title = group.key.is_empty() ? tr::general() : group.key.clone();
-            group_rows.push(cx::Column { gap(0, 16), cx::Row { gap(4, 0), text(rstd::move(title), Role::TitleSmall, theme.colors.on_surface_variant, theme) }, gap(0, 6) });
+            group_rows.push(wrapped_text(rstd::move(title),
+                                         Role::TitleSmall,
+                                         theme.colors.on_surface_variant,
+                                         cx::Modifier {}.padding(vui::Insets { 4, 16, 0, 6 })));
             for (usize i {}; i < group.fields.len(); ++i) {
                 const auto id = cx::group(cx::Key { group.fields[i].key.as_str() });
                 group_rows.push(setting_row(state.clone(), schema.clone(), g, i, status.clone(), translations.clone(), locale, inputs, theme).key(cx::Key { group.fields[i].key.as_str() }));
             }
         }
     }
-    return cx::column(rstd::move(group_rows))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(2).build())
-        .modifier(cx::Modifier {}.padding(vui::Insets { 16, 4, 16, 24 }));
+    return cx::column(
+               { .modifier = cx::Modifier {}.padding(vui::Insets { 16, 4, 16, 24 }), .gap = 2 },
+               rstd::move(group_rows))
+        .align_x(Alignment::Stretch);
 }
 } // namespace
 
@@ -408,40 +402,41 @@ export [[vui::compose]] auto plugin_settings_overlay(Size viewport, const Plugin
                                   can_apply] [[vui::compose]] {
             const auto locale = cx::current_locale().message_locale;
             const auto scroll_ref = cx::node();
-            auto listing = cx::scroll_view(setting_list(state.clone(), status.clone(), translations.clone(), locale.as_str(), inputs, theme), { .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = true, .fit_height = !compact } }).reference(scroll_ref).weight(1);
-            listing = mat::with_top_app_bar_scroll(
-                          {
-                              .scroll_view = scroll_ref,
-                              .state = scroll,
-                              .on_change = mat::ClickAction { [scroll, overlap] {
-                                  (void)overlap.set(scroll.progress().overlap_fraction > 0);
-                              } },
-                              .content = mat::interactive_scrollbar({
-                                  .viewport = rstd::move(listing),
-                                  .scroll = scroll_ref,
-                              }),
-                          })
-                          .weight(1);
-            auto footer = cx::Row {
-                cx::Stack {}.weight(1),
-                mat::button({
-                    .label = tr::reset(),
-                    .on_click = inputs.reset,
-                    .enabled = can_reset,
-                    .variant = mat::ButtonVariant::Text,
-                }),
-                gap(8, 0),
-                mat::button({
-                    .label = tr::apply(),
-                    .on_click = inputs.apply,
-                    .enabled = can_apply,
-                    .variant = mat::ButtonVariant::Text,
-                }),
-            }
-                              .layout({ .horizontal = Alignment::Stretch })
-                              .modifier(cx::Modifier {}.padding(vui::Insets { 24, 12, 24, 16 }));
-            return cx::Column { rstd::move(listing), rstd::move(footer) }
-                .layout({ .horizontal = Alignment::Stretch, .vertical = Alignment::Stretch });
+            auto rows =
+                setting_list(state.clone(), status.clone(), translations.clone(), locale.as_str(), inputs, theme);
+            auto view = cx::scroll_view(rstd::move(rows),
+                                        { .motion = { .enabled = true, .synchronous_drag = true },
+                                          .viewport_layout = { .fit_width = true, .fit_height = !compact } })
+                            .reference(scroll_ref);
+            auto listing = mat::with_top_app_bar_scroll({
+                .scroll_view = scroll_ref,
+                .state = scroll,
+                .on_change = mat::ClickAction { [scroll, overlap] {
+                    (void)overlap.set(scroll.progress().overlap_fraction > 0);
+                } },
+                .content = mat::interactive_scrollbar({ .viewport = rstd::move(view), .scroll = scroll_ref }),
+            });
+            auto footer = cx::row({ .modifier = cx::Modifier {}.padding(vui::Insets { 24, 12, 24, 16 }),
+                                    .gap = 8,
+                                    .arrangement = vui::MainAxisArrangement::End },
+                                  { mat::button({
+                                        .label = tr::reset(),
+                                        .on_click = inputs.reset,
+                                        .enabled = can_reset,
+                                        .variant = mat::ButtonVariant::Text,
+                                    }),
+                                    mat::button({
+                                        .label = tr::apply(),
+                                        .on_click = inputs.apply,
+                                        .enabled = can_apply,
+                                        .variant = mat::ButtonVariant::Text,
+                                    }) });
+            return cx::column([&](cx::ColumnScope &page) {
+                       page.add(rstd::move(listing).modifier(page.weight(1)));
+                       page.add(rstd::move(footer).modifier(page.align(Alignment::Stretch)));
+                   })
+                .align_x(Alignment::Stretch)
+                .align_y(Alignment::Stretch);
         } },
     });
     auto header = mat::top_app_bar({

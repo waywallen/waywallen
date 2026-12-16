@@ -22,7 +22,6 @@ using namespace rstd::prelude;
 using namespace rstd::literals;
 using rstd::cmp::max;
 using vui::Alignment;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 using vui::Size;
 
@@ -38,14 +37,16 @@ constexpr Scalar inset = 16;
 constexpr Scalar preview_height = 200;
 
 auto detail_text(ref<str> value, const mat::Theme &theme, mat::TypographyRole role,
-                 bool secondary = false, vui::Index lines = 0) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    format.max_lines = lines;
-    if (lines)
-        format.overflow = vui::TextOverflow::Ellipsis;
-    return cx::text(value).format(format).color(secondary ? theme.colors.on_surface_variant
-                                                          : theme.colors.on_surface);
+                 bool secondary = false, vui::Index lines = 0, cx::Modifier modifier = {}) -> cx::Element {
+    return mat::text({
+        .value = String::make(value),
+        .role = role,
+        .color = Some(vui::Color(secondary ? theme.colors.on_surface_variant : theme.colors.on_surface)),
+        .modifier = rstd::move(modifier),
+        .max_lines = Some(lines),
+        .overflow = lines ? Some(vui::TextOverflow::Ellipsis) : None<vui::TextOverflow>(),
+        .wrap = Some(vui::TextWrap::WordOrCharacter),
+    });
 }
 
 auto open_action(cx::Action<void(ref<str>)> launch, String url) -> mat::ClickAction {
@@ -66,15 +67,10 @@ auto profile_avatar(DiscoverArtist::Ptr artist, ThumbnailStore *images, Scalar s
                            vui::ImageFit::Cover,
                            Some(Size { edge, edge }),
                            artist->avatar_headers.as_slice());
-    return cx::Stack { rstd::move(image) }.style(
-        NodeStyleBuilder {}
-            .width(edge)
-            .height(edge)
-            .vertical(Alignment::Center)
-            .background(theme.colors.surface_container_highest)
-            .clip({ true, { 0, 0, edge, edge }, edge * .5 })
-            .hit_test_visible(false)
-            .build());
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(edge, edge).clip(edge * .5).background(theme.colors.surface_container_highest),
+          .hit_test_visible = false },
+        { rstd::move(image) });
 }
 
 [[vui::compose]]
@@ -85,12 +81,19 @@ auto author_row(DiscoverArtist::Ptr artist, ThumbnailStore *images, Scalar scale
     const bool show_works = !artist->id.is_empty();
     const bool show_web = is_external_web_url(artist->url.as_str());
     const auto theme = mat::current_theme();
-    Vec<cx::Element> items;
-    if (!artist->avatar_url.is_empty())
-        items.push(profile_avatar(artist.clone(), images, scale, 32));
-    items.push(detail_text(l10n::discover::by_author(artist->name.as_str()).as_str(), theme, mat::TypographyRole::BodyMedium, true).style(NodeStyleBuilder {}.vertical(Alignment::Center).build()).weight(1));
-    auto row = cx::row(rstd::move(items))
-                   .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(8).build());
+    auto row = cx::row({ .gap = 8, .vertical = Some(Alignment::Center) }, [&](cx::RowScope &items) {
+                   if (!artist->avatar_url.is_empty())
+                       items.add(profile_avatar(artist.clone(), images, scale, 32));
+                   auto modifier = items.weight(1);
+                   if (show_works || show_web)
+                       modifier = rstd::move(modifier).then(cx::clear_and_set_semantics());
+                   items.add(detail_text(l10n::discover::by_author(artist->name.as_str()).as_str(),
+                                         theme,
+                                         mat::TypographyRole::BodyMedium,
+                                         true,
+                                         0,
+                                         rstd::move(modifier)));
+               }).align_x(Alignment::Stretch);
     if (!show_works && !show_web)
         return row;
     auto click = show_works ? mat::ClickAction { [artist = artist.clone(), open = actions.open_artist] {
@@ -118,12 +121,8 @@ auto detail_surface(Size size, DiscoverDetail::Ptr detail, ThumbnailStore *image
     auto preview = thumbnail(images, row.preview_request, {}, vui::ImageFit::Contain, Some(Size { inner, preview_height }));
     auto title = row.title.is_empty() ? labels::untitled() : row.title.clone();
     auto body = cx::elements({
-        cx::Stack { rstd::move(preview) }.style(
-            NodeStyleBuilder {}
-                .width(inner)
-                .height(preview_height)
-                .clip({ true, { 0, 0, inner, preview_height }, theme.shapes.extra_small.radii.top_left })
-                .build()),
+        cx::stack({ .modifier = cx::Modifier {}.size(inner, preview_height).clip(theme.shapes.extra_small.radii.top_left) },
+                  { rstd::move(preview) }),
         detail_text(title.as_str(), theme, mat::TypographyRole::TitleLarge, false, 2),
     });
 
@@ -140,22 +139,18 @@ auto detail_surface(Size size, DiscoverDetail::Ptr detail, ThumbnailStore *image
                           ? cx::read(actions.labels->renderers)
                                 ->type_label(row.wp_type.as_str(), *translations, locale.as_str())
                           : detail_type_label(row.wp_type.as_str());
-    body.push(cx::Row {
-        detail_text(type.as_str(), theme, mat::TypographyRole::LabelLarge, true, 1)
-            .style(NodeStyleBuilder {}.min_width(0).vertical(Alignment::Center).build())
-            .weight(1),
-        detail_action_bar(rstd::move(items)),
-    }
-                  .gap(8));
+    body.push(cx::row({ .gap = 8 }, [&](cx::RowScope &line) {
+        line.add(detail_text(type.as_str(), theme, mat::TypographyRole::LabelLarge, true, 1, line.weight(1).then(line.align(Alignment::Center))));
+        line.add(detail_action_bar(rstd::move(items)));
+    }));
     if (detail->author)
         body.push(author_row((*detail->author).clone(), images, scale, actions));
 
     Vec<cx::Element> captions, values;
     auto metadata = [&](String caption, String value) {
-        captions.push(detail_text(caption.as_str(), theme, mat::TypographyRole::LabelMedium, true, 1)
-                          .style(NodeStyleBuilder {}.height(20).build()));
-        values.push(detail_text(value.as_str(), theme, mat::TypographyRole::BodyMedium, false, 1)
-                        .style(NodeStyleBuilder {}.height(20).build()));
+        auto height = cx::Modifier {}.height(20);
+        captions.push(detail_text(caption.as_str(), theme, mat::TypographyRole::LabelMedium, true, 1, height));
+        values.push(detail_text(value.as_str(), theme, mat::TypographyRole::BodyMedium, false, 1, height));
     };
     if (detail->detail_width != u32() && detail->detail_height != u32())
         metadata(remote::resolution(), rstd::format("{}×{}", detail->detail_width, detail->detail_height));
@@ -163,9 +158,10 @@ auto detail_surface(Size size, DiscoverDetail::Ptr detail, ThumbnailStore *image
         !reported.is_empty())
         metadata(remote::info_size(), rstd::move(reported));
     if (!captions.is_empty())
-        body.push(cx::Row { cx::column(rstd::move(captions)).gap(4),
-                            cx::column(rstd::move(values)).gap(4).weight(1) }
-                      .gap(12));
+        body.push(cx::row({ .gap = 12 }, [&](cx::RowScope &line) {
+            line.add(cx::column({ .gap = 4 }, rstd::move(captions)));
+            line.add(cx::column({ .modifier = line.weight(1), .gap = 4 }, rstd::move(values)));
+        }));
     if (!detail->fields.is_empty())
         body.push(remote_detail_fields(detail.clone(), translations.clone(), actions.open_link));
     if (!detail->tags.is_empty()) {
@@ -179,19 +175,16 @@ auto detail_surface(Size size, DiscoverDetail::Ptr detail, ThumbnailStore *image
     }
     if (detail->loading || !detail->description.is_empty()) {
         auto description = detail->loading ? l10n::discover::detail_loading() : detail->description.clone();
-        body.push(cx::Column {
-            mat::list_item_divider(),
-            detail_text(remote::info_description().as_str(), theme, mat::TypographyRole::LabelLarge, true),
-            detail_text(description.as_str(), theme, mat::TypographyRole::BodyMedium),
-        }
-                      .gap(4));
+        body.push(cx::column({ .gap = 4 }, {
+                                               mat::list_item_divider(),
+                                               detail_text(remote::info_description().as_str(), theme, mat::TypographyRole::LabelLarge, true),
+                                               detail_text(description.as_str(), theme, mat::TypographyRole::BodyMedium),
+                                           }));
     }
-    auto content = cx::Column {
-        cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.height(4).hit_test_visible(false).build()),
-        cx::column(rstd::move(body)).style(NodeStyleBuilder {}.width(inner).horizontal(Alignment::Center).gap(12).build()),
-        cx::native(vui::LayoutKind::Leaf).style(NodeStyleBuilder {}.height(8).hit_test_visible(false).build()),
-    }
-                       .style(NodeStyleBuilder {}.width(size.width).build());
+    auto content = cx::column(
+        { .modifier = cx::Modifier {}.width(size.width).padding(vui::Insets { 0, 4, 0, 8 }),
+          .horizontal = Some(Alignment::Center) },
+        { cx::column({ .modifier = cx::Modifier {}.width(inner), .gap = 12 }, rstd::move(body)) });
     const bool actionable =
         actions.acquisition &&
         actions.acquisition->source->acquisition != AcquisitionCapability::None &&
@@ -199,19 +192,16 @@ auto detail_surface(Size size, DiscoverDetail::Ptr detail, ThumbnailStore *image
     const auto scroll_ref = cx::node();
     auto scroll = cx::scroll_view(rstd::move(content), { .motion = { .enabled = true, .synchronous_drag = true }, .viewport_layout = { .fit_width = true } })
                       .reference(scroll_ref)
-                      .style(NodeStyleBuilder {}.width(size.width).vertical(Alignment::Stretch).build());
-    auto surface = NodeStyleBuilder {}.height(size.height).width(size.width).build();
-    auto scroll_region = mat::interactive_scrollbar({
-        .viewport = rstd::move(scroll),
-        .scroll = scroll_ref,
+                      .align_y(Alignment::Stretch);
+    return cx::column({ .modifier = cx::Modifier {}.size(size) }, [&](cx::ColumnScope &surface) {
+        surface.add(mat::interactive_scrollbar({
+            .viewport = rstd::move(scroll),
+            .scroll = scroll_ref,
+            .modifier = surface.weight(1).width(size.width),
+        }));
+        if (actionable)
+            surface.add(acquisition_view(size.width, (*detail->row).clone(), actions.acquisition));
     });
-    if (!actionable)
-        return cx::Column { rstd::move(scroll_region).weight(1) }.style(surface);
-    return cx::Column {
-        rstd::move(scroll_region).weight(1),
-        acquisition_view(size.width, (*detail->row).clone(), actions.acquisition),
-    }
-        .style(surface);
 }
 } // namespace
 
@@ -229,7 +219,8 @@ auto discover_detail_content(DiscoverDetail::Ptr detail, ThumbnailStore *images,
                                         return cx::Element {};
                                     return detail_surface(viewport, detail.clone(), images, scale, actions);
                                 })
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).vertical(Alignment::Stretch).build());
+        .align_x(Alignment::Stretch)
+        .align_y(Alignment::Stretch);
 }
 
 auto discover_artist_heading(ref<str> source, DiscoverArtist::Ptr artist, ThumbnailStore *images,
@@ -237,32 +228,23 @@ auto discover_artist_heading(ref<str> source, DiscoverArtist::Ptr artist, Thumbn
     if (!artist)
         return {};
     const auto theme = mat::current_theme();
-    auto content = cx::elements({});
-    if (!artist->avatar_url.is_empty())
-        content.push(profile_avatar(artist.clone(), images, scale, 56));
-    auto labels = cx::elements({ detail_text(artist->name.as_str(), theme, mat::TypographyRole::HeadlineSmall) });
-    if (!source.is_empty())
-        labels.push(detail_text(source, theme, mat::TypographyRole::BodyMedium, true));
-    content.push(cx::column(rstd::move(labels))
-                     .style(NodeStyleBuilder {}.min_width(0).vertical(Alignment::Center).gap(4).build())
-                     .weight(1));
-    if (is_external_web_url(artist->url.as_str())) {
-        auto web_caption = l10n::library::detail_web();
-        auto web_button = mat::icon_button({
-            .label = web_caption.clone(),
-            .on_click = open_action(open_link, artist->url.clone()),
-            .content = icons::slot(icons::open_in_new()),
-        });
-        content.push(mat::tooltip_box(
-                         {
-                             .anchor = rstd::move(web_button),
-                             .content = mat::TooltipContent { [caption = rstd::move(web_caption)](
-                                                                  const mat::TooltipScope &) {
-                                 return mat::plain_tooltip({ .label = caption.clone() });
-                             } },
-                         })
-                         .style(NodeStyleBuilder {}.vertical(Alignment::Center).build()));
-    }
-    return cx::row(rstd::move(content)).style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).padding(16).gap(16).build());
+    return cx::row({ .modifier = cx::Modifier {}.padding(16), .gap = 16, .vertical = Some(Alignment::Center) },
+                   [&](cx::RowScope &row) {
+                       if (!artist->avatar_url.is_empty())
+                           row.add(profile_avatar(artist.clone(), images, scale, 56));
+                       auto labels = cx::elements({ detail_text(artist->name.as_str(), theme, mat::TypographyRole::HeadlineSmall) });
+                       if (!source.is_empty())
+                           labels.push(detail_text(source, theme, mat::TypographyRole::BodyMedium, true));
+                       row.add(cx::column({ .modifier = row.weight(1), .gap = 4 }, rstd::move(labels)));
+                       if (is_external_web_url(artist->url.as_str())) {
+                           row.add(mat::icon_button({
+                               .label = l10n::library::detail_web(),
+                               .on_click = open_action(open_link, artist->url.clone()),
+                               .tooltip = mat::label_tooltip(),
+                               .content = icons::slot(icons::open_in_new()),
+                           }));
+                       }
+                   })
+        .align_x(Alignment::Stretch);
 }
 } // namespace waywallen::vui_ui

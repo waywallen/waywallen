@@ -8,6 +8,7 @@ import :library.detail_presets;
 import :library.detail_properties_model;
 import :library.detail_property_divider;
 import :ui.rich_text;
+import :ui.text;
 import rstd;
 import vui;
 import vui.material3;
@@ -19,7 +20,6 @@ using rstd::cmp::min;
 using rstd::rc::Rc;
 using vui::Alignment;
 using vui::Color;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 namespace cx = vui::compose;
 namespace mat = vui::material3;
@@ -30,12 +30,6 @@ namespace words = l10n::detail_properties;
 using Role = mat::TypographyRole;
 using Edit = cx::Action<void(WallpaperPropertyEdit)>;
 using Set = cx::Action<void(String)>;
-
-auto label(String text, Role role, Color color, const mat::Theme &theme) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = vui::TextWrap::WordOrCharacter;
-    return cx::text(text.as_str()).format(format).color(color);
-}
 
 auto property_caption(const WallpaperProperty &row, const PluginTranslations &translations, ref<str> locale) -> String {
     if (!row.label.is_empty())
@@ -55,15 +49,6 @@ auto property_caption(const WallpaperProperty &row, const PluginTranslations &tr
     }
 }
 
-auto tooltip(cx::Element target, String text) -> cx::Element {
-    return mat::tooltip_box({
-        .anchor = rstd::move(target),
-        .content = mat::TooltipContent { [text = rstd::move(text)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = text.clone() });
-        } },
-    });
-}
-
 [[vui::compose]]
 auto section_header(WallpaperPropertyProjection::Ptr model, bool builtin, bool enabled, Edit edit,
                     cx::Element presets, const mat::Theme &theme) -> cx::Element {
@@ -76,7 +61,7 @@ auto section_header(WallpaperPropertyProjection::Ptr model, bool builtin, bool e
         }
     auto reset_text = words::reset_to_defaults();
     auto reset = mat::icon_button({
-        .label = reset_text.clone(),
+        .label = rstd::move(reset_text),
         .on_click = mat::ClickAction { [model = model.clone(), builtin, edit] {
             for (const auto &row : model->schema->rows)
                 if ((row.builtin != BuiltinProperty::None) == builtin && model->changed(row))
@@ -84,21 +69,19 @@ auto section_header(WallpaperPropertyProjection::Ptr model, bool builtin, bool e
         } },
         .enabled = enabled && changed,
         .size = mat::ButtonSize::ExtraSmall,
+        .tooltip = mat::label_tooltip(),
         .content = icons::slot(icons::restart_alt()),
     });
-    return cx::Column {
-        cx::Column { cx::Stack {}.style(NodeStyleBuilder {}.height(4).build()),
-                     mat::list_item_divider().layout({ .horizontal = Alignment::Stretch }) }
-            .layout({ .horizontal = Alignment::Stretch }),
-        cx::Row {
-            label(rstd::move(caption), Role::LabelLarge, theme.colors.on_surface_variant, theme).weight(1),
-            rstd::move(presets),
-            tooltip(rstd::move(reset), rstd::move(reset_text)),
-        }
-            .layout({ .gap = 4, .horizontal = Alignment::Stretch })
-            .cross_axis_alignment(Alignment::Center),
-    }
-        .layout({ .gap = 4, .horizontal = Alignment::Stretch });
+    auto header = cx::row({ .gap = 4, .vertical = Some(Alignment::Center) }, [&](cx::RowScope &row) {
+        row.add(wrapped_text(rstd::move(caption), Role::LabelLarge, theme.colors.on_surface_variant, row.weight(1)));
+        row.add(rstd::move(presets));
+        row.add(rstd::move(reset));
+    });
+    return cx::column({ .modifier = cx::Modifier {}.padding(vui::Insets { 0, 4, 0, 0 }),
+                        .gap = 4,
+                        .horizontal = Some(Alignment::Stretch) },
+                      { mat::list_item_divider(), rstd::move(header) })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -109,32 +92,30 @@ auto group_header(String caption, bool expanded, mat::ClickAction toggle, const 
     auto colors = mat::list_item_colors(theme);
     colors.normal.container = theme.colors.surface_container;
     auto typography = theme.typography.get(Role::LabelLarge);
-    return mat::list_item(
-               {
-                   .headline = caption.clone(),
-                   .state_description = expanded ? words::expanded() : words::collapsed(),
-                   .on_click = toggle,
-                   .padding = Some(vui::Insets { 8, 6, 8, 6 }),
-                   .colors = Some(colors),
-                   .shapes = Some(shape),
-                   .trailing = Some(mat::ListItemSlot { [expanded](
-                                                            const mat::ListItemScope &scope) {
-                       return icons::render(
-                           expanded ? icons::expand_less() : icons::expand_more(),
-                           20,
-                           scope.color);
-                   } }),
-                   .content = Some(mat::ListItemSlot { [typography, images, caption = rstd::move(caption)](
-                                                           const mat::ListItemScope &scope) {
-                       return rich_label(
-                           caption.clone(),
-                           typography,
-                           scope.color,
-                           RichTextSource::Html,
-                           { .interactive = false, .remote_images = images });
-                   } }),
-               })
-        .layout({ .min_height = 40, .horizontal = Alignment::Stretch });
+    return mat::list_item({
+                              .headline = caption.clone(),
+                              .state_description = expanded ? words::expanded() : words::collapsed(),
+                              .on_click = toggle,
+                              .padding = Some(vui::Insets { 8, 6, 8, 6 }),
+                              .colors = Some(colors),
+                              .shapes = Some(shape),
+                              .trailing = Some(mat::ListItemSlot { [expanded](const mat::ListItemScope &scope) {
+                                  return icons::render(
+                                      expanded ? icons::expand_less() : icons::expand_more(),
+                                      20,
+                                      scope.color);
+                              } }),
+                              .content = Some(mat::ListItemSlot {
+                                  [typography, images, caption = rstd::move(caption)](const mat::ListItemScope &scope) {
+                                      return rich_label(caption.clone(),
+                                                        typography,
+                                                        scope.color,
+                                                        RichTextSource::Html,
+                                                        { .interactive = false, .remote_images = images });
+                                  } }),
+                          })
+        .min_height(40)
+        .align_x(Alignment::Stretch);
 }
 
 auto fixed_number(f64 value, int precision) -> String {
@@ -186,13 +167,13 @@ auto slider(String caption, ref<str> value, f64 from, f64 to, f64 step, int prec
     const bool valid_value = parsed && parsed->is_finite();
     const auto color = theme.colors.on_surface_variant;
     if (!from.is_finite() || !to.is_finite())
-        return label(valid_value ? display(*parsed) : String::make(value), Role::BodySmall, color, theme);
+        return wrapped_text(valid_value ? display(*parsed) : String::make(value), Role::BodySmall, color);
 
     const auto lo = min(from, to), hi = max(from, to);
     const auto current = valid_value ? max(lo, min(hi, f64(*parsed))) : lo;
     const auto span = hi - lo;
     if (span == f64(0) || !span.is_finite())
-        return label(display(current), Role::BodySmall, color, theme);
+        return wrapped_text(display(current), Role::BodySmall, color);
 
     const auto increment = step.is_finite() && step > f64(0) ? min(step, span) : f64(0);
     const auto continuous_key_step = span / f64(100);
@@ -216,15 +197,19 @@ auto slider(String caption, ref<str> value, f64 from, f64 to, f64 step, int prec
     auto minimum = display(lo);
     auto maximum = display(hi);
     const auto &reserved = minimum.len() > maximum.len() ? minimum : maximum;
-    auto number = cx::Stack {
-        label(reserved.clone(), Role::BodySmall, color, theme)
-            .style(NodeStyleBuilder {}.opacity(0).build()),
-        label(display(current), Role::BodySmall, color, theme)
-            .layout({ .horizontal = Alignment::End }),
-    }
-                      .layout({ .vertical = Alignment::Center });
-    return cx::Row { rstd::move(scale).weight(1), rstd::move(number) }
-        .layout({ .gap = 8, .horizontal = Alignment::Stretch });
+    auto number = cx::stack({
+        wrapped_text(
+            reserved.clone(),
+            Role::BodySmall,
+            { 0, 0, 0, 0 },
+            cx::Modifier {}.then(cx::clear_and_set_semantics())),
+        wrapped_text(display(current), Role::BodySmall, color).align_x(Alignment::End),
+    });
+    return cx::row({ .gap = 8 }, [&](cx::RowScope &row) {
+               row.add(rstd::move(scale).modifier(row.weight(1)));
+               row.add(rstd::move(number).modifier(row.align(Alignment::Center)));
+           })
+        .align_x(Alignment::Stretch);
 }
 
 struct PropertyDraft {
@@ -264,32 +249,31 @@ auto text_input(String caption, String value, u64 revision, bool enabled, Set se
         if (text != value.as_str())
             set(String::make(text));
     } };
-    return mat::text_field({
-                               .model = local->field.clone(),
-                               .semantic_label = rstd::move(caption),
-                               .on_submit = Some(
-                                   cx::TextFieldSubmitAction { [submit](const vui::TextEditState &) {
-                                       submit();
-                                   } }),
-                               .variant = mat::TextFieldVariant::Outlined,
-                               .enabled = enabled,
-                               .input = { .propagate_escape = true },
-                               .size = mat::TextFieldSize::ExtraSmall,
-                               .trailing = Some(mat::TextFieldContent {
-                                   [dirty, submit](const mat::TextFieldContentScope &scope) {
-                                       auto apply = words::apply();
-                                       auto button = mat::icon_button({
-                                                                          .label = apply.clone(),
-                                                                          .on_click = submit,
-                                                                          .enabled = scope.enabled && dirty,
-                                                                          .size = mat::ButtonSize::ExtraSmall,
-                                                                          .content = icons::slot(icons::check()),
-                                                                      })
-                                                         .height(40);
-                                       return tooltip(rstd::move(button), rstd::move(apply));
-                                   } }),
-                           })
-        .layout({ .horizontal = Alignment::Stretch });
+    return mat::text_field(
+               {
+                   .model = local->field.clone(),
+                   .semantic_label = rstd::move(caption),
+                   .on_submit = Some(cx::TextFieldSubmitAction { [submit](const vui::TextEditState &) {
+                       submit();
+                   } }),
+                   .variant = mat::TextFieldVariant::Outlined,
+                   .enabled = enabled,
+                   .input = { .propagate_escape = true },
+                   .size = mat::TextFieldSize::ExtraSmall,
+                   .trailing = Some(mat::TextFieldContent { [dirty, submit](const mat::TextFieldContentScope &scope) {
+                       auto apply = words::apply();
+                       return mat::icon_button({
+                           .label = rstd::move(apply),
+                           .on_click = submit,
+                           .enabled = scope.enabled && dirty,
+                           .size = mat::ButtonSize::ExtraSmall,
+                           .modifier = cx::Modifier {}.height(40),
+                           .tooltip = mat::label_tooltip(),
+                           .content = icons::slot(icons::check()),
+                       });
+                   } }),
+               })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -306,10 +290,10 @@ auto property_image(ThumbnailStore *images, ref<str> path, bool fit, Scalar widt
                                   return rstd::move(artwork).hit_test_visible(false);
                               const auto w = fit ? width : min(width, natural_width);
                               const auto h = w * natural_height / natural_width;
-                              return cx::Stack { rstd::move(artwork).width(w).height(h).align_x(Alignment::Center) }
-                                  .layout({ .horizontal = Alignment::Stretch })
-                                  .modifier(cx::Modifier {}.padding(vui::Insets { 0, 10, 0, 10 }))
-                                  .hit_test_visible(false);
+                              return cx::stack({ .modifier = cx::Modifier {}.padding(vui::Insets { 0, 10, 0, 10 }),
+                                                 .hit_test_visible = false },
+                                               { rstd::move(artwork).width(w).height(h).align_x(Alignment::Center) })
+                                  .align_x(Alignment::Stretch);
                           } });
 }
 
@@ -351,26 +335,24 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
             }
             choices.push({ cx::Key { vui::Serial(i.to_primitive()) }, translations->translate(item.label, locale) });
         }
-        editor =
-            mat::combo_box(
-                {
-                    .label = rstd::move(caption),
-                    .items = rstd::move(choices),
-                    .selected = Some(cx::Key { vui::Serial(selected.to_primitive()) }),
-                    .on_selected = cx::Action<void(cx::Key)> { [set, model = model.clone(), index](
-                                                                   cx::Key which) {
-                        const auto &choices = model->schema->rows[index].choices;
-                        for (usize i; i < choices.len(); ++i)
-                            if (which == cx::Key { vui::Serial(i.to_primitive()) }) {
-                                set(choices[i].wire.clone());
-                                return;
-                            }
-                    } },
-                    .enabled = enabled,
-                    .max_popup_height = Some(Scalar(320)),
-                    .show_label = false,
-                })
-                .layout({ .horizontal = Alignment::Stretch });
+        editor = mat::combo_box(
+                     {
+                         .label = rstd::move(caption),
+                         .items = rstd::move(choices),
+                         .selected = Some(cx::Key { vui::Serial(selected.to_primitive()) }),
+                         .on_selected = cx::Action<void(cx::Key)> { [set, model = model.clone(), index](cx::Key which) {
+                             const auto &choices = model->schema->rows[index].choices;
+                             for (usize i; i < choices.len(); ++i)
+                                 if (which == cx::Key { vui::Serial(i.to_primitive()) }) {
+                                     set(choices[i].wire.clone());
+                                     return;
+                                 }
+                         } },
+                         .enabled = enabled,
+                         .max_popup_height = Some(Scalar(320)),
+                         .show_label = false,
+                     })
+                     .align_x(Alignment::Stretch);
         break;
     }
     case WallpaperPropertyKind::String:
@@ -379,31 +361,27 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
     case WallpaperPropertyKind::Color: {
         const auto color = WallpaperPropertyColor::from_wire(current);
         const auto initial = mat::argb_from_rgba(color.red, color.green, color.blue, color.alpha);
-        editor =
-            cx::Stack {
-                mat::color_wheel_picker_button({
-                    .title = rstd::move(caption),
-                    .value = initial,
-                    .on_change =
-                        mat::ColorPickerChange {
-                            [set, initial, enabled, alpha = color.has_alpha](mat::Argb next) {
-                                if (!enabled || next == initial)
-                                    return;
-                                set(WallpaperPropertyColor { mat::red_from_argb(next),
-                                                             mat::green_from_argb(next),
-                                                             mat::blue_from_argb(next),
-                                                             mat::alpha_from_argb(next),
-                                                             alpha }
-                                        .to_wire());
-                            } },
-                    .options = { .supports_alpha = color.has_alpha },
-                })
-            }
-                .style(NodeStyleBuilder {}.enabled(enabled).horizontal(Alignment::Start).build());
+        editor = cx::native(vui::LayoutKind::Stack,
+                            { .style = { .enabled = enabled } },
+                            cx::elements({ mat::color_wheel_picker_button({
+                                .title = rstd::move(caption),
+                                .value = initial,
+                                .on_change = mat::ColorPickerChange { [set, initial, enabled, alpha = color.has_alpha](mat::Argb next) {
+                                    if (!enabled || next == initial)
+                                        return;
+                                    set(WallpaperPropertyColor { mat::red_from_argb(next),
+                                                                 mat::green_from_argb(next),
+                                                                 mat::blue_from_argb(next),
+                                                                 mat::alpha_from_argb(next),
+                                                                 alpha }
+                                            .to_wire());
+                                } },
+                                .options = { .supports_alpha = color.has_alpha },
+                            }) }));
         break;
     }
     case WallpaperPropertyKind::Unsupported:
-        editor = label(words::unsupported(row.type.as_str()), Role::BodySmall, theme.colors.on_surface_variant, theme);
+        editor = wrapped_text(words::unsupported(row.type.as_str()), Role::BodySmall, theme.colors.on_surface_variant);
         break;
     case WallpaperPropertyKind::Text:
     case WallpaperPropertyKind::Group:
@@ -412,7 +390,7 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
     case WallpaperPropertyKind::Divider:
         break;
     }
-    return cx::Column { rstd::move(name), rstd::move(editor) }.layout({ .gap = 2, .horizontal = Alignment::Stretch });
+    return cx::column({ .gap = 2 }, { rstd::move(name), rstd::move(editor) }).align_x(Alignment::Stretch);
 }
 } // namespace
 
@@ -476,6 +454,6 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
             children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision, enabled, edit, theme, images));
         }
     }
-    return cx::column(rstd::move(children)).layout({ .gap = 2, .horizontal = Alignment::Stretch });
+    return cx::column({ .gap = 2 }, rstd::move(children)).align_x(Alignment::Stretch);
 }
 } // namespace waywallen::vui_ui

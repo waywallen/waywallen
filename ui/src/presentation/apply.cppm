@@ -62,15 +62,7 @@ struct StoppedPlaylist {
         return { id, name.clone(), display_ids.clone(), all_displays };
     }
 
-    bool operator==(const StoppedPlaylist &other) const {
-        if (id != other.id || name != other.name || all_displays != other.all_displays ||
-            display_ids.len() != other.display_ids.len())
-            return false;
-        for (usize i; i < display_ids.len(); ++i)
-            if (display_ids[i] != other.display_ids[i])
-                return false;
-        return true;
-    }
+    bool operator==(const StoppedPlaylist &) const = default;
 };
 
 struct ApplyView {
@@ -82,17 +74,7 @@ struct ApplyView {
     String renderer_id;
     String portal_uri;
 
-    bool operator==(const ApplyView &other) const {
-        if (wallpaper_id != other.wallpaper_id || phase != other.phase || error != other.error ||
-            portal != other.portal || renderer_id != other.renderer_id ||
-            portal_uri != other.portal_uri ||
-            stopped_playlists.len() != other.stopped_playlists.len())
-            return false;
-        for (usize i; i < stopped_playlists.len(); ++i)
-            if (stopped_playlists[i] != other.stopped_playlists[i])
-                return false;
-        return true;
-    }
+    bool operator==(const ApplyView &) const = default;
 };
 
 class ApplyFeed {

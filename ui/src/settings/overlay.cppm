@@ -32,7 +32,7 @@ export struct SettingsOverlayInputs {
     cx::Action<void(ref<str>)> open_log;
     vui::state::Value<TargetSnapshot::Ptr> exclusion_targets;
     vui::state::Value<ImageCachePreferences> image_caches;
-    cx::Action<void(ImageCacheBudget, u32)> set_image_cache;
+    cx::Action<void(ImageCacheEdit)> set_image_cache;
     DiskCacheInputs<NetworkThumbnailCacheView> network_cache;
     DiskCacheInputs<LocalThumbnailCacheView> local_cache;
     vui::state::Value<bool> quit_with_daemon;

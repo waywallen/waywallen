@@ -103,7 +103,7 @@ struct DisplayLink {
     i32 z_order;
     bool active;
 
-    bool operator==(const DisplayLink &other) const;
+    bool operator==(const DisplayLink &) const = default;
 };
 
 struct DisplayCondition {
@@ -113,7 +113,7 @@ struct DisplayCondition {
     String renderer_id;
     u64 display_id;
 
-    bool operator==(const DisplayCondition &other) const;
+    bool operator==(const DisplayCondition &) const = default;
 };
 
 struct PresentationBackend {
@@ -124,7 +124,7 @@ struct PresentationBackend {
     String reason;
     String flatpak_id;
 
-    bool operator==(const PresentationBackend &other) const;
+    bool operator==(const PresentationBackend &) const = default;
 };
 
 struct TargetDisplay {
@@ -151,7 +151,7 @@ struct TargetDisplay {
     Vec<DisplayCondition> conditions;
 
     auto display_label() const -> String;
-    bool operator==(const TargetDisplay &other) const;
+    bool operator==(const TargetDisplay &) const = default;
 };
 
 struct TargetCanvasMember {
@@ -162,7 +162,7 @@ struct TargetCanvasMember {
     Option<TargetSize> minimum_scale_to;
     bool aspect_locked;
 
-    bool operator==(const TargetCanvasMember &other) const;
+    bool operator==(const TargetCanvasMember &) const = default;
 };
 
 struct TargetCanvas {
@@ -181,7 +181,7 @@ struct TargetCanvas {
             count += member.display_ids.len();
         return count;
     }
-    bool operator==(const TargetCanvas &other) const;
+    bool operator==(const TargetCanvas &) const = default;
 };
 
 struct PresentationTarget {
@@ -204,7 +204,7 @@ struct WallpaperPresentation {
     Vec<Target> targets;
     PresentationState state;
 
-    bool operator==(const WallpaperPresentation &other) const;
+    bool operator==(const WallpaperPresentation &) const = default;
 };
 
 struct TargetSnapshot {
@@ -234,7 +234,7 @@ struct TargetSelection {
     auto contains(ref<str> key) const -> bool;
     auto reconciled(const TargetSnapshot &snapshot) const -> TargetSelection;
     auto toggled(const TargetSnapshot &snapshot, ref<str> key) const -> TargetSelection;
-    auto operator==(const TargetSelection &other) const -> bool;
+    auto operator==(const TargetSelection &) const -> bool = default;
 };
 
 class PresentationStore {

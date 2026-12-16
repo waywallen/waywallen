@@ -13,7 +13,6 @@ using rstd::rc::make_rc;
 using rstd::rc::Rc;
 using vui::Alignment;
 using vui::Index;
-using vui::NodeStyleBuilder;
 using vui::Scalar;
 
 namespace cx = vui::compose;
@@ -140,14 +139,14 @@ auto operation(Page page) -> Operation {
 
 auto body_text(ref<str> text, const mat::Theme &theme, bool error = false, bool single_line = false)
     -> cx::Element {
-    auto format = theme.typography.get(Role::BodyMedium).format();
-    format.wrap = single_line ? vui::TextWrap::None : vui::TextWrap::WordOrCharacter;
-    if (single_line) {
-        format.max_lines = 1;
-        format.overflow = vui::TextOverflow::Ellipsis;
-    }
-    return cx::text(text).format(format).color(error ? theme.colors.error
-                                                     : theme.colors.on_surface);
+    return mat::text({
+        .value = String::make(text),
+        .role = Role::BodyMedium,
+        .color = Some(vui::Color(error ? theme.colors.error : theme.colors.on_surface)),
+        .max_lines = single_line ? Some(vui::Index(1)) : None<vui::Index>(),
+        .overflow = single_line ? Some(vui::TextOverflow::Ellipsis) : None<vui::TextOverflow>(),
+        .wrap = Some(single_line ? vui::TextWrap::None : vui::TextWrap::WordOrCharacter),
+    });
 }
 
 [[vui::compose]]
@@ -159,22 +158,16 @@ auto icon_action(String caption, mat::VectorIcon glyph, mat::ClickAction action,
         mat::IconButtonVariant::Standard,
         mat::ButtonSize::ExtraSmall);
     style.minimum_interactive_size = 40;
-    auto button = mat::icon_button({
-                                       .label = caption.clone(),
-                                       .on_click = action,
-                                       .enabled = enabled,
-                                       .size = mat::ButtonSize::ExtraSmall,
-                                       .style = Some(style),
-                                       .content = icons::slot(glyph),
-                                   })
-                      .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .options = { .passive_hover = true },
-        .content = mat::TooltipContent { [caption = rstd::move(caption)](const mat::TooltipScope &) {
-            return mat::plain_tooltip({ .label = caption.clone() });
-        } },
-    });
+    return mat::icon_button({
+                                .label = rstd::move(caption),
+                                .on_click = action,
+                                .enabled = enabled,
+                                .size = mat::ButtonSize::ExtraSmall,
+                                .style = Some(style),
+                                .tooltip = mat::label_tooltip({ .passive_hover = true }),
+                                .content = icons::slot(glyph),
+                            })
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -189,20 +182,15 @@ auto management_list(WallpaperPresetView::Ptr view, const DialogState &dialog, b
                 dialog.open(page, id, caption.as_str(), true);
             } };
         };
-        rows.push(
-            cx::Row {
-                body_text(item.name.as_str(), theme, false, true)
-                    .style(NodeStyleBuilder {}.vertical(Alignment::Center).build())
-                    .weight(1),
-                icon_action(words::update_current(),
-                            icons::update(),
-                            action(Page::Update),
-                            ready && !busy),
-                icon_action(words::rename(), icons::edit(), action(Page::Rename), !busy),
-                icon_action(words::remove(), icons::icon_delete(), action(Page::Delete), !busy),
-            }
-                .style(
-                    NodeStyleBuilder {}.height(40).horizontal(Alignment::Stretch).gap(4).build()));
+        auto controls = cx::row(
+            { .modifier = cx::Modifier {}.height(40), .gap = 4, .vertical = Some(Alignment::Center) },
+            [&](cx::RowScope &row) {
+                row.add(body_text(item.name.as_str(), theme, false, true).modifier(row.weight(1)));
+                row.add(icon_action(words::update_current(), icons::update(), action(Page::Update), ready && !busy));
+                row.add(icon_action(words::rename(), icons::edit(), action(Page::Rename), !busy));
+                row.add(icon_action(words::remove(), icons::icon_delete(), action(Page::Delete), !busy));
+            });
+        rows.push(rstd::move(controls).align_x(Alignment::Stretch));
     }
     const auto height = min(Scalar(240), Scalar(rows.len().to_primitive()) * 40);
     const auto anchor = cx::node();
@@ -210,9 +198,13 @@ auto management_list(WallpaperPresetView::Ptr view, const DialogState &dialog, b
         cx::scroll_view(cx::column(rstd::move(rows)),
                         { .motion = { .enabled = true, .synchronous_drag = true },
                           .viewport_layout = { .fit_width = true } })
-            .style(NodeStyleBuilder {}.height(height).horizontal(Alignment::Stretch).build())
             .reference(anchor);
-    return mat::interactive_scrollbar({ .viewport = rstd::move(viewport), .scroll = anchor });
+    return mat::interactive_scrollbar({
+                                          .viewport = rstd::move(viewport),
+                                          .scroll = anchor,
+                                          .modifier = cx::Modifier {}.height(height),
+                                      })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -229,7 +221,7 @@ auto naming_field(Rc<vui::TextEdit> editor, mat::ClickAction submit, bool busy) 
                                .input = { .propagate_escape = true },
                                .size = mat::TextFieldSize::ExtraSmall,
                            })
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -296,7 +288,7 @@ auto preset_dialog(WallpaperPresetView::Ptr view, const DialogState &dialog, Pag
             .on_click = refresh,
             .variant = mat::ButtonVariant::Filled,
         }));
-    auto body = cx::column(rstd::move(content)).gap(8);
+    auto body = cx::column({ .gap = 8 }, rstd::move(content));
     auto caption = title(page);
     auto affirmative = manage ? mat::button({
                                     .label = words::close(),
@@ -330,8 +322,8 @@ auto preset_dialog(WallpaperPresetView::Ptr view, const DialogState &dialog, Pag
                      .outside_press = vui::OutsidePressPolicy::Ignore,
                      .width = manage ? Some(Scalar(380)) : Some(Scalar(320)) },
         .title = Some(mat::DialogSlot {
-            [caption = rstd::move(caption)](const mat::DialogContentStyle &style) {
-                return cx::text(caption.as_str()).format(style.text.view()).color(style.color);
+            [caption = rstd::move(caption)](const mat::DialogContentStyle &) {
+                return mat::text({ .value = caption.clone() });
             } }),
         .content = Some(mat::DialogSlot { [body](const mat::DialogContentStyle &) {
             return body;

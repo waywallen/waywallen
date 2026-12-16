@@ -42,9 +42,7 @@ export struct StatusKillTarget {
     }
     auto operator=(StatusKillTarget &&) -> StatusKillTarget & = default;
     auto clone() const -> StatusKillTarget { return StatusKillTarget(*this); }
-    auto operator==(const StatusKillTarget &other) const -> bool {
-        return id.as_str() == other.id.as_str() && label.as_str() == other.label.as_str();
-    }
+    auto operator==(const StatusKillTarget &) const -> bool = default;
 };
 
 export struct StatusCondition {

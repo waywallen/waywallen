@@ -375,7 +375,7 @@ bool FilterRule::operator==(const FilterRule &rhs) const {
         return false;
     switch (kind(field)) {
     case Kind::String:
-        return text.as_str() == rhs.text.as_str();
+        return text == rhs.text;
     case Kind::Number:
         return number == rhs.number;
     case Kind::Orientation:
@@ -385,12 +385,7 @@ bool FilterRule::operator==(const FilterRule &rhs) const {
             return *ratio_ == *rhs.ratio_;
         return aspect_ratio_text() == rhs.aspect_ratio_text();
     case Kind::Tags:
-        if (tags.len() != rhs.tags.len())
-            return false;
-        for (usize i; i < tags.len(); ++i)
-            if (tags[i].as_str() != rhs.tags[i].as_str())
-                return false;
-        return true;
+        return tags == rhs.tags;
     }
     return false;
 }
@@ -409,15 +404,7 @@ auto FilterRules::operator=(const FilterRules &rhs) -> FilterRules & {
 }
 
 bool FilterRules::operator==(const FilterRules &rhs) const {
-    if (rows_.len() != rhs.rows_.len() || links_.len() != rhs.links_.len())
-        return false;
-    for (usize i; i < rows_.len(); ++i)
-        if (rows_[i] != rhs.rows_[i])
-            return false;
-    for (usize i; i < links_.len(); ++i)
-        if (links_[i] != rhs.links_[i])
-            return false;
-    return true;
+    return rows_ == rhs.rows_ && links_ == rhs.links_;
 }
 
 auto FilterRules::decode(const Vec<Box<pb::M_WallpaperFilterRule>> &filters,
