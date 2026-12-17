@@ -1,0 +1,15 @@
+{
+  "@@locale": "pl",
+  "title": "Konfiguracja: {value}",
+  "general": "Ogólne",
+  "reset": "Przywróć",
+  "apply": "Zastosuj",
+  "auto_": "Automatyczna",
+  "custom": "Własna",
+  "origin": "Oryginalna",
+  "restart": "Wymaga ponownego uruchomienia renderera",
+  "back": "Wstecz",
+  "driver": "Sterownik: {value}",
+  "pci": "PCI: {value}",
+  "render_node": "Węzeł renderowania: {value}"
+}
