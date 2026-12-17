@@ -3,6 +3,8 @@ mod i18n;
 mod sni;
 mod translations;
 
+pub(crate) use i18n::tr;
+
 use std::sync::Arc;
 
 use anyhow::{anyhow, Result};
