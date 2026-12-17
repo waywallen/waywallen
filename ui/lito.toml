@@ -7,6 +7,7 @@ standard = "c++23"
 default = true
 
 [dependencies]
+wavsen = { workspace = true, default-features = false, features = ["image"] }
 waywallen-control = { workspace = true }
 waywallen-image-definition = { workspace = true }
 waywallen-plugin-i18n = { path = "../tools/i18n/po" }

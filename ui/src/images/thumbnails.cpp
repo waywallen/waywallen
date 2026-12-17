@@ -499,9 +499,10 @@ class ThumbnailStore::State {
                 validate = Some(Box<Validate>::make([local = local.clone()] {
                     return local->validate();
                 }));
+                const bool video = local->resource == ThumbnailResource::Video;
                 if (local->reusable())
-                    lookup = local_cache_.lookup(key.source(), preview_limit(quality_));
-                if (local->timeline())
+                    lookup = local_cache_.lookup(key.source(), video ? preview_extent(entry) : preview_limit(quality_), video);
+                if (local->resource != ThumbnailResource::Image)
                     decode = Some(Box<vui::AsyncImageSource::Decode>::make(
                         [local = local.clone()](const vui::AsyncImageInput &input, const vui::ImageDecodeSpec &spec, SharedAllocator working, const vui::AsyncImageCancellation &cancel) {
                             return local->decode(input, spec, rstd::move(working), cancel);
@@ -602,6 +603,9 @@ class ThumbnailStore::State {
                 const bool reusable = source.reusable();
                 const bool gpu = reusable && !entry.fallback;
                 auto id = thumbnail_source_id(entry.input(), {}, source.identity.as_str());
+                // wavsen returns the scaled frame size, so each video extent needs its own cache key.
+                if (source.resource == ThumbnailResource::Video)
+                    id.push_str(rstd::format("|{}", preview_extent(entry)));
                 auto key = thumbnail_source_key(rstd::move(id), reusable ? 0 : entry.ticket, gpu);
                 if (auto sample = loader_.sample(key, image_request(entry, entry.pixels_only()));
                     sample.status == vui::AsyncImageState::Ready && sample.sufficient) {

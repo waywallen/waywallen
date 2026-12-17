@@ -54,7 +54,8 @@ auto extent_bucket(vui::Scalar pixels) -> vui::Index {
 }
 
 export enum class ThumbnailResource { Image,
-                                      Timeline };
+                                      Timeline,
+                                      Video };
 
 export class ThumbnailRequest {
     struct Sources {
@@ -76,7 +77,7 @@ export class ThumbnailRequest {
         if (fallback == preview)
             fallback = {};
         const bool remote_preview = remote_thumbnail_input(preview);
-        const bool remote_fallback = remote_thumbnail_input(fallback);
+        const bool remote_fallback = resource != ThumbnailResource::Video && remote_thumbnail_input(fallback);
         if (!remote_preview) {
             preview = local_thumbnail_input(preview);
             headers = {};
