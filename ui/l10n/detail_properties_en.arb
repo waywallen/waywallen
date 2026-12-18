@@ -10,6 +10,8 @@
   "playback_speed": "Playback speed",
   "mouse_parallax": "Mouse parallax",
   "apply": "Apply",
+  "choose_image": "Choose image…",
+  "image_files": "Image files",
   "unsupported": "({value} — not yet supported)",
   "property_update_failed": "Property update failed",
   "@unsupported": {

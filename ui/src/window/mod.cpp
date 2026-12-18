@@ -33,6 +33,7 @@ import :library.browser_controls;
 import :library.detail_feed;
 import :library.detail_page;
 import :library.detail_presets;
+import :library.detail_properties;
 import :library.detail_properties_model;
 import :library.feed;
 import :library.filter_options;
@@ -93,6 +94,11 @@ enum class CopyFeedback { Shared,
 struct LibraryFolderRequest {
     u64 ticket {};
     Option<cx::Action<void(String)>> receive;
+};
+
+struct SceneTextureRequest {
+    u64 selection;
+    String key;
 };
 
 auto make_discover_tweak_scope(vui::state::Graph &owner, ref<str> source_id) -> DiscoverTweakScope::Ptr {
@@ -463,6 +469,9 @@ auto run_window(WindowOptions options) -> int {
     auto plugins = rstd::rc::make_rc<PluginManageFeed>(runtime->handle(), *wake);
     auto file_picker = rstd::rc::make_rc<DesktopFilePicker>(runtime->handle(), *wake);
     auto folder_picker = rstd::rc::make_rc<DesktopFilePicker>(runtime->handle(), *wake);
+    auto texture_picker = rstd::rc::make_rc<DesktopFilePicker>(runtime->handle(), *wake);
+    auto texture_request = rstd::rc::make_rc<Option<SceneTextureRequest>>();
+    const bool texture_picker_available = DesktopFilePicker::available();
     auto folder_request = rstd::rc::make_rc<LibraryFolderRequest>();
     auto choose_library_folder = DesktopFilePicker::available()
                                      ? rstd::rc::make_rc<ChooseLibraryFolder>([folder_picker, folder_request](String title, cx::Action<void(String)> receive) mutable {
@@ -618,6 +627,7 @@ auto run_window(WindowOptions options) -> int {
     auto playlist_edit_state = state.cell(PlaylistEditSnapshot::Ptr::make(), &PlaylistEditSnapshot::Ptr::ptr_eq).unwrap();
     auto plugins_state = state.cell(PluginManageSnapshot::Ptr::make(), &PluginManageSnapshot::Ptr::ptr_eq).unwrap();
     auto picking_file = state.cell(false).unwrap();
+    auto can_pick_texture = state.cell(texture_picker_available).unwrap();
     auto diagnostics_state = state.cell(StatusSnapshot::Ptr::make(), &StatusSnapshot::Ptr::ptr_eq).unwrap();
     using DisplayView = rstd::sync::Arc<DisplayCommandView>;
     auto display_command_state = state.cell(DisplayView::make(), &DisplayView::ptr_eq).unwrap();
@@ -846,6 +856,19 @@ auto run_window(WindowOptions options) -> int {
                               .edit_property = cx::Action<void(ref<str>, WallpaperPropertyEdit)> { [detail](ref<str> id, WallpaperPropertyEdit edit) mutable {
                                   detail.get()->edit_property(id, rstd::move(edit));
                               } },
+                              .pick_texture = PickSceneTexture { [texture_picker, texture_request, latest = details.value(),
+                                                                 locale = language.value()](u64 selection, String key) mutable {
+                                  const auto current = vui::state::read(latest);
+                                  const auto language = vui::state::read(locale);
+                                  if (!current || current->value()->selection != selection || !language)
+                                      return;
+                                  const auto words = l10n::detail_properties::messages(language->value().message_locale.as_str());
+                                  if (texture_picker.get()->start({ .title = words.choose_image(),
+                                                                   .filter_label = words.image_files(),
+                                                                   .kind = FilePickerKind::Image }) != u64())
+                                      texture_request.get()->insert(SceneTextureRequest { selection, rstd::move(key) });
+                              } },
+                              .can_pick_texture = can_pick_texture.value(),
                               .edit_preset = cx::Action<void(ref<str>, WallpaperPresetCommand)> { [detail](ref<str> id, WallpaperPresetCommand edit) mutable {
                                   detail.get()->edit_preset(id, rstd::move(edit));
                               } },
@@ -1702,6 +1725,24 @@ auto run_window(WindowOptions options) -> int {
             if (auto view = detail.get()->drain())
                 if (details.set(rstd::move(view).unwrap()).is_err())
                     return Err(vui::UiError::InvalidValue);
+            if (*texture_request) {
+                const auto current = vui::state::read(details.value());
+                if (!current)
+                    return Err(vui::UiError::InvalidValue);
+                const auto &view = current->value();
+                if (!view->row || view->selection != (*texture_request)->selection) {
+                    texture_picker.get()->cancel();
+                    (void)texture_request.get()->take();
+                } else if (auto response = texture_picker.get()->drain()) {
+                    auto request = texture_request.get()->take().unwrap();
+                    if (response->is_err())
+                        show_error_notice(response->unwrap_err().as_str());
+                    else if (auto uri = rstd::move(response).unwrap().unwrap())
+                        detail.get()->edit_property((*view->row)->id.as_str(), { rstd::move(request.key), rstd::move(uri) });
+                }
+            }
+            if (can_pick_texture.set(texture_picker_available && !texture_picker.get()->busy()).is_err())
+                return Err(vui::UiError::InvalidValue);
             if (detail.get()->take_layout_failed())
                 (void)window_notices.show({ .message_content =
                                                 [](const cx::LocaleContext &context) {
@@ -1885,6 +1926,7 @@ auto run_window(WindowOptions options) -> int {
     library_selection.get()->close();
     file_picker.get()->cancel();
     folder_picker.get()->cancel();
+    texture_picker.get()->cancel();
     *folder_request.get() = {};
     acquisition.get()->close();
     runtime->block_on(manage.get()->close());

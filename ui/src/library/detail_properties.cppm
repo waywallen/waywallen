@@ -1,6 +1,7 @@
 export module waywallen.vui_ui:library.detail_properties;
 import :backend.plugin_translation;
 import :icons.slots;
+import :images.thumbnail_decode;
 import :images.thumbnails;
 import :l10n.detail_properties;
 import :library.detail_feed;
@@ -25,6 +26,8 @@ namespace cx = vui::compose;
 namespace mat = vui::material3;
 
 namespace waywallen::vui_ui {
+export using PickSceneTexture = cx::Action<void(u64, String)>;
+
 namespace {
 namespace words = l10n::detail_properties;
 using Role = mat::TypographyRole;
@@ -299,8 +302,8 @@ auto property_image(ThumbnailStore *images, ref<str> path, bool fit, Scalar widt
 
 [[vui::compose]]
 auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Ptr translations, usize index,
-                  ref<str> locale, u64 revision, bool enabled, Edit edit, const mat::Theme &theme,
-                  ThumbnailStore *images) -> cx::Element {
+                  ref<str> locale, u64 revision, bool enabled, Edit edit, PickSceneTexture pick_texture,
+                  u64 selection, bool can_pick_texture, const mat::Theme &theme, ThumbnailStore *images) -> cx::Element {
     const auto &row = model->schema->rows[index];
     auto caption = property_caption(row, *translations, locale);
     auto name = rich_label(caption.clone(), theme.typography.get(Role::LabelMedium), theme.colors.on_surface, RichTextSource::Html, { .remote_images = images });
@@ -358,6 +361,23 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
     case WallpaperPropertyKind::String:
         editor = text_input(rstd::move(caption), String::make(current), revision, enabled, set);
         break;
+    case WallpaperPropertyKind::SceneTexture: {
+        const auto path = local_thumbnail_path(current);
+        const auto display = path ? path->as_path().to_str().unwrap_or(current) : current;
+        editor = cx::column({ .gap = 2 }, {
+            display.is_empty() ? cx::Element {} : wrapped_text(String::make(display), Role::BodySmall, theme.colors.on_surface_variant),
+            mat::button({
+                .label = words::choose_image(),
+                .on_click = mat::ClickAction { [pick_texture, selection, key = row.key.clone()] {
+                    pick_texture(selection, key.clone());
+                } },
+                .variant = mat::ButtonVariant::Outlined,
+                .enabled = enabled && can_pick_texture,
+                .size = mat::ButtonSize::ExtraSmall,
+            }),
+        });
+        break;
+    }
     case WallpaperPropertyKind::Color: {
         const auto color = WallpaperPropertyColor::from_wire(current);
         const auto initial = mat::argb_from_rgba(color.red, color.green, color.blue, color.alpha);
@@ -396,7 +416,8 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
 
 export [[vui::compose]]
 auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr translations, Edit edit,
-                       bool connected, ThumbnailStore *images, Scalar width, Scalar scale) -> cx::Element {
+                       PickSceneTexture pick_texture, bool can_pick_texture, bool connected,
+                       ThumbnailStore *images, Scalar width, Scalar scale) -> cx::Element {
     const auto key = cx::group(cx::Key { vui::Serial(state->selection.to_primitive()) });
     const auto theme = mat::current_theme();
     const auto locale = cx::current_locale().message_locale;
@@ -451,7 +472,8 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
                                       : theme.colors.on_surface_variant;
             children.push(property_divider(row.divider.harmonic_drift, accent));
         } else {
-            children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision, enabled, edit, theme, images));
+            children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision,
+                                        enabled, edit, pick_texture, state->selection, can_pick_texture, theme, images));
         }
     }
     return cx::column({ .gap = 2 }, rstd::move(children)).align_x(Alignment::Stretch);
