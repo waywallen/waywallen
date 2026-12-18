@@ -860,16 +860,15 @@ auto run_window(WindowOptions options) -> int {
                               .edit_property = cx::Action<void(ref<str>, WallpaperPropertyEdit)> { [detail](ref<str> id, WallpaperPropertyEdit edit) mutable {
                                   detail.get()->edit_property(id, rstd::move(edit));
                               } },
-                              .pick_texture = PickSceneTexture { [texture_picker, texture_request, latest = details.value(),
-                                                                 locale = language.value()](u64 selection, String key) mutable {
+                              .pick_texture = PickSceneTexture { [texture_picker, texture_request, latest = details.value(), locale = language.value()](u64 selection, String key) mutable {
                                   const auto current = vui::state::read(latest);
                                   const auto language = vui::state::read(locale);
                                   if (!current || current->value()->selection != selection || !language)
                                       return;
                                   const auto words = l10n::detail_properties::messages(language->value().message_locale.as_str());
                                   if (texture_picker.get()->start({ .title = words.choose_image(),
-                                                                   .filter_label = words.image_files(),
-                                                                   .kind = FilePickerKind::Image }) != u64())
+                                                                    .filter_label = words.image_files(),
+                                                                    .kind = FilePickerKind::Image }) != u64())
                                       texture_request.get()->insert(SceneTextureRequest { selection, rstd::move(key) });
                               } },
                               .can_pick_texture = can_pick_texture.value(),

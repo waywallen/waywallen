@@ -365,17 +365,17 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
         const auto path = local_thumbnail_path(current);
         const auto display = path ? path->as_path().to_str().unwrap_or(current) : current;
         editor = cx::column({ .gap = 2 }, {
-            display.is_empty() ? cx::Element {} : wrapped_text(String::make(display), Role::BodySmall, theme.colors.on_surface_variant),
-            mat::button({
-                .label = words::choose_image(),
-                .on_click = mat::ClickAction { [pick_texture, selection, key = row.key.clone()] {
-                    pick_texture(selection, key.clone());
-                } },
-                .variant = mat::ButtonVariant::Outlined,
-                .enabled = enabled && can_pick_texture,
-                .size = Some(mat::ButtonSize::ExtraSmall),
-            }),
-        });
+                                              display.is_empty() ? cx::Element {} : wrapped_text(String::make(display), Role::BodySmall, theme.colors.on_surface_variant),
+                                              mat::button({
+                                                  .label = words::choose_image(),
+                                                  .on_click = mat::ClickAction { [pick_texture, selection, key = row.key.clone()] {
+                                                      pick_texture(selection, key.clone());
+                                                  } },
+                                                  .variant = mat::ButtonVariant::Outlined,
+                                                  .enabled = enabled && can_pick_texture,
+                                                  .size = Some(mat::ButtonSize::ExtraSmall),
+                                              }),
+                                          });
         break;
     }
     case WallpaperPropertyKind::Color: {
@@ -472,8 +472,7 @@ auto detail_properties(DetailSnapshot::Ptr state, PluginTranslations::Ptr transl
                                       : theme.colors.on_surface_variant;
             children.push(property_divider(row.divider.harmonic_drift, accent));
         } else {
-            children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision,
-                                        enabled, edit, pick_texture, state->selection, can_pick_texture, theme, images));
+            children.push(property_row(model.clone(), translations.clone(), i, locale.as_str(), state->property_revision, enabled, edit, pick_texture, state->selection, can_pick_texture, theme, images));
         }
     }
     return cx::column({ .gap = 2 }, rstd::move(children)).align_x(Alignment::Stretch);

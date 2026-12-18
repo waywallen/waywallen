@@ -328,8 +328,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
         auto edit = cx::Action<void(WallpaperPropertyEdit)> { [send = inputs.edit_property, row = row.clone()](WallpaperPropertyEdit value) {
             send(row->id.as_str(), rstd::move(value));
         } };
-        body.push(detail_properties(detail.clone(), cx::read(inputs.labels.translations), rstd::move(edit),
-                                    inputs.pick_texture, cx::read(inputs.can_pick_texture), connected, images, panel_w, scale));
+        body.push(detail_properties(detail.clone(), cx::read(inputs.labels.translations), rstd::move(edit), inputs.pick_texture, cx::read(inputs.can_pick_texture), connected, images, panel_w, scale));
     }
 
     auto content = cx::stack({ .modifier = cx::Modifier {}.width(size.width) },
