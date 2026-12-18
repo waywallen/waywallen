@@ -18,16 +18,13 @@ use tokio::task::JoinSet;
 use super::stat::{self, Dependency};
 use crate::process_stdio::ChildStderrCapture;
 
-// One configure line carries a single probe program, so this bounds the
-// serialized size of one program rather than the sum of every installed
-// plugin. Program::open caps the Lua path text at 256 KiB; the worker's input
-// buffer (tools/probe/probe.cpp) uses the same limit.
+// The worker accepts a 2 MiB configure line and caps Lua dependency paths
+// at 512 KiB before JSON escaping. Only timelines can have 8192 snapshots.
 pub(super) const MAX_CONFIGURE_LINE: usize = 2 * 1024 * 1024;
-// A result can legitimately carry up to 8192 dependency snapshots. With
-// PATH_MAX-sized paths that is roughly 32 MiB before JSON escaping and the
-// stat fields, so keep a higher bound for worker responses and report the
-// actual size when it is exceeded.
-pub(super) const MAX_RESPONSE_LINE: usize = 64 * 1024 * 1024;
+pub(super) const MAX_CONTROL_LINE: usize = 64 * 1024;
+pub(super) const MAX_RESPONSE_LINE: usize = 4 * 1024 * 1024;
+const MAX_TIMELINE_LINE: usize = 64 * 1024 * 1024;
+const MAX_DEPENDENCIES: usize = 8192;
 const START_TIMEOUT: Duration = Duration::from_secs(3);
 const ITEM_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -94,11 +91,11 @@ impl PreparedPrograms {
         })
     }
 
-    fn configurations(&self) -> Vec<Program> {
+    fn configurations(&self) -> Vec<Arc<Program>> {
         let mut programs: Vec<_> = self
             .programs
             .values()
-            .map(|(program, _)| program.as_ref().clone())
+            .map(|(program, _)| Arc::clone(program))
             .collect();
         programs.sort_by(|a, b| a.key.cmp(&b.key));
         programs.dedup_by(|a, b| a.key == b.key);
@@ -341,6 +338,56 @@ fn locate_tool() -> Option<PathBuf> {
         .find(|p| executable(p))
 }
 
+#[derive(serde::Serialize)]
+struct Configure<'a> {
+    event: &'static str,
+    programs: &'a [&'a Program],
+    #[serde(rename = "final", skip_serializing_if = "Option::is_none")]
+    last: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct Response {
+    event: String,
+    request_id: String,
+    #[serde(deserialize_with = "read_dependencies")]
+    dependencies: Vec<Dependency>,
+    selected_path: Option<String>,
+    status: Option<String>,
+    width: Option<i32>,
+    height: Option<i32>,
+    size: Option<i64>,
+    error: Option<String>,
+}
+
+fn read_dependencies<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Dependency>, D::Error> {
+    struct Dependencies;
+    impl<'de> serde::de::Visitor<'de> for Dependencies {
+        type Value = Vec<Dependency>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "at most {MAX_DEPENDENCIES} probe dependencies")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut values = Vec::new();
+            while let Some(value) = seq.next_element()? {
+                if values.len() == MAX_DEPENDENCIES {
+                    return Err(serde::de::Error::custom("too many probe dependencies"));
+                }
+                values.push(value);
+            }
+            Ok(values)
+        }
+    }
+    deserializer.deserialize_seq(Dependencies)
+}
+
 struct Worker {
     child: Child,
     input: Option<ChildStdin>,
@@ -349,7 +396,7 @@ struct Worker {
 }
 
 impl Worker {
-    async fn start(path: &Path, index: usize, programs: &[Program]) -> Result<Self> {
+    async fn start(path: &Path, index: usize, programs: &[Arc<Program>]) -> Result<Self> {
         let mut command = Command::new(path);
         command
             .kill_on_drop(true)
@@ -379,7 +426,12 @@ impl Worker {
             child,
             stderr,
         };
-        let ready = match tokio::time::timeout(START_TIMEOUT, worker.message()).await {
+        let ready = match tokio::time::timeout(
+            START_TIMEOUT,
+            worker.message::<serde_json::Value>(MAX_CONTROL_LINE),
+        )
+        .await
+        {
             Ok(Ok(ready)) => ready,
             outcome => {
                 worker.stop().await;
@@ -392,51 +444,17 @@ impl Worker {
         }
         let chunked = ready["configure_chunks"] == true;
         let configure = async {
-            if chunked {
-                if programs.is_empty() {
-                    let mut message = serde_json::to_vec(
-                        &serde_json::json!({"event":"configure", "programs":[], "final":true}),
-                    )?;
-                    message.push(b'\n');
-                    worker.input.as_mut().unwrap().write_all(&message).await?;
-                } else {
-                    for (index, program) in programs.iter().enumerate() {
-                        let mut message = serde_json::to_vec(&serde_json::json!({
-                            "event":"configure",
-                            "programs":[program],
-                            "final": index + 1 == programs.len(),
-                        }))?;
-                        message.push(b'\n');
-                        if message.len() > MAX_CONFIGURE_LINE {
-                            return Err(protocol(format!(
-                                "probe program configuration is {} bytes, exceeding the {} byte limit",
-                                message.len(),
-                                MAX_CONFIGURE_LINE
-                            )));
-                        }
-                        worker.input.as_mut().unwrap().write_all(&message).await?;
-                    }
+            let programs: Vec<_> = programs.iter().map(Arc::as_ref).collect();
+            if chunked && !programs.is_empty() {
+                for (i, program) in programs.iter().enumerate() {
+                    worker
+                        .configure(std::slice::from_ref(program), Some(i + 1 == programs.len()))
+                        .await?;
                 }
             } else {
-                let mut configuration = serde_json::to_vec(
-                    &serde_json::json!({"event":"configure", "programs":programs}),
-                )?;
-                configuration.push(b'\n');
-                if configuration.len() > MAX_CONFIGURE_LINE {
-                    return Err(protocol(format!(
-                        "probe configuration is {} bytes, exceeding the {} byte limit; probe worker does not support chunked configuration",
-                        configuration.len(),
-                        MAX_CONFIGURE_LINE
-                    )));
-                }
-                worker
-                    .input
-                    .as_mut()
-                    .unwrap()
-                    .write_all(&configuration)
-                    .await?;
+                worker.configure(&programs, chunked.then_some(true)).await?;
             }
-            worker.message().await
+            worker.message::<serde_json::Value>(MAX_CONTROL_LINE).await
         };
         match tokio::time::timeout(START_TIMEOUT, configure).await {
             Ok(Ok(message)) if message["event"] == "configured" => {}
@@ -456,7 +474,33 @@ impl Worker {
         Ok(worker)
     }
 
-    async fn message(&mut self) -> Result<serde_json::Value> {
+    async fn configure(&mut self, programs: &[&Program], last: Option<bool>) -> Result<()> {
+        let mut message = serde_json::to_vec(&Configure {
+            event: "configure",
+            programs,
+            last,
+        })?;
+        message.push(b'\n');
+        if message.len() > MAX_CONFIGURE_LINE {
+            let reason = if last.is_none() {
+                "; probe worker does not support chunked configuration"
+            } else {
+                ""
+            };
+            return Err(protocol(format!(
+                "probe configuration is {} bytes, exceeding the {MAX_CONFIGURE_LINE} byte limit{reason}",
+                message.len()
+            )));
+        }
+        self.input
+            .as_mut()
+            .ok_or_else(|| anyhow!("probe stdin closed"))?
+            .write_all(&message)
+            .await?;
+        Ok(())
+    }
+
+    async fn message<T: serde::de::DeserializeOwned>(&mut self, limit: usize) -> Result<T> {
         let mut bytes = Vec::new();
         loop {
             let buffer = self.output.fill_buf().await?;
@@ -465,10 +509,10 @@ impl Worker {
             }
             let end = buffer.iter().position(|b| *b == b'\n').map(|i| i + 1);
             let count = end.unwrap_or(buffer.len());
-            if bytes.len() + count > MAX_RESPONSE_LINE {
+            if bytes.len() + count > limit {
                 return Err(protocol(format!(
                     "probe response exceeds the {} byte limit ({} bytes read)",
-                    MAX_RESPONSE_LINE,
+                    limit,
                     bytes.len() + count
                 )));
             }
@@ -487,8 +531,9 @@ impl Worker {
     ) -> Result<ProbeResult> {
         self.stderr
             .set_context(format!("request={} path={:?}", job.id, job.path));
+        let request_id = job.id.to_string();
         let mut request = serde_json::to_vec(
-            &serde_json::json!({"request_id":job.id.to_string(), "path":job.path, "kind":job.kind, "source":job.source, "wp_type":job.wp_type, "sub_type":job.sub_type, "selection_version":1}),
+            &serde_json::json!({"request_id":request_id, "path":job.path, "kind":job.kind, "source":job.source, "wp_type":job.wp_type, "sub_type":job.sub_type, "selection_version":1}),
         )?;
         request.push(b'\n');
         self.input
@@ -496,32 +541,38 @@ impl Worker {
             .ok_or_else(|| anyhow!("probe stdin closed"))?
             .write_all(&request)
             .await?;
-        let resolved = self.message().await?;
-        if resolved["event"] != "resolved" || resolved["request_id"] != job.id.to_string() {
-            return Err(protocol("unexpected resolved message"));
-        }
-        *dependencies = serde_json::from_value(resolved["dependencies"].clone())
-            .map_err(|e| protocol(e.to_string()))?;
-        validate_dependencies(dependencies, &job.path)?;
+        let limit = if job.kind == "timeline" {
+            MAX_TIMELINE_LINE
+        } else {
+            MAX_RESPONSE_LINE
+        };
+        let mut resolved = false;
         let value = loop {
-            let message = self.message().await?;
-            if message["event"] == "resolved" && message["request_id"] == job.id.to_string() {
-                *dependencies = serde_json::from_value(message["dependencies"].clone())
-                    .map_err(|e| protocol(e.to_string()))?;
-                validate_dependencies(dependencies, &job.path)?;
-            } else {
-                break message;
+            let response: Response = self.message(limit).await?;
+            if response.request_id != request_id {
+                return Err(protocol("mismatched request id"));
+            }
+            validate_dependencies(&response.dependencies, &job.path)?;
+            match response.event.as_str() {
+                "resolved" => {
+                    *dependencies = response.dependencies;
+                    resolved = true;
+                }
+                "result" if resolved => {
+                    break ProbeResult {
+                        request_id: response.request_id,
+                        status: response.status.ok_or_else(|| protocol("missing status"))?,
+                        selected_path: response.selected_path,
+                        dependencies: response.dependencies,
+                        width: response.width,
+                        height: response.height,
+                        size: response.size,
+                        error: response.error,
+                    }
+                }
+                _ => return Err(protocol("unexpected probe response")),
             }
         };
-        if value["event"] != "result" {
-            return Err(protocol("expected result"));
-        }
-        let value: ProbeResult =
-            serde_json::from_value(value).map_err(|e| protocol(e.to_string()))?;
-        if value.request_id != job.id.to_string() {
-            return Err(protocol("mismatched result"));
-        }
-        validate_dependencies(&value.dependencies, &job.path)?;
         if value
             .selected_path
             .as_deref()
@@ -575,7 +626,6 @@ impl Worker {
 
 fn validate_dependencies(values: &[Dependency], root: &str) -> Result<()> {
     if values.is_empty()
-        || values.len() > 8192
         || !values.iter().any(|d| d.path == root)
         || values.iter().any(|d| {
             !local_path(&d.path)

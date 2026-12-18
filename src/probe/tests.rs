@@ -1,4 +1,6 @@
-use super::media::{ProbeJob, ProbeResult, ProbeService, MAX_CONFIGURE_LINE, MAX_RESPONSE_LINE};
+use super::media::{
+    ProbeJob, ProbeResult, ProbeService, MAX_CONFIGURE_LINE, MAX_CONTROL_LINE, MAX_RESPONSE_LINE,
+};
 use super::program::Program;
 use super::{stat, task};
 use crate::model::{repo, sync};
@@ -54,6 +56,11 @@ for line in sys.stdin:
     if data == b'oversized':
         print('x'*(MAX_RESPONSE+1),flush=True)
         continue
+    if data == b'many-dependencies':
+        deps *= 8193
+    if data == b'large-timeline':
+        deps.extend(dict(path='/'+('x'*600)+str(i),kind='missing') for i in range(8191))
+        print(json.dumps(dict(event='resolved',request_id=j['request_id'],dependencies=deps)),flush=True)
     if data == b'big-response':
         result=dict(event='result',request_id=j['request_id'],dependencies=deps,selected_path=path,status='failed',error='x'*(2*1024*1024+1))
         print(json.dumps(result),flush=True)
@@ -104,13 +111,14 @@ fn large_programs(root: &std::path::Path, count: usize) -> HashMap<String, Arc<P
 async fn run_single_probe(
     service: &Arc<ProbeService>,
     path: &std::path::Path,
+    kind: &str,
 ) -> (Option<ProbeResult>, Vec<String>) {
     let prepared = service.prepare_programs().await.unwrap();
     let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
     let job = ProbeJob {
         id: 1,
         path: path.to_str().unwrap().to_owned(),
-        kind: "media".into(),
+        kind: kind.into(),
         source: "image".into(),
         wp_type: "image".into(),
         sub_type: String::new(),
@@ -239,7 +247,8 @@ async fn large_configurations_are_chunked_when_the_worker_allows_it() {
     assert!(legacy.len() > MAX_CONFIGURE_LINE);
     let service = Arc::new(ProbeService::with_tool(Some(tool)));
     service.replace_programs(programs);
-    let (result, errors) = run_single_probe(&service, &root.path().join("image.png")).await;
+    let (result, errors) =
+        run_single_probe(&service, &root.path().join("image.png"), "media").await;
     assert!(errors.is_empty(), "{errors:?}");
     let result = result.unwrap();
     assert_eq!(result.status, "ok");
@@ -277,7 +286,8 @@ async fn legacy_workers_report_the_oversized_configuration_size() {
         + 1;
     let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
     service.replace_programs(programs);
-    let (result, errors) = run_single_probe(&service, &root.path().join("image.png")).await;
+    let (result, errors) =
+        run_single_probe(&service, &root.path().join("image.png"), "media").await;
     assert!(result.is_none());
     assert_eq!(errors.len(), 1, "{errors:?}");
     let error = &errors[0];
@@ -291,11 +301,49 @@ async fn large_worker_responses_are_accepted() {
     let path = root.path().join("image.png");
     std::fs::write(&path, b"big-response").unwrap();
     let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
-    let (result, errors) = run_single_probe(&service, &path).await;
+    let (result, errors) = run_single_probe(&service, &path, "media").await;
     assert!(errors.is_empty(), "{errors:?}");
     let result = result.unwrap();
     assert_eq!(result.status, "failed");
     assert_eq!(result.error.as_deref().unwrap().len(), 2 * 1024 * 1024 + 1);
+}
+
+#[tokio::test]
+async fn only_timelines_accept_large_dependency_snapshots() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("timeline.xml");
+    std::fs::write(&path, b"large-timeline").unwrap();
+    let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
+    let (result, errors) = run_single_probe(&service, &path, "timeline").await;
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(result.unwrap().dependencies.len(), 8192);
+    let (result, errors) = run_single_probe(&service, &path, "media").await;
+    assert!(result.is_none());
+    assert!(
+        errors[0].contains(&MAX_RESPONSE_LINE.to_string()),
+        "{errors:?}"
+    );
+}
+
+#[tokio::test]
+async fn control_messages_have_a_smaller_limit() {
+    for event in ["ready", "configured"] {
+        let root = tempfile::tempdir().unwrap();
+        let tool = fake_tool(root.path());
+        let script = std::fs::read_to_string(&tool).unwrap().replace(
+            &format!("'event':'{event}'"),
+            &format!("'event':'{event}','padding':'x'*{MAX_CONTROL_LINE}"),
+        );
+        std::fs::write(&tool, script).unwrap();
+        let service = Arc::new(ProbeService::with_tool(Some(tool)));
+        let (result, errors) =
+            run_single_probe(&service, &root.path().join("image.png"), "media").await;
+        assert!(result.is_none());
+        assert!(
+            errors[0].contains(&MAX_CONTROL_LINE.to_string()),
+            "{errors:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -522,6 +570,7 @@ async fn protocol_errors_do_not_poison_input_versions() {
     for input in [
         "protocol",
         "oversized",
+        "many-dependencies",
         "wrong-id",
         "bad-dimensions",
         "wrong-event",

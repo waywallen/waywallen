@@ -339,11 +339,15 @@ async fn chunked_configuration_waits_for_final_and_keeps_earlier_chunks() {
 
     let path = root.path().join("input");
     std::fs::write(&path, b"input").unwrap();
-    worker.start_with_kind(&path, "lua:last:scene:").await;
-    let result = worker.result().await;
-    assert_eq!(result["status"], "ok", "{result}");
-    assert_eq!(result["width"], 3, "{result}");
-    assert_eq!(result["height"], 2, "{result}");
+    for key in ["first-a", "first-b", "last"] {
+        worker
+            .start_with_kind(&path, &format!("lua:{key}:scene:"))
+            .await;
+        let result = worker.result().await;
+        assert_eq!(result["status"], "ok", "{key}: {result}");
+        assert_eq!(result["width"], 3, "{result}");
+        assert_eq!(result["height"], 2, "{result}");
+    }
     worker.close().await;
 }
 

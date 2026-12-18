@@ -3923,6 +3923,7 @@ dependencies = [
  "prost-build",
  "qrcode",
  "reqwest",
+ "rustix",
  "sea-orm",
  "sea-orm-migration",
  "semver",

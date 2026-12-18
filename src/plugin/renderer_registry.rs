@@ -786,10 +786,7 @@ pub fn scan_plugins(dir: &Path, system: bool) -> PluginScan {
         }
     };
     for entry in entries.flatten() {
-        // Installer staging and rollback copies live inside the same directory;
-        // they are not plugins a user installed. Other dot-prefixed names are
-        // valid plugin ids and must still be scanned.
-        if crate::plugin::installer::is_internal_install_dir(&entry.file_name()) {
+        if !system && entry.file_name() == crate::plugin::installer::INSTALLER_TMP_DIR {
             continue;
         }
         let plugin_dir = normalize_path(&entry.path());
@@ -1580,22 +1577,28 @@ entry = "main.lua"
     }
 
     #[test]
-    fn scan_skips_installer_internal_directories_and_keeps_dot_plugins() {
+    fn scan_skips_only_the_user_staging_directory() {
         let tmp = tempfile::tempdir().unwrap();
         let plugins = tmp.path().join("plugins");
-        write_test_plugin(&plugins, "org.test.real");
-        write_test_plugin(&plugins, ".dotplugin");
-        // Installer rollback copies are siblings that keep the old plugin.toml;
-        // a later scan must not list them as installed plugins.
-        for internal in [".install-backup-0000", ".install-copy-0000", ".install-tmp"] {
-            write_test_plugin(&plugins, internal);
+        let ids = [
+            ".dotplugin",
+            ".install-backup-0000",
+            ".install-copy-0000",
+            ".install-tmp-0000",
+            "org.test.real",
+        ];
+        for id in ids {
+            write_test_plugin(&plugins, id);
         }
+        write_test_plugin(&plugins, ".install-tmp");
 
-        let scan = scan_plugin_roots(&[PluginRoot::system(plugins)]);
+        let user = scan_plugin_roots(&[PluginRoot::user(&plugins)]);
+        let mut scanned: Vec<_> = user.plugins.iter().map(|p| p.id.as_str()).collect();
+        scanned.sort_unstable();
+        assert_eq!(scanned, ids);
 
-        let mut ids: Vec<_> = scan.plugins.iter().map(|p| p.id.as_str()).collect();
-        ids.sort_unstable();
-        assert_eq!(ids, vec![".dotplugin", "org.test.real"]);
+        let system = scan_plugin_roots(&[PluginRoot::system(plugins)]);
+        assert!(system.plugins.iter().any(|p| p.id == ".install-tmp"));
     }
 
     #[test]

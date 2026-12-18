@@ -31,19 +31,7 @@ fn user_plugins_dir() -> Result<PathBuf> {
     user_plugins_dir_path().ok_or_else(|| install_fail("no user plugin directory"))
 }
 
-const INSTALLER_BACKUP_PREFIX: &str = ".install-backup-";
-const INSTALLER_COPY_PREFIX: &str = ".install-copy-";
-const INSTALLER_TMP_PREFIX: &str = ".install-tmp";
-
-/// Installer-owned siblings inside the user plugin directory. Only these names
-/// are hidden from the plugin scanner; a plugin id may legitimately start with
-/// a dot.
-pub(crate) fn is_internal_install_dir(name: &OsStr) -> bool {
-    let name = name.to_string_lossy();
-    name.starts_with(INSTALLER_BACKUP_PREFIX)
-        || name.starts_with(INSTALLER_COPY_PREFIX)
-        || name.starts_with(INSTALLER_TMP_PREFIX)
-}
+pub(super) const INSTALLER_TMP_DIR: &str = ".install-tmp";
 
 fn read_plugin_id(manifest: &Path) -> std::result::Result<String, String> {
     #[derive(serde::Deserialize)]
@@ -106,6 +94,9 @@ fn validate_plugin_dir_name(id: &str) -> Result<()> {
     if id.is_empty() {
         return Err(install_fail("plugin id is empty"));
     }
+    if id == INSTALLER_TMP_DIR {
+        return Err(install_fail(format!("reserved plugin id '{id}'")));
+    }
     let mut components = Path::new(id).components();
     match (components.next(), components.next()) {
         (Some(Component::Normal(_)), None) if !id.contains(['/', '\\']) => Ok(()),
@@ -125,54 +116,6 @@ fn apply_zip_mode<R: std::io::Read>(entry: &zip::read::ZipFile<'_, R>, path: &Pa
     #[cfg(not(unix))]
     {
         let _ = (entry, path);
-    }
-    Ok(())
-}
-
-fn remove_existing(path: &Path) -> Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path)
-            .map_err(|e| install_fail(format!("delete {}: {e}", path.display()))),
-        Ok(_) => std::fs::remove_file(path)
-            .map_err(|e| install_fail(format!("delete {}: {e}", path.display()))),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(install_fail(format!("stat {}: {e}", path.display()))),
-    }
-}
-
-fn unique_sibling(parent: &Path, prefix: &str) -> Result<PathBuf> {
-    for _ in 0..16 {
-        let candidate = parent.join(format!("{prefix}{}", uuid::Uuid::new_v4()));
-        match std::fs::symlink_metadata(&candidate) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(candidate),
-            Ok(_) => continue,
-            Err(error) => {
-                return Err(install_fail(format!(
-                    "stat {}: {error}",
-                    candidate.display()
-                )))
-            }
-        }
-    }
-    Err(install_fail(format!(
-        "could not allocate a temporary name in {}",
-        parent.display()
-    )))
-}
-
-fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
-    let metadata = std::fs::symlink_metadata(source)?;
-    if metadata.file_type().is_symlink() {
-        std::os::unix::fs::symlink(std::fs::read_link(source)?, destination)?;
-    } else if metadata.is_dir() {
-        std::fs::create_dir(destination)?;
-        for entry in std::fs::read_dir(source)? {
-            let entry = entry?;
-            copy_tree(&entry.path(), &destination.join(entry.file_name()))?;
-        }
-        std::fs::set_permissions(destination, metadata.permissions())?;
-    } else {
-        std::fs::copy(source, destination)?;
     }
     Ok(())
 }
@@ -221,100 +164,26 @@ impl PreparedPluginInstall {
     }
 
     pub fn install(self) -> Result<String> {
-        fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-            std::fs::rename(from, to)
-        }
-        self.install_with(rename)
-    }
+        use rustix::fs::{renameat, renameat_with, RenameFlags, CWD};
+        use rustix::io::Errno;
 
-    fn install_with(self, rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Result<String> {
         let target = self.dest_root.join(&self.id);
-        let backup = self.move_aside(&target, &rename)?;
-        if let Err(error) = self.place_new(&target, &rename) {
-            if let Some(backup) = backup {
-                if let Err(restore) = rename(&backup, &target) {
-                    return Err(install_fail(format!(
-                        "{error}; restoring {} failed: {restore}; previous plugin is still at {}",
-                        target.display(),
-                        backup.display()
-                    )));
-                }
+        match renameat(CWD, &self.extract_root, CWD, &target) {
+            Ok(()) => {}
+            Err(Errno::NOTEMPTY | Errno::EXIST) => {
+                // The old plugin moves into staging atomically and is cleaned up by Drop.
+                renameat_with(CWD, &self.extract_root, CWD, &target, RenameFlags::EXCHANGE)
+                    .map_err(|e| {
+                        install_fail(format!(
+                            "cannot atomically replace {}; previous plugin kept: {e}",
+                            target.display()
+                        ))
+                    })?;
             }
-            return Err(error);
-        }
-        if let Some(backup) = backup {
-            if let Err(error) = remove_existing(&backup) {
-                log::warn!(
-                    "installed plugin '{}' but could not delete old copy {}: {error}",
-                    self.id,
-                    backup.display()
-                );
-            }
+            Err(e) => return Err(install_fail(format!("install {}: {e}", target.display()))),
         }
         log::info!("installed plugin '{}' into {}", self.id, target.display());
         Ok(self.id.clone())
-    }
-
-    fn move_aside(
-        &self,
-        target: &Path,
-        rename: &impl Fn(&Path, &Path) -> std::io::Result<()>,
-    ) -> Result<Option<PathBuf>> {
-        match std::fs::symlink_metadata(target) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(install_fail(format!("stat {}: {error}", target.display()))),
-            Ok(_) => {}
-        }
-        let backup = unique_sibling(&self.dest_root, ".install-backup-")?;
-        rename(target, &backup).map_err(|error| {
-            install_fail(format!(
-                "move {} aside to {}: {error}",
-                target.display(),
-                backup.display()
-            ))
-        })?;
-        Ok(Some(backup))
-    }
-
-    fn place_new(
-        &self,
-        target: &Path,
-        rename: &impl Fn(&Path, &Path) -> std::io::Result<()>,
-    ) -> Result<()> {
-        match rename(&self.extract_root, target) {
-            Ok(()) => Ok(()),
-            Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-                let copy = unique_sibling(&self.dest_root, ".install-copy-")?;
-                let result = copy_tree(&self.extract_root, &copy)
-                    .map_err(|error| {
-                        install_fail(format!(
-                            "copy {} to {}: {error}",
-                            self.extract_root.display(),
-                            copy.display()
-                        ))
-                    })
-                    .and_then(|()| {
-                        rename(&copy, target).map_err(|error| {
-                            install_fail(format!(
-                                "install {} to {}: {error}",
-                                copy.display(),
-                                target.display()
-                            ))
-                        })
-                    });
-                if result.is_err() {
-                    if let Err(error) = remove_existing(&copy) {
-                        log::warn!("cleanup {} failed: {error}", copy.display());
-                    }
-                }
-                result
-            }
-            Err(error) => Err(install_fail(format!(
-                "install {} to {}: {error}",
-                self.extract_root.display(),
-                target.display()
-            ))),
-        }
     }
 }
 
@@ -342,9 +211,18 @@ pub fn prepare_install_zip(zip_path: &str) -> Result<PreparedPluginInstall> {
     std::fs::create_dir_all(&dest_root)
         .map_err(|e| install_fail(format!("mkdir {}: {e}", dest_root.display())))?;
 
-    let staging_root = dest_root.join(".install-tmp");
+    let staging_root = dest_root.join(INSTALLER_TMP_DIR);
     std::fs::create_dir_all(&staging_root)
         .map_err(|e| install_fail(format!("mkdir {}: {e}", staging_root.display())))?;
+    if !std::fs::symlink_metadata(&staging_root)
+        .map_err(|e| install_fail(format!("stat {}: {e}", staging_root.display())))?
+        .is_dir()
+    {
+        return Err(install_fail(format!(
+            "invalid staging directory {}",
+            staging_root.display()
+        )));
+    }
     let staging = staging_root.join(uuid::Uuid::new_v4().to_string());
     let extract_root = staging.join("archive");
     std::fs::create_dir_all(&extract_root)
@@ -439,7 +317,7 @@ pub fn delete_user_plugin(plugin_id: &str) -> Result<String> {
             continue;
         }
         let file_name = entry.file_name();
-        if is_internal_install_dir(&file_name) {
+        if file_name == INSTALLER_TMP_DIR {
             continue;
         }
 
@@ -489,93 +367,6 @@ fn delete_plugin_dir(dest_root_canon: &Path, plugin_dir: &Path, plugin_id: &str)
         plugin_dir.display()
     );
     Ok(plugin_id.to_string())
-}
-
-/// Recover plugins left mid-install: restore a rollback copy when the live
-/// plugin directory is missing, remove it when the live directory is present,
-/// and delete incomplete copies. Called before scanning plugins at daemon
-/// startup; scanning itself must not mutate the plugin directory.
-pub fn recover_interrupted_installs() {
-    let Some(dest_root) = user_plugins_dir_path() else {
-        return;
-    };
-    recover_interrupted_installs_in(&dest_root);
-}
-
-fn recover_interrupted_installs_in(dest_root: &Path) {
-    let entries = match std::fs::read_dir(dest_root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == ErrorKind::NotFound => return,
-        Err(error) => {
-            log::warn!(
-                "read {} while recovering interrupted plugin installs: {error}",
-                dest_root.display()
-            );
-            return;
-        }
-    };
-    for entry in entries.flatten() {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if !file_type.is_dir() {
-            continue;
-        }
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(INSTALLER_BACKUP_PREFIX) {
-            recover_plugin_backup(dest_root, &entry.path());
-        } else if name.starts_with(INSTALLER_COPY_PREFIX) {
-            if let Err(error) = remove_existing(&entry.path()) {
-                log::warn!(
-                    "could not delete incomplete plugin copy {}: {error}",
-                    entry.path().display()
-                );
-            }
-        }
-    }
-}
-
-fn recover_plugin_backup(dest_root: &Path, backup: &Path) {
-    let manifest = backup.join("plugin.toml");
-    let id = match read_plugin_id(&manifest) {
-        Ok(id) => id,
-        Err(error) => {
-            log::warn!("skip plugin backup {}: {error}", backup.display());
-            return;
-        }
-    };
-    if let Err(error) = validate_plugin_dir_name(&id) {
-        log::warn!("skip plugin backup {}: {error}", backup.display());
-        return;
-    }
-    let target = dest_root.join(&id);
-    match std::fs::symlink_metadata(&target) {
-        Ok(_) => {
-            if let Err(error) = remove_existing(backup) {
-                log::warn!(
-                    "installed plugin '{id}' is present but old copy {} could not be deleted: {error}",
-                    backup.display()
-                );
-            }
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => match std::fs::rename(backup, &target)
-        {
-            Ok(()) => log::info!(
-                "restored plugin '{id}' from interrupted install at {}",
-                target.display()
-            ),
-            Err(error) => log::warn!(
-                "could not restore plugin '{id}' from {} to {}: {error}",
-                backup.display(),
-                target.display()
-            ),
-        },
-        Err(error) => log::warn!(
-            "stat {} while recovering plugin '{id}': {error}",
-            target.display()
-        ),
-    }
 }
 
 #[cfg(test)]
@@ -675,54 +466,35 @@ version = "1.0.0"
     }
 
     #[test]
-    fn recover_interrupted_install_restores_backup_when_plugin_is_missing() {
+    fn install_zip_rejects_the_staging_directory_as_plugin_id() {
         let tmp = tempfile::tempdir().unwrap();
-        let plugins = tmp.path().join("waywallen/plugins");
-        let id = "org.example.recover";
-        write_plugin_dir(&plugins, ".install-backup-0000", id);
-
+        let zip = tmp.path().join("plugin.zip");
+        write_zip(&zip, &[("plugin.toml", &manifest(INSTALLER_TMP_DIR))]);
         with_xdg_data_home(tmp.path(), || {
-            recover_interrupted_installs();
-            let scan = crate::plugin::renderer_registry::scan_plugins(&plugins, false);
-            assert_eq!(scan.plugins.len(), 1);
-            assert_eq!(scan.plugins[0].id, id);
+            let path = zip.to_str().unwrap();
+            assert!(inspect_zip(path)
+                .unwrap_err()
+                .to_string()
+                .contains("reserved"));
+            assert!(install_zip(path)
+                .unwrap_err()
+                .to_string()
+                .contains("reserved"));
         });
-        assert!(plugins.join(id).join("plugin.toml").is_file());
-        assert!(!plugins.join(".install-backup-0000").exists());
     }
 
     #[test]
-    fn recover_interrupted_install_removes_backup_and_copy_when_plugin_is_present() {
+    fn install_zip_rejects_redirected_staging() {
         let tmp = tempfile::tempdir().unwrap();
         let plugins = tmp.path().join("waywallen/plugins");
-        let id = "org.example.recover";
-        write_plugin_dir(&plugins, ".install-backup-0000", id);
-        write_plugin_dir(&plugins, id, id);
-        std::fs::write(plugins.join(id).join("main.lua"), "return {} -- new\n").unwrap();
-        write_plugin_dir(&plugins, ".install-copy-0000", id);
-
+        std::fs::create_dir_all(&plugins).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), plugins.join(INSTALLER_TMP_DIR)).unwrap();
+        let zip = tmp.path().join("plugin.zip");
+        write_zip(&zip, &[("plugin.toml", &manifest("org.example.redirect"))]);
         with_xdg_data_home(tmp.path(), || {
-            recover_interrupted_installs();
+            let error = install_zip(zip.to_str().unwrap()).unwrap_err();
+            assert!(error.to_string().contains("invalid staging directory"));
         });
-        assert_eq!(
-            std::fs::read_to_string(plugins.join(id).join("main.lua")).unwrap(),
-            "return {} -- new\n"
-        );
-        assert!(!plugins.join(".install-backup-0000").exists());
-        assert!(!plugins.join(".install-copy-0000").exists());
-    }
-
-    #[test]
-    fn scanning_plugins_does_not_recover_interrupted_installs() {
-        let tmp = tempfile::tempdir().unwrap();
-        let plugins = tmp.path().join("waywallen/plugins");
-        let id = "org.example.scanonly";
-        write_plugin_dir(&plugins, ".install-backup-0000", id);
-
-        let scan = crate::plugin::renderer_registry::scan_plugins(&plugins, false);
-        assert!(scan.plugins.is_empty());
-        assert!(!plugins.join(id).exists());
-        assert!(plugins.join(".install-backup-0000").is_dir());
     }
 
     #[test]
@@ -730,8 +502,6 @@ version = "1.0.0"
         let tmp = tempfile::tempdir().unwrap();
         let plugins = tmp.path().join("waywallen/plugins");
         let id = "org.example.delete";
-        // The rollback copy keeps the same manifest id; deletion must still
-        // remove the real plugin directory, not the copy.
         write_plugin_dir(&plugins, ".install-backup-0000", id);
         write_plugin_dir(&plugins, id, id);
 
@@ -743,11 +513,11 @@ version = "1.0.0"
     }
 
     #[test]
-    fn delete_user_plugin_skips_installer_internal_directories() {
+    fn delete_user_plugin_skips_staging() {
         let tmp = tempfile::tempdir().unwrap();
         let plugins = tmp.path().join("waywallen/plugins");
-        let id = "org.example.onlybackup";
-        write_plugin_dir(&plugins, ".install-backup-0000", id);
+        let id = "org.example.staged";
+        write_plugin_dir(&plugins, INSTALLER_TMP_DIR, id);
 
         with_xdg_data_home(tmp.path(), || {
             let error = delete_user_plugin(id).unwrap_err();
@@ -756,7 +526,10 @@ version = "1.0.0"
                 format!("plugin delete failed: user plugin '{id}' not found")
             );
         });
-        assert!(plugins.join(".install-backup-0000/plugin.toml").is_file());
+        assert!(plugins
+            .join(INSTALLER_TMP_DIR)
+            .join("plugin.toml")
+            .is_file());
     }
 
     #[test]
@@ -982,6 +755,8 @@ entry = "main.lua"
             assert_eq!(id, "org.example.overwrite");
 
             let plugin_dir = tmp.path().join("waywallen/plugins/org.example.overwrite");
+            let staging = tmp.path().join("waywallen/plugins").join(INSTALLER_TMP_DIR);
+            assert!(std::fs::read_dir(staging).unwrap().next().is_none());
             assert!(plugin_dir.join("new.lua").is_file());
             assert!(!plugin_dir.join("old.lua").exists());
             assert_eq!(
@@ -992,120 +767,20 @@ entry = "main.lua"
     }
 
     #[test]
-    fn failed_install_restores_the_previous_plugin() {
+    fn failed_install_keeps_the_previous_plugin_in_place() {
         let tmp = tempfile::tempdir().unwrap();
-        let first_zip = tmp.path().join("first.zip");
-        let second_zip = tmp.path().join("second.zip");
-        let id = "org.example.rollback";
-        write_zip(
-            &first_zip,
-            &[
-                ("plugin.toml", &manifest(id)),
-                ("files.txt", "plugin.toml\nfiles.txt\nold.lua\n"),
-                ("old.lua", "return 'old'\n"),
-            ],
-        );
-        write_zip(
-            &second_zip,
-            &[
-                ("plugin.toml", &manifest(id)),
-                ("files.txt", "plugin.toml\nfiles.txt\nnew.lua\n"),
-                ("new.lua", "return 'new'\n"),
-            ],
-        );
-
+        let plugins = tmp.path().join("waywallen/plugins");
+        let id = "org.example.keep";
+        write_plugin_dir(&plugins, id, id);
+        let zip = tmp.path().join("plugin.zip");
+        write_zip(&zip, &[("plugin.toml", &manifest(id))]);
         with_xdg_data_home(tmp.path(), || {
-            install_zip(first_zip.to_str().unwrap()).unwrap();
-            let plugins = tmp.path().join("waywallen/plugins");
-            let prepared = prepare_install_zip(second_zip.to_str().unwrap()).unwrap();
-            let extract_root = prepared.extract_root.clone();
-            let error = prepared
-                .install_with(|from, to| {
-                    if from == extract_root.as_path() {
-                        Err(std::io::Error::other("injected rename failure"))
-                    } else {
-                        std::fs::rename(from, to)
-                    }
-                })
-                .unwrap_err();
-            assert!(error.to_string().contains("injected rename failure"));
-            let plugin_dir = plugins.join(id);
-            assert_eq!(
-                std::fs::read_to_string(plugin_dir.join("old.lua")).unwrap(),
-                "return 'old'\n"
-            );
-            assert!(!plugin_dir.join("new.lua").exists());
-            let leftovers: Vec<_> = std::fs::read_dir(&plugins)
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name())
-                .filter(|name| {
-                    let name = name.to_string_lossy();
-                    name.starts_with(".install-backup-") || name.starts_with(".install-copy-")
-                })
-                .collect();
-            assert!(leftovers.is_empty(), "{leftovers:?}");
-            assert_eq!(
-                std::fs::read_dir(plugins.join(".install-tmp"))
-                    .unwrap()
-                    .count(),
-                0
-            );
-        });
-    }
-
-    #[test]
-    fn cross_device_install_falls_back_to_copying_inside_the_plugin_directory() {
-        let tmp = tempfile::tempdir().unwrap();
-        let first_zip = tmp.path().join("first.zip");
-        let second_zip = tmp.path().join("second.zip");
-        let id = "org.example.cross-device";
-        write_zip(
-            &first_zip,
-            &[
-                ("plugin.toml", &manifest(id)),
-                ("files.txt", "plugin.toml\nfiles.txt\nold.lua\n"),
-                ("old.lua", "return 'old'\n"),
-            ],
-        );
-        write_zip(
-            &second_zip,
-            &[
-                ("plugin.toml", &manifest(id)),
-                ("files.txt", "plugin.toml\nfiles.txt\nnew.lua\n"),
-                ("new.lua", "return 'new'\n"),
-            ],
-        );
-
-        with_xdg_data_home(tmp.path(), || {
-            install_zip(first_zip.to_str().unwrap()).unwrap();
-            let plugins = tmp.path().join("waywallen/plugins");
-            let prepared = prepare_install_zip(second_zip.to_str().unwrap()).unwrap();
-            let extract_root = prepared.extract_root.clone();
-            let installed = prepared
-                .install_with(|from, to| {
-                    if from == extract_root.as_path() {
-                        Err(std::io::Error::from_raw_os_error(libc::EXDEV))
-                    } else {
-                        std::fs::rename(from, to)
-                    }
-                })
-                .unwrap();
-            assert_eq!(installed, id);
-            let plugin_dir = plugins.join(id);
-            assert_eq!(
-                std::fs::read_to_string(plugin_dir.join("new.lua")).unwrap(),
-                "return 'new'\n"
-            );
-            assert!(!plugin_dir.join("old.lua").exists());
-            let leftovers: Vec<_> = std::fs::read_dir(&plugins)
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name())
-                .filter(|name| {
-                    let name = name.to_string_lossy();
-                    name.starts_with(".install-backup-") || name.starts_with(".install-copy-")
-                })
-                .collect();
-            assert!(leftovers.is_empty(), "{leftovers:?}");
+            let prepared = prepare_install_zip(zip.to_str().unwrap()).unwrap();
+            let staging = prepared.staging.clone();
+            std::fs::remove_dir_all(&prepared.extract_root).unwrap();
+            assert!(prepared.install().is_err());
+            assert!(plugins.join(id).join("main.lua").is_file());
+            assert!(!staging.exists());
         });
     }
 

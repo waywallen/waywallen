@@ -108,9 +108,6 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
         super::instance::InstanceLock::acquire(&display_sock_path.with_file_name("daemon.lock"))?;
     let display_listener = display::endpoint::bind_socket(&display_sock_path).await?;
 
-    // A previous install may have been interrupted after moving the old plugin
-    // aside but before placing the new one; recover it before scanning.
-    plugin::installer::recover_interrupted_installs();
     let mut plugin_roots = plugin::renderer_registry::standard_plugin_roots("plugins");
     for plugin_dir in &cli.plugin_dirs {
         plugin_roots.push(plugin::renderer_registry::PluginRoot::system(
