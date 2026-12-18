@@ -786,6 +786,12 @@ pub fn scan_plugins(dir: &Path, system: bool) -> PluginScan {
         }
     };
     for entry in entries.flatten() {
+        // Installer staging and rollback copies live inside the same directory;
+        // they are not plugins a user installed. Other dot-prefixed names are
+        // valid plugin ids and must still be scanned.
+        if crate::plugin::installer::is_internal_install_dir(&entry.file_name()) {
+            continue;
+        }
         let plugin_dir = normalize_path(&entry.path());
         if !plugin_dir.is_dir() {
             continue;
@@ -1571,6 +1577,25 @@ entry = "main.lua"
             ),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn scan_skips_installer_internal_directories_and_keeps_dot_plugins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("plugins");
+        write_test_plugin(&plugins, "org.test.real");
+        write_test_plugin(&plugins, ".dotplugin");
+        // Installer rollback copies are siblings that keep the old plugin.toml;
+        // a later scan must not list them as installed plugins.
+        for internal in [".install-backup-0000", ".install-copy-0000", ".install-tmp"] {
+            write_test_plugin(&plugins, internal);
+        }
+
+        let scan = scan_plugin_roots(&[PluginRoot::system(plugins)]);
+
+        let mut ids: Vec<_> = scan.plugins.iter().map(|p| p.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![".dotplugin", "org.test.real"]);
     }
 
     #[test]

@@ -176,6 +176,7 @@ int run() {
     Value ready;
     ready["event"_str]            = string("ready"_str);
     ready["protocol_version"_str] = integer(i64(2));
+    ready["configure_chunks"_str] = Value::Bool(true);
     if (! output(ready)) return 1;
     LuaPrograms     scripts;
     bool            configured = false;
@@ -195,10 +196,13 @@ int run() {
                     if (text(*parsed, "event"_str) != "configure"_str ||
                         ! scripts.configure(*parsed))
                         return 2;
-                    configured = true;
-                    Value event;
-                    event["event"_str] = string("configured"_str);
-                    if (! output(event)) return 1;
+                    auto final = (*parsed)["final"_str].as_bool();
+                    if (! final || *final) {
+                        configured = true;
+                        Value event;
+                        event["event"_str] = string("configured"_str);
+                        if (! output(event)) return 1;
+                    }
                 } else if (! request(*parsed, scripts)) {
                     rstd::io::eprintln("invalid probe request");
                     return 2;

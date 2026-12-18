@@ -12,7 +12,7 @@ struct Worker {
 }
 
 impl Worker {
-    async fn open(root: &Path, script: &str) -> Option<Self> {
+    async fn launch(root: &Path, script: &str) -> Option<Self> {
         let tool = std::env::var_os("WAYWALLEN_TEST_PROBE")?;
         std::fs::write(root.join("probe.lua"), script).unwrap();
         let mut child = Command::new(tool)
@@ -22,12 +22,16 @@ impl Worker {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let mut worker = Self {
+        Some(Self {
             input: child.stdin.take().unwrap(),
             output: BufReader::new(child.stdout.take().unwrap()).lines(),
             child,
             id: 0,
-        };
+        })
+    }
+
+    async fn open(root: &Path, script: &str) -> Option<Self> {
+        let mut worker = Self::launch(root, script).await?;
         assert_eq!(worker.event().await["event"], "ready");
         worker
             .send(serde_json::json!({"event":"configure","programs":[{
@@ -55,9 +59,13 @@ impl Worker {
     }
 
     async fn start(&mut self, path: &Path) {
+        self.start_with_kind(path, "lua:inputs:scene:").await;
+    }
+
+    async fn start_with_kind(&mut self, path: &Path, kind: &str) {
         self.id += 1;
         self.send(serde_json::json!({
-            "request_id":self.id.to_string(),"path":path,"kind":"lua:inputs:scene:",
+            "request_id":self.id.to_string(),"path":path,"kind":kind,
             "source":"test","wp_type":"scene","sub_type":"","selection_version":1
         }))
         .await;
@@ -84,6 +92,35 @@ impl Worker {
                 .success()
         );
     }
+
+    async fn finish_with_exit(mut self, code: i32) {
+        drop(self.input);
+        let mut output = Vec::new();
+        while let Some(line) = tokio::time::timeout(Duration::from_secs(5), self.output.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            output.push(line);
+        }
+        let status = tokio::time::timeout(Duration::from_secs(5), self.child.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status.code(), Some(code), "worker output: {output:?}");
+        assert!(output.is_empty(), "worker output: {output:?}");
+    }
+}
+
+fn program_entry(root: &Path, key: &str) -> serde_json::Value {
+    serde_json::json!({
+        "key": key,
+        "root": root,
+        "entry": "probe.lua",
+        "files": ["probe.lua"],
+        "version": 1,
+        "types": ["scene"]
+    })
 }
 
 #[tokio::test]
@@ -269,4 +306,112 @@ end}
         assert!(result["error"].is_null(), "{result}");
         worker.close().await;
     }
+}
+
+#[tokio::test]
+async fn chunked_configuration_waits_for_final_and_keeps_earlier_chunks() {
+    let root = tempfile::tempdir().unwrap();
+    let script = "return {probe=function(item) return {width=3,height=2} end}";
+    let Some(mut worker) = Worker::launch(root.path(), script).await else {
+        return;
+    };
+    let ready = worker.event().await;
+    assert_eq!(ready["event"], "ready");
+    assert_eq!(ready["configure_chunks"], true, "{ready}");
+    worker
+        .send(serde_json::json!({
+            "event": "configure",
+            "programs": [
+                program_entry(root.path(), "first-a"),
+                program_entry(root.path(), "first-b"),
+            ],
+            "final": false,
+        }))
+        .await;
+    worker
+        .send(serde_json::json!({
+            "event": "configure",
+            "programs": [program_entry(root.path(), "last")],
+            "final": true,
+        }))
+        .await;
+    assert_eq!(worker.event().await["event"], "configured");
+
+    let path = root.path().join("input");
+    std::fs::write(&path, b"input").unwrap();
+    worker.start_with_kind(&path, "lua:last:scene:").await;
+    let result = worker.result().await;
+    assert_eq!(result["status"], "ok", "{result}");
+    assert_eq!(result["width"], 3, "{result}");
+    assert_eq!(result["height"], 2, "{result}");
+    worker.close().await;
+}
+
+#[tokio::test]
+async fn chunked_configuration_accepts_the_256th_program() {
+    let root = tempfile::tempdir().unwrap();
+    let script = "return {probe=function(item) return {width=5,height=2} end}";
+    let Some(mut worker) = Worker::launch(root.path(), script).await else {
+        return;
+    };
+    let ready = worker.event().await;
+    assert_eq!(ready["configure_chunks"], true, "{ready}");
+    worker
+        .send(serde_json::json!({
+            "event": "configure",
+            "programs": (0..255)
+                .map(|index| program_entry(root.path(), &format!("program-{index}")))
+                .collect::<Vec<_>>(),
+            "final": false,
+        }))
+        .await;
+    worker
+        .send(serde_json::json!({
+            "event": "configure",
+            "programs": [program_entry(root.path(), "program-255")],
+            "final": true,
+        }))
+        .await;
+    assert_eq!(worker.event().await["event"], "configured");
+
+    let path = root.path().join("input");
+    std::fs::write(&path, b"input").unwrap();
+    worker
+        .start_with_kind(&path, "lua:program-255:scene:")
+        .await;
+    let result = worker.result().await;
+    assert_eq!(result["status"], "ok", "{result}");
+    assert_eq!(result["width"], 5, "{result}");
+    worker.close().await;
+}
+
+#[tokio::test]
+async fn chunked_configuration_rejects_the_257th_program() {
+    let root = tempfile::tempdir().unwrap();
+    let script = "return {probe=function(item) return {width=1,height=1} end}";
+    let Some(mut worker) = Worker::launch(root.path(), script).await else {
+        return;
+    };
+    let ready = worker.event().await;
+    assert_eq!(ready["configure_chunks"], true, "{ready}");
+    worker
+        .send(serde_json::json!({
+            "event": "configure",
+            "programs": (0..255)
+                .map(|index| program_entry(root.path(), &format!("program-{index}")))
+                .collect::<Vec<_>>(),
+            "final": false,
+        }))
+        .await;
+    worker
+        .send(serde_json::json!({
+            "event": "configure",
+            "programs": [
+                program_entry(root.path(), "program-255"),
+                program_entry(root.path(), "program-256"),
+            ],
+            "final": true,
+        }))
+        .await;
+    worker.finish_with_exit(2).await;
 }

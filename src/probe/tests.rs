@@ -1,5 +1,8 @@
-use super::{media::ProbeService, stat, task};
+use super::media::{ProbeJob, ProbeResult, ProbeService, MAX_CONFIGURE_LINE, MAX_RESPONSE_LINE};
+use super::program::Program;
+use super::{stat, task};
 use crate::model::{repo, sync};
+use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
@@ -17,8 +20,10 @@ pub(super) fn rewrite_preserving_stat(path: &std::path::Path, contents: &[u8]) {
 
 fn fake_tool(root: &std::path::Path) -> std::path::PathBuf {
     let tool = root.join("probe.py");
-    std::fs::write(&tool, r#"#!/usr/bin/env python3
+    let script = r#"#!/usr/bin/env python3
 import sys,json,os,time
+MAX_LINE=__MAX_CONFIGURE_LINE__
+MAX_RESPONSE=__MAX_RESPONSE_LINE__
 print(json.dumps({'event':'ready','protocol_version':2}),flush=True)
 def stamp(path):
     try:
@@ -26,18 +31,32 @@ def stamp(path):
         return dict(path=path,kind='directory' if os.path.isdir(path) else 'file',size=s.st_size,mtime_ns=s.st_mtime_ns,device=s.st_dev,inode=s.st_ino)
     except OSError:
         return dict(path=path,kind='missing',size=None)
+total=0
 for line in sys.stdin:
-    if json.loads(line).get('event') == 'configure':
-        print(json.dumps({'event':'configured'}),flush=True)
+    body=line[:-1] if line.endswith('\n') else line
+    if len(body.encode()) > MAX_LINE:
+        os._exit(2)
+    message=json.loads(line)
+    if message.get('event') == 'configure':
+        total += len(message.get('programs') or [])
+        if total > 256:
+            os._exit(2)
+        with open(os.path.join(os.path.dirname(__file__),'configures'),'a') as log: log.write(line)
+        if message.get('final', True):
+            print(json.dumps({'event':'configured'}),flush=True)
         continue
-    j=json.loads(line); path=j['path']; deps=[stamp(path)]
+    j=message; path=j['path']; deps=[stamp(path)]
     with open(os.path.join(os.path.dirname(__file__),'calls'),'a') as log: log.write(str(os.getpid())+'\n')
     print(json.dumps(dict(event='resolved',request_id=j['request_id'],dependencies=deps,selected_path=path)),flush=True)
     data=open(path,'rb').read()
     if data.startswith(b'hang'): time.sleep(60)
     if data.startswith(b'crash'): os._exit(139)
     if data == b'oversized':
-        print('x'*(2*1024*1024+1),flush=True)
+        print('x'*(MAX_RESPONSE+1),flush=True)
+        continue
+    if data == b'big-response':
+        result=dict(event='result',request_id=j['request_id'],dependencies=deps,selected_path=path,status='failed',error='x'*(2*1024*1024+1))
+        print(json.dumps(result),flush=True)
         continue
     if data.startswith(b'protocol'):
         print('invalid protocol output',flush=True)
@@ -56,9 +75,55 @@ for line in sys.stdin:
     if data == b'wrong-event': result['event']='unknown'
     if data == b'duplicate': print(json.dumps(result),flush=True)
     print(json.dumps(result),flush=True)
-"#).unwrap();
+"#
+        .replace("__MAX_CONFIGURE_LINE__", &MAX_CONFIGURE_LINE.to_string())
+        .replace("__MAX_RESPONSE_LINE__", &MAX_RESPONSE_LINE.to_string());
+    std::fs::write(&tool, script).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     tool
+}
+
+fn large_programs(root: &std::path::Path, count: usize) -> HashMap<String, Arc<Program>> {
+    (0..count)
+        .map(|index| {
+            (
+                format!("source-{index}"),
+                Arc::new(Program {
+                    key: format!("program-{index}"),
+                    root: root.to_path_buf(),
+                    entry: "probe.lua".into(),
+                    files: vec!["a".repeat(16384); 16],
+                    version: 1,
+                    types: vec!["scene".into()],
+                }),
+            )
+        })
+        .collect()
+}
+
+async fn run_single_probe(
+    service: &Arc<ProbeService>,
+    path: &std::path::Path,
+) -> (Option<ProbeResult>, Vec<String>) {
+    let prepared = service.prepare_programs().await.unwrap();
+    let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
+    let job = ProbeJob {
+        id: 1,
+        path: path.to_str().unwrap().to_owned(),
+        kind: "media".into(),
+        source: "image".into(),
+        wp_type: "image".into(),
+        sub_type: String::new(),
+    };
+    let batch = service
+        .execute(&prepared, vec![job], sender)
+        .await
+        .unwrap()
+        .unwrap();
+    (
+        receiver.recv().await.map(|(_, result)| result),
+        batch.errors,
+    )
 }
 
 async fn seed(
@@ -153,6 +218,84 @@ async fn prepared_program_keys_are_stable_and_provider_replacements_are_detected
     service.replace_programs([("test".into(), Arc::new(program.as_ref().clone()))].into());
     assert!(!service.program_is_current(&first, "test"));
     assert!(service.program_is_current(&service.prepare_programs().await.unwrap(), "test"));
+}
+
+#[tokio::test]
+async fn large_configurations_are_chunked_when_the_worker_allows_it() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("image.png"), b"image").unwrap();
+    let tool = fake_tool(root.path());
+    let script = std::fs::read_to_string(&tool).unwrap().replace(
+        "'protocol_version':2",
+        "'protocol_version':2,'configure_chunks':True",
+    );
+    std::fs::write(&tool, script).unwrap();
+    let programs = large_programs(root.path(), 9);
+    let legacy = serde_json::to_vec(&serde_json::json!({
+        "event": "configure",
+        "programs": programs.values().map(|p| p.as_ref()).collect::<Vec<_>>(),
+    }))
+    .unwrap();
+    assert!(legacy.len() > MAX_CONFIGURE_LINE);
+    let service = Arc::new(ProbeService::with_tool(Some(tool)));
+    service.replace_programs(programs);
+    let (result, errors) = run_single_probe(&service, &root.path().join("image.png")).await;
+    assert!(errors.is_empty(), "{errors:?}");
+    let result = result.unwrap();
+    assert_eq!(result.status, "ok");
+    assert_eq!(result.width, Some(2));
+
+    let configures = std::fs::read_to_string(root.path().join("configures")).unwrap();
+    let messages: Vec<serde_json::Value> = configures
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(messages.len(), 9, "{configures}");
+    for (index, message) in messages.iter().enumerate() {
+        assert_eq!(message["event"], "configure", "{message}");
+        let programs = message["programs"].as_array().unwrap();
+        assert_eq!(programs.len(), 1, "{message}");
+        assert_eq!(message["final"], index + 1 == messages.len(), "{message}");
+    }
+    assert_eq!(messages.last().unwrap()["final"], true);
+    assert!(messages[..messages.len() - 1]
+        .iter()
+        .all(|message| message["final"] == false));
+}
+
+#[tokio::test]
+async fn legacy_workers_report_the_oversized_configuration_size() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("image.png"), b"image").unwrap();
+    let programs = large_programs(root.path(), 9);
+    let expected = serde_json::to_vec(&serde_json::json!({
+        "event": "configure",
+        "programs": programs.values().map(|p| p.as_ref()).collect::<Vec<_>>(),
+    }))
+    .unwrap()
+    .len()
+        + 1;
+    let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
+    service.replace_programs(programs);
+    let (result, errors) = run_single_probe(&service, &root.path().join("image.png")).await;
+    assert!(result.is_none());
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let error = &errors[0];
+    assert!(error.contains(&expected.to_string()), "{error}");
+    assert!(error.contains("2097152"), "{error}");
+}
+
+#[tokio::test]
+async fn large_worker_responses_are_accepted() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("image.png");
+    std::fs::write(&path, b"big-response").unwrap();
+    let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
+    let (result, errors) = run_single_probe(&service, &path).await;
+    assert!(errors.is_empty(), "{errors:?}");
+    let result = result.unwrap();
+    assert_eq!(result.status, "failed");
+    assert_eq!(result.error.as_deref().unwrap().len(), 2 * 1024 * 1024 + 1);
 }
 
 #[tokio::test]
@@ -388,7 +531,15 @@ async fn protocol_errors_do_not_poison_input_versions() {
         let db = crate::model::connect_url("sqlite::memory:").await.unwrap();
         let id = seed(&db, root.path(), "image.png", "").await;
         let service = Arc::new(ProbeService::with_tool(Some(fake_tool(root.path()))));
-        assert!(task::run_pending(&db, service).await.is_err(), "{input}");
+        let error = task::run_pending(&db, service).await.unwrap_err();
+        if input == "oversized" {
+            let message = error.to_string();
+            assert!(
+                message.contains("probe response exceeds")
+                    && message.contains(&MAX_RESPONSE_LINE.to_string()),
+                "{message}"
+            );
+        }
         let state = repo::probe_state(&db, id).await.unwrap().unwrap();
         assert!(
             state.signature.is_none() && state.status.is_none(),
