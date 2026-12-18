@@ -196,6 +196,11 @@ void match_tokens(Vec<Token> &tokens, Tag open, Tag close) {
     }
 }
 
+constexpr auto is_inline_style(Tag tag) -> bool {
+    return tag == Tag::Bold || tag == Tag::Italic || tag == Tag::Underline || tag == Tag::Strike ||
+           tag == Tag::StrikeLong || tag == Tag::Spoiler;
+}
+
 void match_tokens(Vec<Token> &tokens) {
     // The old pass order matters for malformed crossings and [url=...] nested in [url].
     for (auto tag : { Tag::Noparse, Tag::Bold, Tag::Italic, Tag::Underline, Tag::Strike, Tag::StrikeLong, Tag::Code, Tag::Spoiler, Tag::Quote, Tag::H1, Tag::H2, Tag::H3 })
@@ -203,9 +208,17 @@ void match_tokens(Vec<Token> &tokens) {
     match_tokens(tokens, Tag::NamedAnchor, Tag::Anchor);
     match_tokens(tokens, Tag::Anchor, Tag::Anchor);
     match_tokens(tokens, Tag::Image, Tag::Image);
-    for (auto &token : tokens)
-        if (!token.opaque && (token.tag == Tag::List || token.tag == Tag::Item || token.tag == Tag::Rule))
+    for (auto &token : tokens) {
+        if (token.opaque || token.matched)
+            continue;
+        if (token.tag == Tag::List || token.tag == Tag::Item || token.tag == Tag::Rule)
             token.matched = true;
+        // Steam opens a style on every [b] and leaves unclosed ones open to the
+        // end of the text (Workshop authors often write [b]x[b]); show them the
+        // same way instead of as raw tags.
+        else if (!token.close && is_inline_style(token.tag))
+            token.matched = true;
+    }
 }
 
 auto escape_attribute(ref<str> text, bool breaks) -> String {
