@@ -101,6 +101,8 @@
   "apply_to": "Применить к",
   "all_targets": "Ко всем",
   "renderer_choice": "Рендерер",
+  "renderer_missing": "Рендерер для {type} не установлен. Эти обои нельзя применить.",
+  "renderer_missing_action": "Установить рендерер",
   "canvas_targets_online": "Участников в сети: {online} из {total}",
   "current_wallpaper": "Текущие обои",
   "apply_desktop_hint": "Нет подключённых экранов. Примените обои через рабочий стол.",
