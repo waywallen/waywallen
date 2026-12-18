@@ -1,0 +1,61 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.gltf 0.6.2\nLanguage: it\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage-Team: Russian\nLast-Translator: Waywallen contributors\nPO-Revision-Date: 2026-12-07 00:00+0000\n"
+
+#: main.lua:15
+msgid "A directory containing glTF or GLB models. Subdirectories up to two levels deep are also scanned. Keep each model's external buffers and textures beside it."
+msgstr "Una cartella contenente modelli glTF o GLB. Vengono analizzate anche le sottocartelle fino a due livelli di profondità. Tieni i buffer e le texture esterni di ogni modello accanto ad esso."
+
+#: plugin.toml
+msgid "Animation index"
+msgstr "Indice dell'animazione"
+
+#: plugin.toml
+msgid "Auto uses the wallpaper profile when available and enables FXAA for models without a profile."
+msgstr "«auto» usa il profilo dello sfondo, se disponibile, e attiva l'FXAA per i modelli senza profilo."
+
+#: plugin.toml
+msgid "Custom resolution"
+msgstr "Risoluzione personalizzata"
+
+#: plugin.toml
+msgid "Exposure"
+msgstr "Esposizione"
+
+#: plugin.toml
+msgid "FXAA"
+msgstr "FXAA"
+
+#: plugin.toml
+msgid "Frame rate"
+msgstr "Frequenza dei fotogrammi"
+
+#: plugin.toml
+msgid "Loop animation"
+msgstr "Ripeti l'animazione"
+
+#: plugin.toml
+msgid "Playback"
+msgstr "Riproduzione"
+
+#: plugin.toml
+msgid "Render node"
+msgstr "Nodo di rendering"
+
+#: plugin.toml
+msgid "Rendering"
+msgstr "Rendering"
+
+#: plugin.toml
+msgid "Resolution"
+msgstr "Risoluzione"
+
+#: plugin.toml
+msgid "Use -1 for the static pose. Animation indices start at 0."
+msgstr "Usa -1 per la posa statica. Gli indici delle animazioni partono da 0."
+
+#: main.lua:14
+msgid "glTF Folder"
+msgstr "Cartella glTF"
+
+msgid "glTF"
+msgstr "glTF"
