@@ -863,7 +863,6 @@ dependencies = [
   "vui-host",
   "vui-material3",
   "vui-tools",
-  "wavsen",
   "waywallen-control",
   "waywallen-image-definition",
   "waywallen-plugin-i18n",

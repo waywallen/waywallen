@@ -1,9 +1,9 @@
 export module waywallen.vui_ui:images.thumbnail_timeline;
 import :images.thumbnail_decode;
 import :images.thumbnail_request;
+import :images.thumbnail_video;
 import rstd;
 import vui;
-import wavsen.decode;
 import waywallen.image.definition;
 
 using namespace rstd::prelude;
@@ -21,27 +21,6 @@ using vui::ImageReadStage;
 
 namespace waywallen::vui_ui {
 namespace {
-auto video_preview(const LocalThumbnailFile &file, const ImageDecodeSpec &spec, const AsyncImageCancellation &cancel)
-    -> Result<DecodedImage, ImageReadError> {
-    if (cancel.cancelled())
-        return Err(ImageReadError { ImageReadStage::Cancelled });
-    if (!file.check)
-        return Err(ImageReadError { ImageReadStage::Io });
-    // Give wavsen the regular file we validated, even if its original path has since changed.
-    const auto path = rstd::format("/proc/self/fd/{}", (*file.check)->as_raw_fd());
-    auto frame = wavsen::decode::extract_thumbnail(path.as_str(), { .max_edge = u32(spec.max_width) });
-    if (cancel.cancelled())
-        return Err(ImageReadError { ImageReadStage::Cancelled });
-    if (!frame)
-        return Err(ImageReadError { ImageReadStage::Decode });
-    const auto width = frame->width.to_primitive(), height = frame->height.to_primitive();
-    auto pixels = rstd::bytes::Bytes::from_vec(rstd::move(frame->data));
-    auto image = vui::ImageData::rgba8_srgb_owned(width, height, rstd::move(pixels), spec.options.density);
-    if (!image)
-        return Err(ImageReadError { ImageReadStage::Pixels, {}, Some(image.unwrap_err()) });
-    return Ok(DecodedImage { rstd::move(image).unwrap(), width, height });
-}
-
 auto definition_version(ref<str> path) -> Option<LocalThumbnailVersion> {
     auto metadata = rstd::fs::metadata(ref<Path>(path));
     return metadata ? version_of(*metadata) : None<LocalThumbnailVersion>();

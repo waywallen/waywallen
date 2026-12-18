@@ -603,7 +603,7 @@ class ThumbnailStore::State {
                 const bool reusable = source.reusable();
                 const bool gpu = reusable && !entry.fallback;
                 auto id = thumbnail_source_id(entry.input(), {}, source.identity.as_str());
-                // wavsen returns the scaled frame size, so each video extent needs its own cache key.
+                // The probe returns the scaled frame size, so each video extent needs its own cache key.
                 if (source.resource == ThumbnailResource::Video)
                     id.push_str(rstd::format("|{}", preview_extent(entry)));
                 auto key = thumbnail_source_key(rstd::move(id), reusable ? 0 : entry.ticket, gpu);
