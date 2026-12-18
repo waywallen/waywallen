@@ -158,7 +158,7 @@ pub(super) fn launcher() -> Result<PathBuf> {
         .or_else(|| env::var_os("WAYWALLEN_LAUNCHER"))
         .map(PathBuf::from)
         .map(Ok)
-        .unwrap_or_else(env::current_exe)?;
+        .unwrap_or_else(|| env::current_exe().map(|exe| app_run(&exe).unwrap_or(exe)))?;
     let temporary = env::temp_dir();
     if !path.is_absolute()
         || path.starts_with(&temporary)
@@ -175,6 +175,19 @@ pub(super) fn launcher() -> Result<PathBuf> {
     }
     exec(&path)?;
     Ok(path)
+}
+
+/// The AppRun of an extracted Waywallen AppDir whose inner binary was started
+/// directly, as entries written before AppRun exported WAYWALLEN_LAUNCHER do.
+/// Without AppRun the daemon misses the library path that plugin renderers need.
+fn app_run(executable: &Path) -> Option<PathBuf> {
+    let bin = executable.parent()?;
+    if !bin.ends_with("usr/bin") {
+        return None;
+    }
+    let root = bin.parent()?.parent()?;
+    let app_run = root.join("AppRun");
+    (root.join(FILE_NAME).is_file() && executable_available(&app_run)).then_some(app_run)
 }
 
 fn exec(path: &Path) -> Result<String> {
@@ -262,4 +275,74 @@ fn unescape(value: &str) -> String {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use tempfile::tempdir;
+
+    use super::*;
+
+    fn file(path: &Path, mode: u32) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn appdir(root: &Path) -> PathBuf {
+        let binary = root.join("usr/bin/waywallen");
+        file(&binary, 0o755);
+        file(&root.join(FILE_NAME), 0o644);
+        binary
+    }
+
+    #[test]
+    fn extracted_appdir_binary_uses_app_run() {
+        let dir = tempdir().unwrap();
+        let binary = appdir(dir.path());
+        let expected = dir.path().join("AppRun");
+        file(&expected, 0o755);
+
+        assert_eq!(app_run(&binary), Some(expected));
+    }
+
+    #[test]
+    fn binary_without_app_run_is_kept() {
+        let dir = tempdir().unwrap();
+        let binary = appdir(dir.path());
+
+        assert_eq!(app_run(&binary), None);
+    }
+
+    #[test]
+    fn non_executable_app_run_is_ignored() {
+        let dir = tempdir().unwrap();
+        let binary = appdir(dir.path());
+        file(&dir.path().join("AppRun"), 0o644);
+
+        assert_eq!(app_run(&binary), None);
+    }
+
+    #[test]
+    fn app_run_of_another_app_is_ignored() {
+        let dir = tempdir().unwrap();
+        let binary = dir.path().join("usr/bin/waywallen");
+        file(&binary, 0o755);
+        file(&dir.path().join("AppRun"), 0o755);
+
+        assert_eq!(app_run(&binary), None);
+    }
+
+    #[test]
+    fn binary_outside_usr_bin_is_kept() {
+        let dir = tempdir().unwrap();
+        let binary = dir.path().join("opt/bin/waywallen");
+        file(&binary, 0o755);
+        file(&dir.path().join("AppRun"), 0o755);
+        file(&dir.path().join(FILE_NAME), 0o644);
+
+        assert_eq!(app_run(&binary), None);
+    }
 }
