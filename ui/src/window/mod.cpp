@@ -1,5 +1,6 @@
 module waywallen.vui_ui;
 import :window;
+import :window.icon;
 import :window.shell;
 import :backend.connection;
 import :backend.plugin_translation;
@@ -414,7 +415,7 @@ auto run_window(WindowOptions options) -> int {
                              .client_corner_radius = mat::window_corner_radius,
                              .app_id = app_id,
                              .diagnostics = show_diagnostics,
-                             .icon = { .name = app_id } });
+                             .icon = window_icon() });
     if (opened.is_err()) {
         auto error = opened.unwrap_err();
         rstd::io::eprintln(
