@@ -25,6 +25,8 @@
   "info_preview": "预览",
   "info_update": "更新",
   "info_update_available": "有可用更新",
+  "card_hidden": "已隐藏",
+  "selection_clear": "取消选择",
   "info_width": "宽度",
   "info_height": "高度",
   "info_rating": "分级",

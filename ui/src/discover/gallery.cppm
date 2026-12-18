@@ -238,6 +238,15 @@ auto card_content(const RemoteCard &card, Scalar lane, ThumbnailPresentation pre
                                                                                           });
     auto semantics = vui::Button::default_semantics();
     semantics.label = card.title.clone();
+    // The badges drawn over the preview are hidden from the semantics tree; read them as the value.
+    semantics.value = card.acquisition.clone();
+    for (const auto &label : card.labels) {
+        if (label.is_empty())
+            continue;
+        if (!semantics.value.is_empty())
+            semantics.value.push_str(", "_str);
+        semantics.value.push_str(label.as_str());
+    }
     constexpr vui::Color clear { 0, 0, 0, 0 };
     auto button = cx::button(rstd::move(face), [row = card.row.clone(), open = card.open] {
         open(row.clone());

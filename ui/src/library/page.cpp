@@ -214,12 +214,37 @@ auto card_title(const WallpaperCard &card, Scalar width) -> cx::Element {
         .align_y(Alignment::End);
 }
 
-auto card_actions(const WallpaperCard &card, cx::Element face) -> cx::Element {
+// The badges and markers on a card are drawn over the preview and hidden from the
+// semantics tree, so screen readers get them as the card's value instead.
+auto card_state(const WallpaperCard &card, const strings::Messages &words) -> String {
+    String state;
+    const auto add = [&state](ref<str> part) {
+        if (part.is_empty())
+            return;
+        if (!state.is_empty())
+            state.push_str(", "_str);
+        state.push_str(part);
+    };
+    if (card.is_current)
+        add(words.current_wallpaper().as_str());
+    for (const auto &label : card.labels)
+        add(label.as_str());
+    if (card.row->update_available)
+        add(words.info_update_available().as_str());
+    if (card.row->hidden)
+        add(words.card_hidden().as_str());
+    return state;
+}
+
+auto card_actions(const WallpaperCard &card, cx::Element face, const strings::Messages &words) -> cx::Element {
     if (!card.open && !card.picks)
         return face;
     constexpr vui::Color clear { 0, 0, 0, 0 };
     auto semantics = vui::Button::default_semantics();
     semantics.label = card.title.clone();
+    semantics.value = card_state(card, words);
+    if (card.selecting)
+        semantics.selected = Some(bool(card.selected));
     auto click = [row = card.row.clone(), open = card.open, current = card.current, picks = card.picks, selecting = card.selecting](cx::ActionContext &, const vui::ClickEvent &event) {
         if (picks) {
             const auto how = event.input.modifiers.shift     ? LibraryPickGesture::Range
@@ -274,7 +299,7 @@ auto wallpaper_face(const WallpaperCard &card, Scalar cell, ThumbnailPresentatio
         rstd::cmp::min(Scalar(4), card.layout.spacing / 2),
     };
     auto framed = cx::stack({ .modifier = cx::Modifier {}.size(outer).then(outline), .hit_self = false },
-                            { card_actions(card, rstd::move(face)) })
+                            { card_actions(card, rstd::move(face), words) })
                       .align_x(Alignment::Center);
     return cx::stack({ .modifier = cx::Modifier {}.size(cell, outer.height), .hit_self = false },
                      { rstd::move(framed) });
@@ -511,6 +536,11 @@ auto library_page(Size size, vui::state::Value<LibrarySnapshot::Ptr> source,
             .style = Some(style),
             .leading = Some(icons::slot(icons::close())),
         });
+        // The button shows only the count; give it a name that says what pressing it does.
+        close = rstd::move(close).modifier(cx::Modifier {}.then(cx::semantics({
+            .label = Some(strings::selection_clear()),
+            .value = Some(rstd::format("{}", selection_state->count)),
+        })));
         selected = cx::stack({ .modifier = cx::Modifier {}.padding(vui::Insets { 16, 12, 0, 0 }), .hit_self = false },
                              { rstd::move(close) })
                        .align_x(Alignment::Start)

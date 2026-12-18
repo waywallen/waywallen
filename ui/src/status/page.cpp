@@ -447,6 +447,7 @@ auto translated_type_list(slice<String> types, const RendererPluginsSnapshot &re
     text.wrap = vui::TextWrap::None;
     auto field = cx::basic_text_field(*cx::require(editor.get()),
                                       { .appearance = { .format = text, .text = theme.colors.on_surface, .selection = theme.colors.primary_container, .caret = theme.colors.on_surface },
+                                        .semantic_label = tr::daemon_log(),
                                         .read_only = true,
                                         .min_lines = 1,
                                         .max_lines = 0,

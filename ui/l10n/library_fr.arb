@@ -25,6 +25,8 @@
   "info_preview": "Aperçu",
   "info_update": "Mettre à jour",
   "info_update_available": "Mise à jour disponible",
+  "card_hidden": "Masqué",
+  "selection_clear": "Effacer la sélection",
   "info_width": "Largeur",
   "info_height": "Hauteur",
   "info_rating": "Note",
