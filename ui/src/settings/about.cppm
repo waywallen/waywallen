@@ -37,11 +37,11 @@ auto about_text(ref<str> text, AboutRole role, Color color, bool center = false)
     });
 }
 
-auto web_button(String label, ref<str> url) -> cx::Element {
+[[vui::compose]] auto web_button(String label, ref<str> url) -> cx::Element {
     return mat::button({
         .label = rstd::move(label),
-        .on_click = mat::ClickAction { [url] {
-            open_external_web_url(url);
+        .on_click = mat::ClickAction { [url, open = cx::read(external_link_local())] {
+            open(url);
         } },
         .variant = mat::ButtonVariant::Text,
     });
@@ -178,8 +178,8 @@ auto changelog_view(Scalar height, const mat::Theme &theme) -> cx::Element {
         const auto &release = *current->available;
         return mat::button({
             .label = about_tr::about_update_available(release->version.as_str()),
-            .on_click = mat::ClickAction { [release = release.clone()] {
-                open_external_web_url(release->url.as_str());
+            .on_click = mat::ClickAction { [release = release.clone(), open = cx::read(external_link_local())] {
+                open(release->url.as_str());
             } },
         });
     }

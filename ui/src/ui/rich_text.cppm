@@ -148,8 +148,8 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
 
     vui::RichTextOptions options;
     if (settings.interactive)
-        options.on_link = Some(vui::RichTextLinkAction { [](const vui::RichTextLink &link) {
-            open_external_web_url(link.target.as_str());
+        options.on_link = Some(vui::RichTextLinkAction { [open = cx::read(external_link_local())](const vui::RichTextLink &link) {
+            open(link.target.as_str());
         } });
     if (settings.remote_images && !parsed->image_sources().is_empty()) {
         auto ready = HashMap<String, vui::ImageData>::make();

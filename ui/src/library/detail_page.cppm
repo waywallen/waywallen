@@ -258,10 +258,10 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
         actions.push(detail_action("web"_str, icons::web(), strings::detail_web(), mat::ClickAction { [open = inputs.open_web, url = detail->web_url.clone()] {
                                        open(url.as_str());
                                    } }));
-    const auto folder = containing_folder_uri(row->resource.as_str(), row->wp_type.as_str() == "web"_str);
-    actions.push(detail_action("folder"_str, icons::folder_open(), strings::detail_folder(), mat::ClickAction { [open = inputs.open_folder, uri = folder ? folder->clone() : String {}] {
-                                   if (!uri.is_empty())
-                                       open(uri.clone());
+    const auto folder = containing_folder_path(row->resource.as_str(), row->wp_type.as_str() == "web"_str);
+    actions.push(detail_action("folder"_str, icons::folder_open(), strings::detail_folder(), mat::ClickAction { [open = inputs.open_folder, path = folder ? folder->clone() : String {}] {
+                                   if (!path.is_empty())
+                                       open(path.clone());
                                } },
                                bool(folder)));
     actions.push(detail_action("info"_str, icons::info(), strings::info_action(), mat::ClickAction { [open_info = dialogs.open_info, detail = detail.clone()] {

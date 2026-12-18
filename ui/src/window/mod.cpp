@@ -8,7 +8,6 @@ import :backend.plugin_translation_feed;
 import :backend.renderer_plugins;
 import :desktop.external_link;
 import :desktop.file_picker;
-import :desktop.system_appearance;
 import :desktop.ui_instance;
 import :desktop.window_state;
 import :discover.acquisition;
@@ -194,11 +193,11 @@ auto publish_cache_update(vui::state::Cell<View> &state, const Option<Update> &u
     return true;
 }
 
-auto resolve_theme(const AppearancePreferences &preferences, const SystemAppearance &desktop,
+auto resolve_theme(const AppearancePreferences &preferences, const host::DesktopAppearance &desktop,
                    const ThemeColorOverrides &overrides) -> mat::Theme {
     const bool dark = preferences.theme == ThemePreference::Dark ||
-                      (preferences.theme == ThemePreference::System && desktop.dark &&
-                       *desktop.dark);
+                      (preferences.theme == ThemePreference::System &&
+                       desktop.color_scheme == host::DesktopColorScheme::Dark);
     auto theme = dark ? mat::dark_theme() : mat::light_theme();
     theme.minimum_interactive_size = 32;
     auto rgb = default_accent_rgb;
@@ -470,27 +469,26 @@ auto run_window(WindowOptions options) -> int {
     auto playlists = rstd::rc::make_rc<PlaylistFeed>(runtime->handle(), *wake);
     auto playlist_editor = rstd::rc::make_rc<PlaylistEditFeed>(runtime->handle(), *wake);
     auto plugins = rstd::rc::make_rc<PluginManageFeed>(runtime->handle(), *wake);
-    auto file_picker = rstd::rc::make_rc<DesktopFilePicker>(runtime->handle(), *wake);
-    auto folder_picker = rstd::rc::make_rc<DesktopFilePicker>(runtime->handle(), *wake);
-    auto texture_picker = rstd::rc::make_rc<DesktopFilePicker>(runtime->handle(), *wake);
+    DesktopRequests requests { app.window() };
+    auto file_picker = rstd::rc::make_rc<DesktopFilePicker>(requests, runtime->handle(), *wake);
+    auto folder_picker = rstd::rc::make_rc<DesktopFilePicker>(requests, runtime->handle(), *wake);
+    auto texture_picker = rstd::rc::make_rc<DesktopFilePicker>(requests, runtime->handle(), *wake);
     auto texture_request = rstd::rc::make_rc<Option<SceneTextureRequest>>();
-    const bool texture_picker_available = DesktopFilePicker::available();
     auto folder_request = rstd::rc::make_rc<LibraryFolderRequest>();
-    auto choose_library_folder = DesktopFilePicker::available()
-                                     ? rstd::rc::make_rc<ChooseLibraryFolder>([folder_picker, folder_request](String title, cx::Action<void(String)> receive) mutable {
-                                           const auto ticket = folder_picker.get()->start({ .title = rstd::move(title), .kind = FilePickerKind::Directory });
-                                           if (ticket == u64())
-                                               return cx::EffectLease {};
-                                           folder_request.get()->ticket = ticket;
-                                           folder_request.get()->receive = Some(rstd::move(receive));
-                                           return cx::EffectLease { [folder_picker, folder_request, ticket]() mutable {
-                                               if (folder_request->ticket != ticket)
-                                                   return;
-                                               (void)folder_picker.get()->cancel(ticket);
-                                               *folder_request.get() = {};
-                                           } };
-                                       }).to_const()
-                                     : rstd::rc::Rc<const ChooseLibraryFolder> {};
+    auto choose_library_folder =
+        rstd::rc::make_rc<ChooseLibraryFolder>([folder_picker, folder_request](String title, cx::Action<void(String)> receive) mutable {
+            const auto ticket = folder_picker.get()->start({ .title = rstd::move(title), .kind = FilePickerKind::Directory });
+            if (ticket == u64())
+                return cx::EffectLease {};
+            folder_request.get()->ticket = ticket;
+            folder_request.get()->receive = Some(rstd::move(receive));
+            return cx::EffectLease { [folder_picker, folder_request, ticket]() mutable {
+                if (folder_request->ticket != ticket)
+                    return;
+                (void)folder_picker.get()->cancel(ticket);
+                *folder_request.get() = {};
+            } };
+        }).to_const();
     auto diagnostics = rstd::rc::make_rc<StatusFeed>(runtime->handle(), *wake);
     auto display_commands = rstd::rc::make_rc<DisplayCommands>(runtime->handle(), *wake);
     auto canvas_commands = rstd::rc::make_rc<CanvasCommands>(runtime->handle(), *wake);
@@ -548,7 +546,8 @@ auto run_window(WindowOptions options) -> int {
     auto daemon = state.cell(DaemonView {}).unwrap();
     auto scan_pending = state.cell(false).unwrap();
     auto scale = state.cell(vui::Scalar(1)).unwrap();
-    auto desktop = SystemAppearanceWatcher::start(runtime->handle(), *wake);
+    host::DesktopAppearance desktop;
+    (void)app.window().watch_desktop_appearance();
     auto saved_preferences = read_appearance_preferences();
     AppearancePreferences loaded_preferences;
     String load_error;
@@ -561,7 +560,7 @@ auto run_window(WindowOptions options) -> int {
                                          preferred_locales.as_slice()))
                         .unwrap();
     const auto theme_colors = read_theme_colors();
-    auto initial_theme = resolve_theme(loaded_preferences, desktop.current(), theme_colors);
+    auto initial_theme = resolve_theme(loaded_preferences, desktop, theme_colors);
     auto preferences = state.cell(rstd::move(loaded_preferences)).unwrap();
     auto appearance = state.cell(rstd::move(initial_theme)).unwrap();
     auto preferences_error = state.cell(rstd::move(load_error)).unwrap();
@@ -602,7 +601,7 @@ auto run_window(WindowOptions options) -> int {
             }
             if (previous.theme != settings.theme || previous.accent != settings.accent ||
                 previous.accent_rgb != settings.accent_rgb)
-                (void)appearance.set(resolve_theme(settings, desktop.current(), theme_colors));
+                (void)appearance.set(resolve_theme(settings, desktop, theme_colors));
             if (previous.language.as_str() != settings.language.as_str())
                 (void)language.set(ui_locale(settings.language.as_str(), preferred_locales.as_slice()));
             (void)preferences.set(rstd::move(settings));
@@ -631,7 +630,7 @@ auto run_window(WindowOptions options) -> int {
     auto playlist_edit_state = state.cell(PlaylistEditSnapshot::Ptr::make(), &PlaylistEditSnapshot::Ptr::ptr_eq).unwrap();
     auto plugins_state = state.cell(PluginManageSnapshot::Ptr::make(), &PluginManageSnapshot::Ptr::ptr_eq).unwrap();
     auto picking_file = state.cell(false).unwrap();
-    auto can_pick_texture = state.cell(texture_picker_available).unwrap();
+    auto can_pick_texture = state.cell(true).unwrap();
     auto diagnostics_state = state.cell(StatusSnapshot::Ptr::make(), &StatusSnapshot::Ptr::ptr_eq).unwrap();
     using DisplayView = rstd::sync::Arc<DisplayCommandView>;
     auto display_command_state = state.cell(DisplayView::make(), &DisplayView::ptr_eq).unwrap();
@@ -674,9 +673,6 @@ auto run_window(WindowOptions options) -> int {
                                                         return Ok(current->value().is_some());
                                                     })
                                    .unwrap();
-    auto open_link = cx::Action<void(ref<str>)> { [](ref<str> url) {
-        open_external_web_url(url);
-    } };
     auto open_artist = cx::Action<void(DiscoverArtist::Ptr)> {
         [artist_feed, artist_details, active_artist](DiscoverArtist::Ptr artist) mutable {
             if (!artist || artist->id.is_empty() || artist->source_id.is_empty())
@@ -713,6 +709,15 @@ auto run_window(WindowOptions options) -> int {
     const auto show_error_notice = [&window_notices, &on_copy](ref<str> error) {
         (void)window_notices.show(copyable_error_notice(error), Some(cx::Action<void(mat::SnackbarResult)>(on_copy)));
     };
+    auto open_link = cx::Action<void(ref<str>)> { [&requests, show_error_notice](ref<str> url) {
+        if (is_external_web_url(url) &&
+            !requests.window.request_open_uri(requests.next(), { .uri = String::make(url) }))
+            show_error_notice("Could not open the web page."_str);
+    } };
+    auto open_folder = cx::Action<void(String)> { [&requests, show_error_notice](String path) {
+        if (!requests.window.request_open_folder(requests.next(), rstd::path::PathBuf::from(path.as_str())))
+            show_error_notice("Could not open the folder."_str);
+    } };
     Option<mat::SnackbarId> detail_write_notice;
     auto targets = state.cell(TargetSnapshot::Ptr::make(), &TargetSnapshot::Ptr::ptr_eq).unwrap();
     auto target_selection = state.cell(TargetSelection {}).unwrap();
@@ -790,7 +795,7 @@ auto run_window(WindowOptions options) -> int {
     const auto no_page_action = mat::ClickAction { [] {} };
     auto composition = cx::Composition::create(session, root).unwrap();
     if (composition
-            .set_content(
+            .set_content(cx::provide({ external_link_local().provides(open_link) },
                 shell(&caption,
                       viewport.value(),
                       daemon.value(),
@@ -851,9 +856,7 @@ auto run_window(WindowOptions options) -> int {
                                   detail.get()->mutate(connection.ready_session(), connection.generation(), operation, id);
                               } },
                               .open_web = open_link,
-                              .open_folder = cx::Action<void(String)> { [runtime = runtime->handle()](String uri) {
-                                  (void)runtime.spawn(show_containing_folder(rstd::move(uri)));
-                              } },
+                              .open_folder = open_folder,
                               .edit_layout = cx::Action<void(ref<str>, WallpaperLayoutEdit)> { [detail](ref<str> id, WallpaperLayoutEdit edit) mutable {
                                   detail.get()->edit_layout(id, edit);
                               } },
@@ -944,9 +947,7 @@ auto run_window(WindowOptions options) -> int {
                               .toggle_hidden = cx::Action<void(i64)> { [filters](i64 id) mutable {
                                   filters.get()->toggle_library_hidden(id);
                               } },
-                              .open_folder = cx::Action<void(String)> { [runtime = runtime->handle()](String uri) {
-                                  (void)runtime.spawn(show_containing_folder(rstd::move(uri)));
-                              } },
+                              .open_folder = open_folder,
                               .notify = cx::Action<void(String)> { [window_notices](String message) mutable {
                                   (void)window_notices.show({ .message = rstd::move(message) });
                               } },
@@ -1243,7 +1244,7 @@ auto run_window(WindowOptions options) -> int {
                               .install_update = cx::Action<void(ref<str>)> { [plugins](ref<str> id) mutable {
                                   plugins.get()->install_update(id);
                               } },
-                              .can_pick_zip = DesktopFilePicker::available(),
+                              .can_pick_zip = true,
                           },
                           .picking_file = picking_file.value(),
                           .refresh = mat::ClickAction { [plugins]() mutable {
@@ -1295,9 +1296,11 @@ auto run_window(WindowOptions options) -> int {
                           .set_autostart = cx::Action<void(bool)> { [settings_feed](bool enabled) mutable {
                               settings_feed.get()->set_autostart(enabled);
                           } },
-                          .open_log = cx::Action<void(ref<str>)> { [runtime = runtime->handle()](ref<str> path) {
-                              if (auto uri = containing_folder_uri(path, true))
-                                  (void)runtime.spawn(show_containing_folder(rstd::move(uri).unwrap()));
+                          .open_log = cx::Action<void(ref<str>)> { [open_folder, show_error_notice](ref<str> path) {
+                              if (auto folder = containing_folder_path(path, true))
+                                  open_folder(rstd::move(folder).unwrap());
+                              else
+                                  show_error_notice("Invalid log directory."_str);
                           } },
                           .exclusion_targets = targets.value(),
                           .image_caches = image_caches.value(),
@@ -1354,7 +1357,7 @@ auto run_window(WindowOptions options) -> int {
                               (void)preferences_error.set(String {});
                           } },
                       },
-                      window_notices))
+                      window_notices)))
             .is_err())
         return 1;
 
@@ -1397,10 +1400,28 @@ auto run_window(WindowOptions options) -> int {
                                                .error_copied();
                           },
                       .timeout_ns = Some(vui::Serial(2'000'000'000)) });
-            if (desktop.advance()) {
+            for (const auto &event : events.desktop) {
+                if (event.is_Files()) {
+                    const auto &files = event.as_Files();
+                    file_picker.get()->receive(files.request, files.result);
+                    folder_picker.get()->receive(files.request, files.result);
+                    texture_picker.get()->receive(files.request, files.result);
+                    continue;
+                }
+                if (event.is_Uri()) {
+                    const auto &opened = event.as_Uri().result;
+                    if (!opened && opened.as_ref().unwrap_err() != host::DesktopPortalError::Cancelled)
+                        show_error_notice("Could not open the requested link or folder."_str);
+                    continue;
+                }
+                const auto &result = event.as_Appearance().result;
+                const auto next = result ? *result : host::DesktopAppearance {};
+                if (desktop == next)
+                    continue;
+                desktop = next;
                 auto current = vui::state::read(preferences.value());
                 if (current.is_err() ||
-                    appearance.set(resolve_theme(current.unwrap().value(), desktop.current(), theme_colors)).is_err())
+                    appearance.set(resolve_theme(current.unwrap().value(), desktop, theme_colors)).is_err())
                     return Err(vui::UiError::InvalidValue);
             }
             if (connection.take_shutdown_notice()) {
@@ -1744,7 +1765,7 @@ auto run_window(WindowOptions options) -> int {
                         detail.get()->edit_property((*view->row)->id.as_str(), { rstd::move(request.key), rstd::move(uri) });
                 }
             }
-            if (can_pick_texture.set(texture_picker_available && !texture_picker.get()->busy()).is_err())
+            if (can_pick_texture.set(!texture_picker.get()->busy()).is_err())
                 return Err(vui::UiError::InvalidValue);
             if (detail.get()->take_layout_failed())
                 (void)window_notices.show({ .message_content =
@@ -1949,7 +1970,6 @@ auto run_window(WindowOptions options) -> int {
     runtime->block_on(plugins.get()->close());
     runtime->block_on(detail.get()->close());
     runtime->block_on(apply.get()->close());
-    runtime->block_on(desktop.close());
     runtime->block_on(connection.close());
     if (run.is_err()) {
         const auto error = run.unwrap_err();

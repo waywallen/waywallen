@@ -138,8 +138,8 @@ auto library_row(LibraryManagementEntry::Ptr entry, const LibraryManagementInput
     auto shapes = mat::list_item_shapes(theme);
     shapes.normal = shapes.hovered = shapes.pressed = mat::ShapeSpec::rounded(8);
     const bool can_pick = bool(inputs.choose_folder);
-    auto uri = containing_folder_uri(entry->path.as_str(), true);
-    const auto can_open = uri.is_some();
+    auto directory = containing_folder_path(entry->path.as_str(), true);
+    const auto can_open = directory.is_some();
     auto slots = mat::ListItemArgs {
         .headline = entry->name.clone(),
         .supporting = words::manage_plugin(entry->plugin.as_str()),
@@ -155,7 +155,7 @@ auto library_row(LibraryManagementEntry::Ptr entry, const LibraryManagementInput
                                               remove_ready,
                                               can_pick,
                                               can_open,
-                                              folder_uri = make_rc<String>(rstd::move(uri).unwrap_or(
+                                              folder_path = make_rc<String>(rstd::move(directory).unwrap_or(
                                                   String {}))] [[vui::compose]] (const mat::ListItemScope &) {
             return cx::row({ .hit_self = false },
                            {
@@ -173,9 +173,9 @@ auto library_row(LibraryManagementEntry::Ptr entry, const LibraryManagementInput
                                              relocate_ready && can_pick),
                                action_button(words::manage_open_folder(),
                                              icons::folder_open(),
-                                             mat::ClickAction { [open = inputs.open_folder, folder_uri] {
-                                                 if (folder_uri)
-                                                     open(folder_uri->clone());
+                                             mat::ClickAction { [open = inputs.open_folder, folder_path] {
+                                                 if (folder_path)
+                                                     open(folder_path->clone());
                                              } },
                                              can_open),
                                action_button(hidden ? words::manage_show_source() : words::manage_hide_source(),
