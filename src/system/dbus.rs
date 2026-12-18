@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -294,7 +293,7 @@ impl Daemon1 {
 
 /// Single-instance gate.
 /// Claims `BUS_NAME` with `DO_NOT_QUEUE`, or execs the UI (keeps activation token).
-pub async fn acquire_or_handoff(ui_path: Option<&Path>) -> Connection {
+pub async fn acquire_or_handoff(ui_command: Option<std::process::Command>) -> Connection {
     let conn = match Connection::session().await {
         Ok(c) => c,
         Err(e) => {
@@ -317,13 +316,14 @@ pub async fn acquire_or_handoff(ui_path: Option<&Path>) -> Connection {
     match claimed {
         Ok(_) => conn,
         Err(zbus::Error::NameTaken) => {
-            let Some(ui) = ui_path else {
+            let Some(mut command) = ui_command else {
                 eprintln!("waywallen: already running, no UI to launch");
                 std::process::exit(0);
             };
+            let ui = std::path::PathBuf::from(command.get_program());
             log::info!("waywallen already running; exec into {}", ui.display());
             use std::os::unix::process::CommandExt;
-            let err = std::process::Command::new(ui).exec();
+            let err = command.exec();
             eprintln!("waywallen: exec {} failed: {err}", ui.display());
             std::process::exit(1);
         }

@@ -1,4 +1,5 @@
 module;
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -149,6 +150,14 @@ bool request(const Value& input, LuaPrograms& scripts) {
 int thumbnail(u32 max_edge) {
     struct stat info {};
     if (::fstat(STDIN_FILENO, &info) != 0 || ! S_ISREG(info.st_mode)) return 2;
+    // One-shot probes are launched outside the daemon's memory-limited worker pool.
+    constexpr rlim_t budget = 2ULL * 1024 * 1024 * 1024;
+    struct rlimit limit {};
+    if (::getrlimit(RLIMIT_AS, &limit) != 0) return 1;
+    if (limit.rlim_cur > budget) {
+        limit.rlim_cur = budget;
+        if (::setrlimit(RLIMIT_AS, &limit) != 0) return 1;
+    }
     auto frame = wavsen::decode::extract_thumbnail("/proc/self/fd/0"_str, { .max_edge = max_edge });
     if (! frame) return 1;
 

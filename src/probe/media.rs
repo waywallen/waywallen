@@ -183,13 +183,16 @@ impl ProbeService {
         }
     }
 
-    fn tool_path(&self) -> Option<PathBuf> {
+    pub(crate) fn selected_tool(&self) -> Option<PathBuf> {
         if self.automatic {
             locate_tool()
         } else {
             self.tool.clone()
         }
-        .filter(|path| executable(path))
+    }
+
+    fn tool_path(&self) -> Option<PathBuf> {
+        self.selected_tool().filter(|path| executable(path))
     }
 
     #[cfg(test)]

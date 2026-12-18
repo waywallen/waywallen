@@ -601,7 +601,7 @@ class ThumbnailStore::State {
                 }
                 const auto &source = **result.source;
                 const bool reusable = source.reusable();
-                const bool gpu = reusable && !entry.fallback;
+                const bool gpu = reusable && (!entry.fallback || source.resource == ThumbnailResource::Video);
                 auto id = thumbnail_source_id(entry.input(), {}, source.identity.as_str());
                 // The probe returns the scaled frame size, so each video extent needs its own cache key.
                 if (source.resource == ThumbnailResource::Video)

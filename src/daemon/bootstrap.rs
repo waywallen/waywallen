@@ -88,8 +88,16 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
         Some((pick, fallbacks))
     };
 
+    let probe = Arc::new(match cli.probe_path {
+        Some(path) => ProbeService::with_tool(Some(path)),
+        None => ProbeService::new(),
+    });
+
     // Single-instance gate.
-    let handoff_ui = if cli.no_ui { None } else { ui_bin.as_deref() };
+    let handoff_ui = ui_bin
+        .as_deref()
+        .filter(|_| !cli.no_ui)
+        .map(|ui| super::runtime::ui_command(ui, &probe));
     let dbus_conn = system::dbus::acquire_or_handoff(handoff_ui).await;
     log::info!("DBus name acquired: {}", system::dbus::BUS_NAME);
 
@@ -128,11 +136,6 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
     for def in &plugin_scan.renderers {
         registry.register(def.clone());
     }
-
-    let probe = Arc::new(match cli.probe_path {
-        Some(path) => ProbeService::with_tool(Some(path)),
-        None => ProbeService::new(),
-    });
 
     // Create an empty source manager now; Lua loading and source scans
     // run later in a background task.
