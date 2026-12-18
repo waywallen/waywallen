@@ -67,6 +67,7 @@ import :settings.language;
 import :settings.overlay;
 import :settings.page_feed;
 import :settings.preferences;
+import :settings.theme_colors;
 import :settings.updates;
 import :status.feed;
 import :status.page;
@@ -186,8 +187,8 @@ auto publish_cache_update(vui::state::Cell<View> &state, const Option<Update> &u
     return true;
 }
 
-auto resolve_theme(const AppearancePreferences &preferences, const SystemAppearance &desktop)
-    -> mat::Theme {
+auto resolve_theme(const AppearancePreferences &preferences, const SystemAppearance &desktop,
+                   const ThemeColorOverrides &overrides) -> mat::Theme {
     const bool dark = preferences.theme == ThemePreference::Dark ||
                       (preferences.theme == ThemePreference::System && desktop.dark &&
                        *desktop.dark);
@@ -204,6 +205,7 @@ auto resolve_theme(const AppearancePreferences &preferences, const SystemAppeara
         { .variant = mat::ColorSchemeVariant::Neutral, .dark = dark });
     if (scheme.is_ok())
         theme.colors = rstd::move(scheme).unwrap();
+    overrides.apply(theme.colors, dark);
     return theme;
 }
 
@@ -548,7 +550,8 @@ auto run_window(WindowOptions options) -> int {
     auto language = state.cell(ui_locale(loaded_preferences.language.as_str(),
                                          preferred_locales.as_slice()))
                         .unwrap();
-    auto initial_theme = resolve_theme(loaded_preferences, desktop.current());
+    const auto theme_colors = read_theme_colors();
+    auto initial_theme = resolve_theme(loaded_preferences, desktop.current(), theme_colors);
     auto preferences = state.cell(rstd::move(loaded_preferences)).unwrap();
     auto appearance = state.cell(rstd::move(initial_theme)).unwrap();
     auto preferences_error = state.cell(rstd::move(load_error)).unwrap();
@@ -574,7 +577,7 @@ auto run_window(WindowOptions options) -> int {
         }
     };
     auto save_preferences = cx::Action<void(AppearancePreferences)> {
-        [&preferences, &appearance, &preferences_error, &desktop, &language, &preferred_locales](
+        [&preferences, &appearance, &preferences_error, &desktop, &language, &preferred_locales, &theme_colors](
             AppearancePreferences settings) {
             auto current = vui::state::read(preferences.value());
             if (current.is_err())
@@ -589,7 +592,7 @@ auto run_window(WindowOptions options) -> int {
             }
             if (previous.theme != settings.theme || previous.accent != settings.accent ||
                 previous.accent_rgb != settings.accent_rgb)
-                (void)appearance.set(resolve_theme(settings, desktop.current()));
+                (void)appearance.set(resolve_theme(settings, desktop.current(), theme_colors));
             if (previous.language.as_str() != settings.language.as_str())
                 (void)language.set(ui_locale(settings.language.as_str(), preferred_locales.as_slice()));
             (void)preferences.set(rstd::move(settings));
@@ -1374,7 +1377,7 @@ auto run_window(WindowOptions options) -> int {
             if (desktop.advance()) {
                 auto current = vui::state::read(preferences.value());
                 if (current.is_err() ||
-                    appearance.set(resolve_theme(current.unwrap().value(), desktop.current())).is_err())
+                    appearance.set(resolve_theme(current.unwrap().value(), desktop.current(), theme_colors)).is_err())
                     return Err(vui::UiError::InvalidValue);
             }
             if (connection.take_shutdown_notice()) {
