@@ -1,6 +1,7 @@
 export module waywallen.vui_ui:images.thumbnail_timeline;
 import :images.thumbnail_decode;
 import :images.thumbnail_request;
+import :images.thumbnail_video;
 import rstd;
 import vui;
 import waywallen.image.definition;
@@ -76,8 +77,8 @@ export struct LocalThumbnailSource {
     Option<LocalThumbnailFile> second;
     Vec<DefinitionStamp> definitions;
     String identity;
+    ThumbnailResource resource;
 
-    bool timeline() const { return !definitions.is_empty(); }
     bool reusable() const { return !identity.is_empty(); }
 
     auto validate() const -> Result<empty, ImageReadError> {
@@ -91,6 +92,8 @@ export struct LocalThumbnailSource {
 
     auto decode(const AsyncImageInput &input, ImageDecodeSpec spec, SharedAllocator working,
                 const AsyncImageCancellation &cancel) const -> Result<DecodedImage, ImageReadError> {
+        if (resource == ThumbnailResource::Video)
+            return video_preview(first, spec, cancel);
         spec.allow_gif_first_frame = true;
         auto light = input.decode(spec, working.clone());
         if (!second || cancel.cancelled())
@@ -134,7 +137,9 @@ export auto open_local_thumbnail(ref<str> name, ThumbnailResource resource, cons
                 first = rstd::move(file);
         }
     } else {
-        first = open_thumbnail_file(path->as_path(), cancel).ok();
+        if (resource == ThumbnailResource::Video)
+            identity.push_str("|video-v1"_str);
+        first = open_thumbnail_file(path->as_path(), cancel, resource == ThumbnailResource::Video).ok();
     }
     if (!first || cancel.cancelled())
         return None();
@@ -146,6 +151,6 @@ export auto open_local_thumbnail(ref<str> name, ThumbnailResource resource, cons
         identity.clear();
     }
     return Some(Arc<LocalThumbnailSource>::make_in(vui::image_allocator(vui::ImageMemoryKind::Control),
-                                                   LocalThumbnailSource { first.take().unwrap(), rstd::move(second), rstd::move(definitions), rstd::move(identity) }));
+                                                   LocalThumbnailSource { first.take().unwrap(), rstd::move(second), rstd::move(definitions), rstd::move(identity), resource }));
 }
 } // namespace waywallen::vui_ui
