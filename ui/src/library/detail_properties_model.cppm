@@ -70,6 +70,7 @@ export enum class WallpaperPropertyKind { Group,
                                           Color,
                                           Choice,
                                           String,
+                                          SceneTexture,
                                           Unsupported };
 export enum class BuiltinProperty { None,
                                     Scheme,
@@ -197,6 +198,8 @@ auto kind_of(ref<str> type) -> WallpaperPropertyKind {
         return WallpaperPropertyKind::Choice;
     if (type == "textinput"_str)
         return WallpaperPropertyKind::String;
+    if (type == "scenetexture"_str)
+        return WallpaperPropertyKind::SceneTexture;
     return WallpaperPropertyKind::Unsupported;
 }
 

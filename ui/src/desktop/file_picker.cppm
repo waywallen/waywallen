@@ -1,9 +1,15 @@
+module;
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <fcntl.h>
+#endif
+
 export module waywallen.vui_ui:desktop.file_picker;
 import rstd;
 import vui;
 #if defined(__linux__) && !defined(__ANDROID__)
 import dbusto;
 import lihttpto;
+import liimage;
 #endif
 
 using namespace rstd::prelude;
@@ -17,7 +23,8 @@ using rstd::time::Duration;
 
 namespace waywallen::vui_ui {
 export enum class FilePickerKind { File,
-                                   Directory };
+                                   Directory,
+                                   Image };
 
 export struct FilePickerOptions {
     String title, filter_label, pattern, all_files_label;
@@ -60,11 +67,18 @@ auto chooser_options(String token, FilePickerOptions options) -> dbusto::Propert
     (void)properties.insert("handle_token"_Str, dbusto::Value::Text(rstd::move(token)));
     if (options.kind == FilePickerKind::Directory) {
         (void)properties.insert("directory"_Str, dbusto::Value::Boolean(true));
-    } else if (!options.filter_label.is_empty() && !options.pattern.is_empty()) {
+    } else if (options.kind == FilePickerKind::Image || (!options.filter_label.is_empty() && !options.pattern.is_empty())) {
         using Pattern = rstd::tuple<u32, String>;
         using Filter = rstd::tuple<String, Vec<Pattern>>;
         Vec<Pattern> patterns;
-        patterns.push(Pattern { u32(), rstd::move(options.pattern) });
+        if (options.kind == FilePickerKind::Image) {
+            patterns.push(Pattern { u32(1), "image/png"_Str });
+            patterns.push(Pattern { u32(1), "image/jpeg"_Str });
+            patterns.push(Pattern { u32(1), "image/bmp"_Str });
+            patterns.push(Pattern { u32(1), "image/gif"_Str });
+        } else {
+            patterns.push(Pattern { u32(), rstd::move(options.pattern) });
+        }
         Vec<Filter> filters;
         filters.push(Filter { rstd::move(options.filter_label), rstd::move(patterns) });
         if (!options.all_files_label.is_empty()) {
@@ -88,9 +102,15 @@ auto chooser_response(const dbusto::Body &body, FilePickerKind kind) -> FilePick
         return Err("The file chooser could not complete the request."_Str);
     if (auto uris = result->get<1>().get("uris"_str)) {
         auto values = dbusto::Codec<Vec<String>>::decode(**uris);
-        if (values && values->len() == usize(1))
-            if (auto path = local_file_path((*values)[usize()].as_str()))
+        if (values && values->len() == usize(1)) {
+            auto &uri = (*values)[usize()];
+            // The scene renderer decodes percent escapes. Preserve the portal's URI so
+            // filenames containing literal escapes (such as %20) still identify the same file.
+            if (kind == FilePickerKind::Image)
+                return Ok(Some(rstd::move(uri)));
+            if (auto path = local_file_path(uri.as_str()))
                 return Ok(rstd::move(path));
+        }
     }
     return Err(kind == FilePickerKind::Directory ? "The file chooser did not return a local folder."_Str
                                                  : "The file chooser did not return a local file."_Str);
@@ -150,6 +170,28 @@ auto choose_file(const dbusto::Connection &connection, FilePickerOptions options
         co_return Ok(None<String>());
     co_return Err("The file chooser timed out."_Str);
 }
+
+auto valid_scene_image(ref<str> uri) -> bool {
+    const auto path = local_file_path(uri);
+    if (!path)
+        return false;
+    const auto native = rstd::path::PathBuf::from(path->as_str());
+    auto file = rstd::fs::File::options().read(true).custom_flags(i32(O_NONBLOCK)).open(native.as_path());
+    if (!file)
+        return false;
+    const auto metadata = file->metadata();
+    if (!metadata || !metadata->is_file())
+        return false;
+    auto image = liimage::Image::open(rstd::move(file).unwrap(), { .require_jpeg_eof = true });
+    if (!image)
+        return false;
+    const auto format = image->info().format;
+    if (format != liimage::Format::Png && format != liimage::Format::Jpeg &&
+        format != liimage::Format::Bmp && format != liimage::Format::Gif)
+        return false;
+    auto region = rstd::move(image).unwrap().region();
+    return region && region->finish().is_ok();
+}
 #endif
 
 auto pick_file(FilePickerOptions options, PickerCancel cancel) -> coro<FilePickerResult> {
@@ -163,9 +205,21 @@ auto pick_file(FilePickerOptions options, PickerCancel cancel) -> coro<FilePicke
         co_return Err(rstd::format("Could not connect to the file chooser: {}", opened.unwrap_err()));
     auto connected = rstd::move(opened).unwrap();
     auto driver = AbortOnDropHandle(rstd::async::spawn(rstd::move(connected.driver).run()));
+    const auto kind = options.kind;
     auto result = co_await choose_file(connected.connection, rstd::move(options), rstd::move(cancel));
     (void)co_await connected.connection.close();
     (void)co_await rstd::move(driver);
+    if (kind == FilePickerKind::Image && result && *result) {
+        auto validation = rstd::async::spawn_blocking([uri = rstd::move(result).unwrap().unwrap()]() mutable {
+            return valid_scene_image(uri.as_str()) ? Some(rstd::move(uri)) : None<String>();
+        });
+        if (!validation)
+            co_return Err("Could not open the selected image."_Str);
+        auto checked = co_await rstd::move(validation).unwrap();
+        if (!checked || !*checked)
+            co_return Err("Choose a readable PNG, JPEG, BMP, or GIF image."_Str);
+        co_return Ok(rstd::move(checked).unwrap());
+    }
     co_return rstd::move(result);
 #else
     (void)options;
