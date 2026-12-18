@@ -2,7 +2,7 @@ export module waywallen.vui_ui:window.brand;
 import rstd;
 import vui;
 import vui.compose;
-import vui.svg;
+import vui.render;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -43,11 +43,11 @@ auto brand_picture() -> const Option<vui::svg::Picture> & {
 }
 } // namespace
 
-export auto brand_icon(vui::Index extent) -> Option<vui::cpu::Surface> {
+export auto brand_icon(vui::gpu::Renderer &renderer, vui::Index extent) -> Option<vui::Bitmap> {
     const auto &picture = brand_picture();
     if (!picture)
         return None();
-    return vui::svg::rasterize_icon(*picture, extent).ok();
+    return vui::svg::rasterize(renderer, *picture, { extent, extent }).ok();
 }
 
 export auto brand_logo(vui::Scalar extent) -> cx::Element {
