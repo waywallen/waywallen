@@ -28,9 +28,7 @@ struct LogoPainter {
         return vui::svg::draw(paint.canvas(), picture, { 0, 0, size.width, size.height });
     }
 };
-} // namespace
-
-export auto brand_logo(vui::Scalar extent) -> cx::Element {
+auto brand_picture() -> const Option<vui::svg::Picture> & {
     static constexpr unsigned char source[] = {
 #embed "../../assets/waywallen-ui.svg"
     };
@@ -41,6 +39,19 @@ export auto brand_logo(vui::Scalar extent) -> cx::Element {
             return None();
         return vui::svg::prepare(*document).ok();
     }();
+    return picture;
+}
+} // namespace
+
+export auto brand_icon(vui::Index extent) -> Option<vui::cpu::Surface> {
+    const auto &picture = brand_picture();
+    if (!picture)
+        return None();
+    return vui::svg::rasterize_icon(*picture, extent).ok();
+}
+
+export auto brand_logo(vui::Scalar extent) -> cx::Element {
+    const auto &picture = brand_picture();
     if (!picture)
         return {};
     return cx::native(vui::LayoutKind::Leaf,
