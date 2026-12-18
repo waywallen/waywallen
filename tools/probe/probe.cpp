@@ -144,8 +144,6 @@ bool request(const Value& input, LuaPrograms& scripts) {
     return output_ok && output(result);
 }
 
-namespace
-{
 // One-shot mode reads a regular file on stdin and writes two little-endian
 // u32 dimensions followed by packed RGBA8, without the JSON handshake.
 int thumbnail(u32 max_edge) {
@@ -162,14 +160,14 @@ int thumbnail(u32 max_edge) {
     auto pixels = rstd::bytes::Bytes::from_vec(rstd::move(frame->data));
     return rstd::io::write_all(out, pixels.as_slice()).is_ok() ? 0 : 1;
 }
-} // namespace
 
-int run(int argc, char** argv) {
-    if (argc != 1) {
-        if (argc != 3 ||
-            rstd::ffi::CStr::from_ptr(argv[1]).to_str().unwrap_or(""_str) != "--thumbnail"_str)
+int run() {
+    const auto args = rstd::iter::from_iter<Vec<rstd::ffi::OsString>>(rstd::env::args_os());
+    if (args.len() > usize(1)) {
+        if (args.len() != usize(3) ||
+            args[usize(1)].as_os_str().to_str().unwrap_or(""_str) != "--thumbnail"_str)
             return 2;
-        const auto edge = rstd::ffi::CStr::from_ptr(argv[2]).to_str().unwrap_or(""_str);
+        const auto edge = args[usize(2)].as_os_str().to_str().unwrap_or(""_str);
         const auto size = rstd::from_str<u32>(edge);
         if (! size || *size == u32() || *size > u32(512) || edge.starts_with("+"_str)) return 2;
         return thumbnail(*size);
