@@ -1,5 +1,5 @@
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Context};
@@ -80,6 +80,57 @@ impl PluginStateStore {
             snapshot.as_bytes(),
             "plugin HTTP session",
         )
+    }
+
+    /// Preserve the Workshop session when the source moves to its own built-in
+    /// package. Keep the old files for rollback and never revive them on sign-out.
+    pub(super) fn migrate_workshop_session(&self, plugin_id: &str) -> Result<()> {
+        const LEGACY_ID: &str = crate::plugin::LEGACY_WORKSHOP_PACKAGE;
+        if plugin_id != crate::plugin::BUILTIN_WORKSHOP_PLUGIN {
+            return Ok(());
+        }
+
+        let marker = self.root.join(".wallpaper-engine-session-migrated");
+        let target_state = self.state_path(plugin_id);
+        if marker.try_exists()? {
+            return Ok(());
+        }
+
+        if !target_state.try_exists()? {
+            // Copy cookies first so an interrupted migration can retry before
+            // the presence of the new source state becomes authoritative.
+            for (from, to) in [
+                (
+                    self.http_session_path(LEGACY_ID),
+                    self.http_session_path(plugin_id),
+                ),
+                (self.state_path(LEGACY_ID), target_state),
+            ] {
+                if !to.try_exists()? {
+                    if let Some(value) = self.load_utf8(&from, "legacy Workshop session")? {
+                        self.write_migration_file(&to, value.as_bytes())?;
+                    }
+                }
+            }
+        }
+
+        self.write_migration_file(&marker, b"")
+    }
+
+    fn write_migration_file(&self, path: &Path, bytes: &[u8]) -> Result<()> {
+        if !self.root.is_dir() {
+            std::fs::create_dir_all(&self.root)?;
+            set_user_only_dir(&self.root)?;
+        }
+
+        let mut file = tempfile::NamedTempFile::new_in(&self.root)?;
+        file.write_all(bytes)?;
+        file.as_file().sync_all()?;
+        match file.persist_noclobber(path) {
+            Ok(_) => Ok(()),
+            Err(error) if error.error.kind() == ErrorKind::AlreadyExists => Ok(()),
+            Err(error) => Err(error.error.into()),
+        }
     }
 
     pub fn remove(&self, plugin_id: &str) -> Result<()> {
@@ -254,6 +305,49 @@ fn set_user_only_file(_path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const OLD_ID: &str = "org.waywallen.open-wallpaper-engine";
+    const NEW_ID: &str = "org.waywallen.wallpaper-engine";
+
+    #[test]
+    fn workshop_session_is_copied_once_and_legacy_files_are_preserved() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = PluginStateStore::new(root.path().join("state"), root.path().to_owned());
+        store.save_if_changed(OLD_ID, None, "existing session")?;
+        store.save_http_session(OLD_ID, "existing cookies")?;
+
+        store.migrate_workshop_session(NEW_ID)?;
+        assert_eq!(store.load(NEW_ID)?.as_deref(), Some("existing session"));
+        assert_eq!(
+            store.load_http_session(NEW_ID)?.as_deref(),
+            Some("existing cookies")
+        );
+
+        store.remove(NEW_ID)?;
+        store.migrate_workshop_session(NEW_ID)?;
+        assert_eq!(store.load(NEW_ID)?, None);
+        assert_eq!(store.load_http_session(NEW_ID)?, None);
+        assert_eq!(store.load(OLD_ID)?.as_deref(), Some("existing session"));
+        assert_eq!(
+            store.load_http_session(OLD_ID)?.as_deref(),
+            Some("existing cookies")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn existing_workshop_session_takes_precedence() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = PluginStateStore::new(root.path().join("state"), root.path().to_owned());
+        store.save_if_changed(OLD_ID, None, "old session")?;
+        store.save_http_session(OLD_ID, "old cookies")?;
+        store.save_if_changed(NEW_ID, None, "current session")?;
+
+        store.migrate_workshop_session(NEW_ID)?;
+        assert_eq!(store.load(NEW_ID)?.as_deref(), Some("current session"));
+        assert_eq!(store.load_http_session(NEW_ID)?, None);
+        Ok(())
+    }
 
     #[test]
     fn state_is_atomic_user_only_and_skips_unchanged_writes() {

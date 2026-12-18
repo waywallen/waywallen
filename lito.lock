@@ -891,6 +891,10 @@ name = "waywallen-wallhaven-plugin"
 version = "0.7.1"
 
 [[packages]]
+name = "waywallen-wallpaper-engine-plugin"
+version = "0.6.3"
+
+[[packages]]
 name = "waywallen-web-helper"
 version = "0.7.1"
 dependencies = [

@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -13,6 +13,7 @@ use crate::tasks;
 use crate::wallframe::renderer_manager;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_METADATA_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct PluginUpdatePackage {
@@ -25,6 +26,8 @@ pub struct PluginUpdateManifest {
     pub version: String,
     pub entry_version: u32,
     pub spawn_version: u32,
+    #[serde(default)]
+    pub types: Option<Vec<String>>,
     #[serde(default)]
     pub x86_64: Option<PluginUpdatePackage>,
     #[serde(default)]
@@ -218,28 +221,71 @@ async fn check_one(client: &reqwest::Client, pkg: &PluginPackageMeta) -> PluginU
     }
 }
 
-async fn fetch_manifest(
+pub(crate) async fn fetch_manifest(
     client: &reqwest::Client,
     url: &str,
 ) -> Result<PluginUpdateManifest, String> {
+    fetch_manifest_optional(client, url, false)
+        .await?
+        .ok_or_else(|| "plugin update manifest is missing".to_string())
+}
+
+pub(crate) async fn fetch_manifest_optional(
+    client: &reqwest::Client,
+    url: &str,
+    allow_missing: bool,
+) -> Result<Option<PluginUpdateManifest>, String> {
     let url = normalize_update_manifest_url(url);
-    let response = tokio::time::timeout(REQUEST_TIMEOUT, client.get(url.as_ref()).send())
+    fetch_json(
+        client,
+        url.as_ref(),
+        "plugin update manifest",
+        allow_missing,
+    )
+    .await
+}
+
+pub(crate) async fn fetch_json<T: DeserializeOwned>(
+    client: &reqwest::Client,
+    url: &str,
+    label: &str,
+    allow_missing: bool,
+) -> Result<Option<T>, String> {
+    let mut response = client
+        .get(url)
+        .timeout(REQUEST_TIMEOUT)
+        .send()
         .await
-        .map_err(|_| {
-            format!(
-                "update request timed out after {}s",
-                REQUEST_TIMEOUT.as_secs()
-            )
-        })?
-        .map_err(|e| format!("update request failed: {e}"))?;
-    let response = response
-        .error_for_status()
-        .map_err(|e| format!("update response failed: {e}"))?;
-    let text = response
-        .text()
+        .map_err(|error| format!("request {label}: {error}"))?;
+    let status = response.status();
+    if allow_missing && status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        return Err(format!("request {label}: HTTP {status}"));
+    }
+
+    let oversized = || format!("{label} exceeds {MAX_METADATA_BYTES} bytes");
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_METADATA_BYTES as u64)
+    {
+        return Err(oversized());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|e| format!("read update manifest failed: {e}"))?;
-    PluginUpdateManifest::from_json_str(&text).map_err(|e| format!("parse update manifest: {e}"))
+        .map_err(|error| format!("read {label}: {error}"))?
+    {
+        if chunk.len() > MAX_METADATA_BYTES - body.len() {
+            return Err(oversized());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body)
+        .map(Some)
+        .map_err(|error| format!("parse {label}: {error}"))
 }
 
 fn normalize_update_manifest_url(url: &str) -> Cow<'_, str> {
@@ -296,7 +342,9 @@ fn info_from_manifest(
             checked_at_ms,
         );
     };
-    if !source::supports_entry_version(manifest.entry_version) {
+    // 0 means the package carries no Lua entry (a renderer-only package), so
+    // there is no entry ABI to agree on.
+    if manifest.entry_version != 0 && !source::supports_entry_version(manifest.entry_version) {
         return unsupported_info(
             pkg,
             manifest.version,
@@ -358,6 +406,49 @@ fn version_cmp(a: &str, b: &str) -> Ordering {
 
 fn parse_version(v: &str) -> Option<semver::Version> {
     semver::Version::parse(v.trim().trim_start_matches(['v', 'V'])).ok()
+}
+
+#[cfg(test)]
+mod no_entry_tests {
+    use super::*;
+
+    fn manifest(entry_version: u32) -> PluginUpdateManifest {
+        PluginUpdateManifest {
+            version: "9.9.9".to_string(),
+            entry_version,
+            spawn_version: crate::wallframe::renderer_manager::SPAWN_VERSION,
+            types: None,
+            x86_64: Some(PluginUpdatePackage {
+                zip_url: "https://example.invalid/p.zip".to_string(),
+                sha256: "0".repeat(64),
+            }),
+            aarch64: None,
+        }
+    }
+
+    fn package(id: &str) -> PluginPackageMeta {
+        PluginPackageMeta {
+            id: id.to_string(),
+            name: crate::plugin::i18n::LocalizedText::default(),
+            version: "0.0.1".to_string(),
+            update: None,
+            has_entry: false,
+            system: false,
+            incompat: None,
+        }
+    }
+
+    #[test]
+    fn a_renderer_only_manifest_needs_no_entry_abi() {
+        let info = info_from_manifest(&package("org.example.renderer"), manifest(0), 0);
+        assert_eq!(info.state, PluginUpdateState::Available);
+    }
+
+    #[test]
+    fn an_unsupported_entry_abi_is_still_refused() {
+        let info = info_from_manifest(&package("org.example.renderer"), manifest(99), 0);
+        assert_eq!(info.state, PluginUpdateState::Unsupported);
+    }
 }
 
 #[cfg(test)]
@@ -453,6 +544,7 @@ mod tests {
             version: "2.0.0".into(),
             entry_version: source::ENTRY_VERSION,
             spawn_version: renderer_manager::SPAWN_VERSION,
+            types: None,
             x86_64: None,
             aarch64: None,
         };
@@ -481,6 +573,7 @@ mod tests {
                 version: "2.0.0".into(),
                 entry_version,
                 spawn_version: renderer_manager::SPAWN_VERSION,
+                types: None,
                 x86_64: Some(package.clone()),
                 aarch64: Some(package.clone()),
             };
@@ -494,6 +587,7 @@ mod tests {
             version: "2.0.0".into(),
             entry_version: source::ENTRY_VERSION_V3 - 1,
             spawn_version: renderer_manager::SPAWN_VERSION,
+            types: None,
             x86_64: Some(package.clone()),
             aarch64: Some(package),
         };
@@ -518,6 +612,7 @@ mod tests {
             version: "1.0.0".into(),
             entry_version: source::ENTRY_VERSION,
             spawn_version: renderer_manager::SPAWN_VERSION,
+            types: None,
             x86_64: None,
             aarch64: None,
         };

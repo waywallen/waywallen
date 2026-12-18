@@ -170,6 +170,27 @@ auto response_value(const pb::M_Response& response, bool properties_only = false
             renderers.push(rstd::move(renderer));
         }
         result["renderers"_str] = Value::Array(rstd::move(renderers));
+    } else if (payload.is_plugin_catalog()) {
+        const auto& catalog = *payload.as_plugin_catalog();
+        Vec<Value>  plugins;
+        for (const auto& entry : catalog.f_plugins) {
+            Value plugin;
+            plugin["id"_str]   = text(entry->f_id.as_str());
+            plugin["name"_str] = text(entry->f_name.as_str());
+            Vec<Value> types;
+            for (const auto& ty : entry->f_types) types.push(text(ty.as_str()));
+            plugin["types"_str]     = Value::Array(rstd::move(types));
+            plugin["installed"_str] = Value::Bool(entry->f_installed);
+            plugins.push(rstd::move(plugin));
+        }
+        result["plugins"_str] = Value::Array(rstd::move(plugins));
+        // Only present when the catalog could not be fetched; the list is then
+        // empty and this says why.
+        if (! catalog.f_error.as_str().is_empty())
+            result["error"_str] = text(catalog.f_error.as_str());
+    } else if (payload.is_plugin_catalog_install()) {
+        const auto& install    = *payload.as_plugin_catalog_install();
+        result["query_id"_str] = text(install.f_query_id.as_str());
     } else if (payload.is_canvas_list()) {
         Vec<Value> canvases;
         for (const auto& entry : payload.as_canvas_list()->f_canvases) {

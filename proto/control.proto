@@ -100,6 +100,8 @@ message Request {
     CanvasLayoutSetRequest      canvas_layout_set = 83;
     CanvasMemberConfigureRequest canvas_member_configure = 84;
     PluginTranslationListRequest     plugin_translation_list = 85;
+    PluginCatalogRequest             plugin_catalog = 103;
+    PluginCatalogInstallRequest      plugin_catalog_install = 104;
     PlaylistGetRequest          playlist_get = 86;
     PlaylistUpdateRequest       playlist_update = 87;
     LogReadRequest              log_read = 88;
@@ -202,6 +204,8 @@ message Response {
     CanvasLayoutSetResponse     canvas_layout_set = 83;
     CanvasMemberConfigureResponse canvas_member_configure = 84;
     PluginTranslationListResponse      plugin_translation_list = 85;
+    PluginCatalogResponse              plugin_catalog = 103;
+    PluginCatalogInstallResponse       plugin_catalog_install = 104;
     PlaylistGetResponse          playlist_get = 86;
     Empty                        playlist_update = 87;
     LogReadResponse              log_read = 88;
@@ -2515,4 +2519,34 @@ message TagListResponse {
 message ContentRatingListRequest {}
 message ContentRatingListResponse {
   repeated string ratings = 1;
+}
+
+// What the daemon can install but has not: renderer plugins are separate
+// packages, so a wallpaper of a type nothing can draw is a normal state
+// rather than a broken installation.
+message PluginCatalogRequest {}
+
+message PluginCatalogEntry {
+  string id = 1;
+  string name = 2;
+  // Wallpaper types this plugin can render.
+  repeated string types = 3;
+  // True when this plugin is already installed.
+  bool installed = 4;
+}
+
+message PluginCatalogResponse {
+  repeated PluginCatalogEntry plugins = 1;
+  // Set when the catalog or a package manifest could not be resolved.
+  string error = 2;
+}
+
+// Downloads and installs one catalog entry, verifying the package against the
+// sha256 published in its update manifest.
+message PluginCatalogInstallRequest {
+  string plugin_id = 1;
+}
+
+message PluginCatalogInstallResponse {
+  string query_id = 1;
 }
