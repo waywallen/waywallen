@@ -373,7 +373,7 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
                 } },
                 .variant = mat::ButtonVariant::Outlined,
                 .enabled = enabled && can_pick_texture,
-                .size = mat::ButtonSize::ExtraSmall,
+                .size = Some(mat::ButtonSize::ExtraSmall),
             }),
         });
         break;
