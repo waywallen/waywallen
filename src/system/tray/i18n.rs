@@ -121,6 +121,8 @@ mod tests {
     fn translation_selection_accepts_bcp47_and_locale_tags() {
         assert!(translations_for("de-DE").is_some());
         assert!(translations_for("ru_RU.UTF-8").is_some());
+        assert_eq!(translations_for("it_IT.UTF-8"), translations_for("it"));
+        assert!(translations_for("it-CH").is_some());
         assert!(translations_for("zh-CN").is_some());
         assert_eq!(translations_for("zh-Hans"), translations_for("zh-CN"));
         assert!(translations_for("en-US").is_none());
