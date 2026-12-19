@@ -11,7 +11,7 @@
 # build script's checksum match the installed stamps. Set FORCE=1 to rebuild.
 #
 # Tunables (env vars):
-#   FFMPEG_VERSION      git tag to check out, default n7.1.5
+#   FFMPEG_VERSION      git tag to check out, default n7.1.6
 #   FFMPEG_REPOSITORY   git repository, default the official GitHub mirror
 #   FORCE               set to 1 to rebuild even if the stamps match
 
@@ -22,7 +22,7 @@ set -euo pipefail
     exit 1
 }
 
-FFMPEG_VERSION="${FFMPEG_VERSION:-n7.1.5}"
+FFMPEG_VERSION="${FFMPEG_VERSION:-n7.1.6}"
 FFMPEG_REPOSITORY="${FFMPEG_REPOSITORY:-https://github.com/FFmpeg/FFmpeg.git}"
 FFMPEG_SRC="$CONDA_PREFIX/.ffmpeg-src"
 PKG_STAMP="$CONDA_PREFIX/lib/pkgconfig/libavcodec.pc"
@@ -47,8 +47,9 @@ step "Building FFmpeg $FFMPEG_VERSION into $CONDA_PREFIX"
 
 if [[ -d "$FFMPEG_SRC/.git" ]]; then
     git -C "$FFMPEG_SRC" remote set-url origin "$FFMPEG_REPOSITORY"
-    git -C "$FFMPEG_SRC" fetch --depth 1 origin "refs/tags/$FFMPEG_VERSION"
-    git -C "$FFMPEG_SRC" checkout --detach FETCH_HEAD
+    # FFmpeg derives its version string from the local tag.
+    git -C "$FFMPEG_SRC" fetch --depth 1 origin tag "$FFMPEG_VERSION"
+    git -C "$FFMPEG_SRC" checkout --detach "refs/tags/$FFMPEG_VERSION"
 else
     rm -rf "$FFMPEG_SRC"
     git clone --depth 1 --branch "$FFMPEG_VERSION" \

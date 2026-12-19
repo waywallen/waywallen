@@ -115,7 +115,7 @@ bash scripts/copy_syslibs.sh
 display=${WAYWALLEN_DISPLAY_SRC:-}
 if [[ -z "$display" ]]; then
     repo=${WAYWALLEN_DISPLAY_REPO:-https://github.com/waywallen/waywallen-display.git}
-    ref=${WAYWALLEN_DISPLAY_REF:-51f837ae5de3e6a156504816e5fc5b0caac87cab}
+    ref=${WAYWALLEN_DISPLAY_REF:-295009f0bdbab690b2b643641414f7f5e9ad1903}
     cache="$build/waywallen-display.git"
     [[ -d "$cache" ]] || git init -q --bare "$cache"
     info "Preparing waywallen-display at $ref"

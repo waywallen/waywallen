@@ -53,7 +53,7 @@ static void test_media_control(void) {
     for (unsigned action = 1; action <= 3; ++action) {
         uint16_t opcode;
         uint8_t* body;
-        size_t len, n_fds;
+        size_t   len, n_fds;
         assert(ww_bridge_request_media_control(sockets[0], action) == 0);
         assert(ww_bridge_recv_frame(sockets[1], &opcode, &body, &len, NULL, 0, &n_fds) == 0);
         assert(opcode == WW_EVT_MEDIA_CONTROL && len == 4 && n_fds == 0);

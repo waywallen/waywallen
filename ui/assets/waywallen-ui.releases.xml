@@ -1,11 +1,43 @@
+<release version="0.7.2" date="2026-12-19">
+  <description>
+    <p>Added:</p>
+    <ul>
+      <li>Choose a local image for a scene texture in wallpaper properties. #506 by @ZiadAbdelati</li>
+      <li>Customize individual theme colors for light and dark mode in $XDG_CONFIG_HOME/waywallen-vui/colors.conf. #501 by @wehrwolfmann</li>
+      <li>Play, pause or skip tracks in your media player from compatible wallpapers.</li>
+    </ul>
+    <p>Improved:</p>
+    <ul>
+      <li>Use desktop services to open links, select files and folders, and follow system theme changes.</li>
+      <li>Reuse cached video thumbnails when browsing the wallpaper library.</li>
+      <li>Expose wallpaper badges, selection state and the current sort and source choices to screen readers. #511 by @wehrwolfmann</li>
+      <li>Keep the installed plugin intact if an update fails or is interrupted. #485 by @Matt-qwq</li>
+    </ul>
+    <p>Translations:</p>
+    <ul>
+      <li>Add Italian translations for the interface and tray menu. #497 by @wehrwolfmann</li>
+      <li>Translate the bundled plugins into Italian. #508 by @wehrwolfmann</li>
+      <li>Add a Polish translation of the interface. #498 by @wehrwolfmann</li>
+      <li>Translate the missing renderer notice and image picker into Russian. #510 by @wehrwolfmann</li>
+    </ul>
+    <p>Fixed:</p>
+    <ul>
+      <li>Generate thumbnails from local videos when no preview is available. #507 by @floating142</li>
+      <li>Display Workshop descriptions with unclosed formatting tags the same way Steam does. #500 by @wehrwolfmann</li>
+      <li>Use the bundled Waywallen icon for the application window. #496 by @Matt-qwq</li>
+      <li>Use AppRun at login so renderers can load their libraries when running an extracted AppImage. #495 by @guilhermemcr1</li>
+      <li>Fix a Clang 23 crash when building the interface. #499 by @wehrwolfmann</li>
+    </ul>
+  </description>
+</release>
 <release version="0.7.1" date="2026-12-17">
   <description>
-    <p>Added</p>
+    <p>Added:</p>
     <ul>
       <li>Choose between Memory saver, Balanced and High preview quality in Settings.</li>
       <li>Set a frame rate limit for GIF previews from 10 to 60 FPS.</li>
     </ul>
-    <p>Improved</p>
+    <p>Improved:</p>
     <ul>
       <li>Restore wallpapers at startup without waiting for the media scan to finish.</li>
       <li>Reuse media information for unchanged files when a drive is remounted.</li>
@@ -13,11 +45,11 @@
       <li>Include the list of Conda packages used to build each AppImage in the release assets.</li>
       <li>Correct the homepage link and add a source code link in software centers. #490 by @sabriunal</li>
     </ul>
-    <p>Translations</p>
+    <p>Translations:</p>
     <ul>
       <li>Restore the Brazilian Portuguese translation of the Vui interface. #492 by @guilhermemcr1</li>
     </ul>
-    <p>Fixed</p>
+    <p>Fixed:</p>
     <ul>
       <li>Avoid downloading cached thumbnails again when Pixiv or other sources require custom HTTP headers.</li>
     </ul>
@@ -25,11 +57,11 @@
 </release>
 <release version="0.7.0" date="2026-12-13">
   <description>
-    <p>New interface</p>
+    <p>New interface:</p>
     <ul>
       <li>Replace the Qt Quick interface with a Vui interface.</li>
     </ul>
-    <p>Added</p>
+    <p>Added:</p>
     <ul>
       <li>Let playlists advance when a video ends. Other wallpapers continue to use the rotation interval.</li>
       <li>Filter the wallpaper library and smart playlists by orientation and aspect ratio.</li>
@@ -39,7 +71,7 @@
       <li>Play WMV and VC-1 videos with the bundled FFmpeg. #479 by @DeiTYmon</li>
       <li>Inspect frame pacing for each renderer with waywallen-switch renderer list. #474 by @Matt-qwq</li>
     </ul>
-    <p>Improved</p>
+    <p>Improved:</p>
     <ul>
       <li>Move Settings and Plugins to the title bar and group toolbar actions in an overflow menu on narrow windows.</li>
       <li>Reuse thumbnails while scrolling through Wallpapers and Discover and track visibility only for animated previews.</li>
@@ -51,7 +83,7 @@
       <li>Label search fields for screen readers. #476 by @wehrwolfmann</li>
       <li>Expose Discover card titles to screen readers. #477 by @wehrwolfmann</li>
     </ul>
-    <p>Translations</p>
+    <p>Translations:</p>
     <ul>
       <li>Add Brazilian Portuguese translations for the tray menu and plugins. #466 by @guilhermemcr1</li>
       <li>Add Polish translations for the tray menu and plugins. #468 by @wehrwolfmann</li>
@@ -62,7 +94,7 @@
       <li>Translate custom resolution controls into German, Russian and Ukrainian. #462 by @wehrwolfmann</li>
       <li>Translate wallpaper preset controls into Russian. #451 by @wehrwolfmann</li>
     </ul>
-    <p>Fixed</p>
+    <p>Fixed:</p>
     <ul>
       <li>Restore wallpapers on connected monitors even if another display disconnects during wake-up. #446 by @Lunchtimeme</li>
       <li>Prevent multiple daemon instances from starting in the same runtime directory. #427 by @wehrwolfmann</li>

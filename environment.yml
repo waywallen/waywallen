@@ -30,7 +30,8 @@ dependencies:
   - lld=22
   - llvm-tools=22
 
-  - libvulkan-headers
+  # FFmpeg 7.1 uses VK_KHR_portability_subset, removed in Vulkan SDK 1.4.370.
+  - libvulkan-headers<1.4.370
   - libvulkan-loader
   - libgles-devel
   - lz4-c

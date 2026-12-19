@@ -30,9 +30,9 @@ dependencies = [
 
 [[packages]]
 name = "dbusto"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://registry.litocpp.org/"
-checksum = "46537b5c711da1a815a54a0b8883160b99535315e8520a8c8100ef80ae17af56"
+checksum = "1775f11268136406786d760037091933b59d293116a94b4b9796ced72885e09f"
 dependencies = [
   "rstd-std",
 ]
@@ -51,9 +51,9 @@ checksum = "f3fb307168d5e9ec5916f92e305bf3ca9aeb10a6f431b52650c28c474d526c09"
 
 [[packages]]
 name = "licache"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://registry.litocpp.org/"
-checksum = "18e534e42edac82bb0072e534e48cce94c6e35a765b3f227d46d3fd0aed7a3fb"
+checksum = "8496694ddeeb02a8dda9f81c1eea1840af535a31dd35981f985102b398ab2d6e"
 dependencies = [
   "rstd-std",
 ]
@@ -101,9 +101,9 @@ dependencies = [
 
 [[packages]]
 name = "liffto"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://registry.litocpp.org/"
-checksum = "3927f83d42727f7325351172e55976cb79f9c3b52b1636cdb57f1561b68cfde5"
+checksum = "e4a05614c7f8af3d277fefb7f56c4c16dc6c2110a661b9b406c457d40bd17b20"
 dependencies = [
   "rstd-alloc",
   "rstd-core",
@@ -153,6 +153,16 @@ dependencies = [
   "limediameta",
   "lipng",
   "liwebp",
+  "rstd-std",
+]
+
+[[packages]]
+name = "liintl"
+version = "0.1.0"
+source = "registry+https://registry.litocpp.org/"
+checksum = "082d94deb390ce7c0d157e6902e9a637d00992aeb99e631c45af40dbacfc7230"
+dependencies = [
+  "liunicode",
   "rstd-std",
 ]
 
@@ -238,9 +248,9 @@ checksum = "feeeeb78f97962e7414f1f9170c8bcabd9396d3c77a416b3962d5a4225b3699d"
 
 [[packages]]
 name = "liunicode"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "e66afe0e5f23c12467a464b718fb380a912e9be464e7f8f7ba90b9db2d3f7e42"
+checksum = "1fbcb40daf787a3daafa4d374115f4b45641894ef65d9693c8085c192f6b47c8"
 dependencies = [
   "rstd-std",
 ]
@@ -301,9 +311,9 @@ dependencies = [
 
 [[packages]]
 name = "rstd-alloc"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "e8e03d9463035e82e6eed0617294619d4a99ec8106d56e3323a72013bc1c3d1e"
+checksum = "80278dc1b2882419a01492b9b836ccf048b58c9b8141456ffb1e9c21d043d8eb"
 dependencies = [
   "rstd-core",
   "rstd-runtime",
@@ -311,24 +321,24 @@ dependencies = [
 
 [[packages]]
 name = "rstd-argparse"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "6767222c0b92f89dcf0387440b881e2fc8a4d496089e9d36d39c8ad0b85e0bfa"
+checksum = "44b0e2402f8f319fc322eb79c89d09d3f8729d0594789687b62c6c7004052815"
 dependencies = [
   "rstd-std",
 ]
 
 [[packages]]
 name = "rstd-basic"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "d229567204d1722d7f08ea185f7eacceeddc54069c907fb3376d354d533c3e94"
+checksum = "b654ccc58acbbda02bd9812a61ecbbbedc421ba4c1a48ae2e36fe9b7ec2de364"
 
 [[packages]]
 name = "rstd-bench"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "32b12752905daf8c9ee5b38c2a6879b07fe62aa484041158d225d953e4a0456b"
+checksum = "f0b387a3d57af632be9b7b883bff3b0a5ebc40d6ff543449f3dbb1dd8966f0b2"
 dependencies = [
   "rstd-json",
   "rstd-std",
@@ -336,9 +346,9 @@ dependencies = [
 
 [[packages]]
 name = "rstd-core"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "991c2c21d9d9ff521ee0ce6586138c3e0ed74e3edf3ad00bd663d9a0f5eb8603"
+checksum = "25cf20ec3ccdf816c25f62ffb7908ff73da2df3a58d41838ba2c36620d5cdf54"
 dependencies = [
   "rstd-basic",
   "rstd-runtime",
@@ -346,27 +356,27 @@ dependencies = [
 
 [[packages]]
 name = "rstd-cppstd"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "d360c2e9673ad4962fffb8adce3137058809acab2e8dd53819744e4453015d1e"
+checksum = "31378672362b903eb1c9fc35abd0257c9dc4872d1061dfd6d86c743ea5625ba1"
 dependencies = [
   "rstd-std",
 ]
 
 [[packages]]
 name = "rstd-dlopn"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "00f494876e6ae69f6ce07895b0461e5c3af7d61518b2b9959d0f964f65efa50f"
+checksum = "fa879c0b0ca66d5db54d89f4b22056a7e4b6016d0e156552d986f823491fa53b"
 dependencies = [
   "rstd-std",
 ]
 
 [[packages]]
 name = "rstd-json"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "dd17ba5a397be4d49ee5e2597f7f7b5038c62f4e0d78d39eb79e6b018f7c5d1f"
+checksum = "c946895d3feb53b302b3a9c1912f3039f62b59bd29d46cc8d9572042fbbc2bc8"
 dependencies = [
   "rstd-core",
   "rstd-parse",
@@ -376,9 +386,9 @@ dependencies = [
 
 [[packages]]
 name = "rstd-log"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "c7b0c84ff424f6563e694691a4479a8ac629f06c3bf1bfb47d3127a7bd78db73"
+checksum = "4e6f4d79c2b1322b541821d757fc7848cc642d9e1c7249d37fe45e6da516bad8"
 dependencies = [
   "rstd-core",
   "rstd-std",
@@ -386,24 +396,24 @@ dependencies = [
 
 [[packages]]
 name = "rstd-macro"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "604506a5f0771407b24ff2013b9ee19a06167b29a8953b0398298a4f846cf1fa"
+checksum = "dfda770faa95585f0ebced467b6a0c826f254f333f5d10a89503985026141175"
 
 [[packages]]
 name = "rstd-nostd"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "ac957478a93e9f69707b5d5fbbaf0c60bb4beb09c4f673916aca7f0a1dc25b37"
+checksum = "3c2697d09ed377a83e9467f81e9e8a64a634f3386a193a86fefdfe13998d08b9"
 dependencies = [
   "rstd-runtime",
 ]
 
 [[packages]]
 name = "rstd-parse"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "00aa194a449c3bba8074d840a73dff632c1c950344347babde1c2272ba60df9b"
+checksum = "e2614509fa6916d69e10a72b05b41f51b001b7a5e7adf3ce9ff2e7945c37dd22"
 dependencies = [
   "rstd-alloc",
   "rstd-core",
@@ -411,24 +421,24 @@ dependencies = [
 
 [[packages]]
 name = "rstd-runtime"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "70e92b3786b0e38bbc1aaeb8f0949cd6b7d272ec8100a5979b3e203d450fece4"
+checksum = "06b8137b56d03ceb86587b122ad2dfb466d0db6b094f5aeee61e1c1852db6f2a"
 
 [[packages]]
 name = "rstd-serde"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "82682cfed9da08ee76a82e79f4e2d919fabe26e0a23d566bb239777c24f3334f"
+checksum = "644245230ff7ca46f5abf9fbc6845d4b9ba3b57f3cb0d82a70eecf35723273e9"
 dependencies = [
   "rstd-alloc",
 ]
 
 [[packages]]
 name = "rstd-std"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "862ddac20cdb69090ee6393f93bff492ce8395ef7740a2d7dd4599c11678296b"
+checksum = "ec8fd5f0b59d95fc8878b6eea538c30f10bb462552e78a4217ced93dba289f93"
 dependencies = [
   "rstd-alloc",
   "rstd-core",
@@ -437,18 +447,18 @@ dependencies = [
 
 [[packages]]
 name = "rstd-test"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "da2c29ffc6d997f3974f319944f1eecf2e64b00ad3c29411934f756495bd137a"
+checksum = "a40892c2730cdb0ed564955ec42b2889da4c773477f16cb6c92bb1d500c28e0a"
 dependencies = [
   "rstd-std",
 ]
 
 [[packages]]
 name = "rstd-toml"
-version = "0.1.22"
+version = "0.1.23"
 source = "registry+https://registry.litocpp.org/"
-checksum = "88e29a8b490ab569c54f156890d853cffb71c3c576692bdb1f653c975cbd7644"
+checksum = "21cc6191611b8af7b2cb72b8cb68c7b85a25231c482a0f452a78bfbfd18f2f49"
 dependencies = [
   "rstd-alloc",
   "rstd-core",
@@ -467,9 +477,9 @@ dependencies = [
 
 [[packages]]
 name = "veccss"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://registry.litocpp.org/"
-checksum = "576f885b4d3f9ca419bda1697d58d1b9e097f1b229a8c4c16d18f5b553b05121"
+checksum = "cc74eadca5f086316da4bf1a4ab791c0cb98be3048f27311bd22fcbe5b087cb7"
 dependencies = [
   "licolor",
   "rstd-parse",
@@ -490,11 +500,12 @@ dependencies = [
 
 [[packages]]
 name = "vecjs"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://registry.litocpp.org/"
-checksum = "9c49724b8152ddced28bc6de48d480a9ff975197b8a742f121585fd03e7b9c76"
+checksum = "ac6690503662f0b75e6b3286582d9b77a45175091055adddae13d2e812ff95cb"
 dependencies = [
   "ligraph",
+  "liintl",
   "liunicode",
   "rstd-json",
   "rstd-nostd",
@@ -504,14 +515,15 @@ dependencies = [
 
 [[packages]]
 name = "vecjs-host"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://registry.litocpp.org/"
-checksum = "3b98ff9bc892f4d02045191736373a79dc922717e87798e169bde1d4fd2ead8b"
+checksum = "f95e148e9158deb853cab2fe249fe4f3934697292ff946c0c2bf36e9a3fb9364"
 dependencies = [
   "bindgento-values",
   "licrypto",
   "lifetchto",
   "rstd-argparse",
+  "rstd-json",
   "rstd-nostd",
   "rstd-serde",
   "vecjs",
@@ -519,9 +531,9 @@ dependencies = [
 
 [[packages]]
 name = "vecsvg"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://registry.litocpp.org/"
-checksum = "a34d969af876848739e13fbdd75c4207f19080989a3d6d328d5eb7c14ce52ae2"
+checksum = "c47230a06ee0516e7e3ce690b983dbf05a0045072cea1bd2a595b24a04b49a4f"
 dependencies = [
   "expat",
   "licolor",
@@ -532,9 +544,9 @@ dependencies = [
 
 [[packages]]
 name = "vectext"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://registry.litocpp.org/"
-checksum = "c715acff4a8f176323fea9b89b8add830f119aa686b86a0e473055ffebf00863"
+checksum = "582b3d26b84dbb81e64ec31a19152ca8429845498743fbdaace3ab90fd96ccf5"
 dependencies = [
   "harfbuzz",
   "liunicode",
@@ -547,9 +559,9 @@ dependencies = [
 
 [[packages]]
 name = "vrento"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://registry.litocpp.org/"
-checksum = "e08f626a33afd8c3f6d0b54b5d496df83d41b511e98c6726ef8f9fa7408190ad"
+checksum = "42018990740ef39a8b468cc401625a56a0571798a9e4c136c7813ed6e17d9d1b"
 dependencies = [
   "ligraph",
   "lito-spirv",
@@ -562,9 +574,9 @@ dependencies = [
 
 [[packages]]
 name = "vui"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "35048f25d46ec94182fa0851547c59a9b82173a0956e86b2a60fdcbe3d90ba6c"
+checksum = "32e0872141afa8637844140395b5defb94ff94a0fa6252e3169702c29a1aa1db"
 dependencies = [
   "licolor",
   "licrypto",
@@ -574,6 +586,7 @@ dependencies = [
   "liimage",
   "ncrequest",
   "rstd-bench",
+  "rstd-json",
   "rstd-log",
   "rstd-macro",
   "rstd-std",
@@ -587,18 +600,18 @@ dependencies = [
 
 [[packages]]
 name = "vui-compose-metadata"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "b9e40d2ef284aaeea58c290f96310c75a3f09fe37efc36e5c1b2046fc1ffb70b"
+checksum = "4d1aadfecfc9de0354be68718960de149cf1fa1c4f71d65b38e549c1431b1258"
 dependencies = [
   "bindgento",
 ]
 
 [[packages]]
 name = "vui-compose-plugin"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "a7dfcbe23625e46315d7a895fd51c83f0f16689b90877e4198215d858b9d5580"
+checksum = "c011d3f93f74dcc89ff952cf2b028f9b8c396fd24a27e2a3d5c122f01c33c298"
 dependencies = [
   "bindgento",
   "vui-compose-metadata",
@@ -606,11 +619,12 @@ dependencies = [
 
 [[packages]]
 name = "vui-host"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "1e442e4899645d6d1c80aa5345a6ddf306eaf4f473718c2c2eeae667e3c98fc4"
+checksum = "bce945585f2e654e07c5c42044cd2449c15471aeb6c8d2d71075a912c4de2e85"
 dependencies = [
   "dbusto",
+  "licolor",
   "rstd-dlopn",
   "vui",
   "vui-render",
@@ -622,7 +636,7 @@ dependencies = [
 [[packages]]
 name = "vui-material3"
 version = "0.1.1"
-source = "git+https://github.com/vecren/vui-material3.git#4570a089d319c449e8195ca91c515805ff10a214"
+source = "git+https://github.com/vecren/vui-material3.git#9aa1e6cda5cef8c60de05e2f10ea980860fe9581"
 dependencies = [
   "licolor",
   "rstd-macro",
@@ -635,9 +649,9 @@ dependencies = [
 
 [[packages]]
 name = "vui-render"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "8eff4af886eaae2182ec9232ee0d94b43d7b763bd521a47421c092b7ef08aac7"
+checksum = "e73c0d9612aec8c2d90cd74b6b5cb93cec7ee3ac171f499c4bd32bb5963c96da"
 dependencies = [
   "licolor",
   "lito-spirv",
@@ -650,13 +664,16 @@ dependencies = [
 
 [[packages]]
 name = "vui-tools"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "627aed95a047df1e4aefa3cd9bfbd182409416644925a5e626bd914cacd3da19"
+checksum = "931411c4048c8dbd3b9c8651106c724b8a25621ac733d8006e3f3fa309c4594d"
 dependencies = [
   "bindgento",
+  "rstd-argparse",
   "rstd-json",
+  "rstd-nostd",
   "rstd-std",
+  "vui",
   "vui-compose-metadata",
 ]
 
@@ -712,7 +729,7 @@ dependencies = [
 [[packages]]
 name = "wavsen"
 version = "0.1.0"
-source = "git+https://github.com/hypengw/wavsen.git#d1dadc03071c291fdc3b21b76ee51f4eb64d43a5"
+source = "git+https://github.com/hypengw/wavsen.git#7b926272d6408bebbaf18f62a49d12ead3fc25ce"
 dependencies = [
   "rstd-core",
   "rstd-dlopn",
@@ -723,11 +740,11 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-bridge"
-version = "0.7.1"
+version = "0.7.2"
 
 [[packages]]
 name = "waywallen-control"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "liproto",
   "liproto-codegen",
@@ -735,7 +752,7 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-gltf-plugin"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "rstd-argparse",
   "rstd-json",
@@ -750,7 +767,7 @@ runtime-dependencies = [
 
 [[packages]]
 name = "waywallen-i18n"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "luato",
   "rstd-argparse",
@@ -761,7 +778,7 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-image-definition"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "rstd-json",
   "rstd-std",
@@ -770,7 +787,7 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-image-plugin"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "rstd-argparse",
   "rstd-json",
@@ -787,11 +804,11 @@ runtime-dependencies = [
 
 [[packages]]
 name = "waywallen-pixiv-plugin"
-version = "0.7.1"
+version = "0.7.2"
 
 [[packages]]
 name = "waywallen-plugin-common"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "rstd-cppstd",
   "rstd-log",
@@ -803,14 +820,14 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-plugin-i18n"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "rstd-std",
 ]
 
 [[packages]]
 name = "waywallen-probe"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "luato",
   "rstd-argparse",
@@ -822,7 +839,7 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-sketchfab-plugin"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "licompto",
   "rstd-json",
@@ -831,7 +848,7 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-switch"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "dbusto",
   "liwebsocketo",
@@ -843,7 +860,7 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-ui"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "dbusto",
   "licache",
@@ -863,6 +880,7 @@ dependencies = [
   "vui-compose-plugin",
   "vui-host",
   "vui-material3",
+  "vui-render",
   "vui-tools",
   "waywallen-control",
   "waywallen-image-definition",
@@ -872,7 +890,7 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-video-plugin"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "rstd-argparse",
   "rstd-cppstd",
@@ -889,11 +907,11 @@ runtime-dependencies = [
 
 [[packages]]
 name = "waywallen-wallhaven-plugin"
-version = "0.7.1"
+version = "0.7.2"
 
 [[packages]]
 name = "waywallen-web-helper"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "rstd-dlopn",
   "rstd-json",
@@ -902,7 +920,7 @@ dependencies = [
 
 [[packages]]
 name = "waywallen-xml"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
   "rstd-std",
 ]

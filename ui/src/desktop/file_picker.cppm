@@ -147,7 +147,7 @@ export class DesktopFilePicker {
             }
         }
         complete(Err(pending_->kind == FilePickerKind::Directory ? "The file chooser did not return a local folder."_Str
-                                                                  : "The file chooser did not return a local file."_Str));
+                                                                 : "The file chooser did not return a local file."_Str));
     }
 
     auto drain() -> Option<FilePickerResult> {

@@ -796,568 +796,568 @@ auto run_window(WindowOptions options) -> int {
     auto composition = cx::Composition::create(session, root).unwrap();
     if (composition
             .set_content(cx::provide({ external_link_local().provides(open_link) },
-                shell(&caption,
-                      viewport.value(),
-                      daemon.value(),
-                      {
-                          .snapshot = library.value(),
-                          .now_playing = playing.value(),
-                          .search = cx::Action<void(ref<str>)> { [feed](ref<str> query) mutable {
-                              feed.get()->search(query);
-                          } },
-                          .search_edited = cx::Action<void(ref<str>)> { [feed](ref<str> query) mutable {
-                              feed.get()->search_edited(query);
-                          } },
-                          .more = cx::Action<void()> { [feed]() mutable {
-                              feed.get()->more();
-                          } },
-                          .refresh = cx::Action<void()> { [feed]() mutable {
-                              feed.get()->refresh();
-                          } },
-                          .scan = cx::Action<void()> { [current = daemon.value(), &connection, &scan, &scan_pending] {
-                              const auto result = vui::state::read(current);
-                              if (result && !result->value().scanning &&
-                                  scan.submit(connection.ready_session(), connection.generation()))
-                                  (void)scan_pending.set(true);
-                          } },
-                          .scan_pending = scan_pending.value(),
-                          .open = rstd::rc::make_rc<OpenWallpaper>(
-                                      [detail, refresh_renderers](LibrarySnapshot::Row row) mutable {
-                                          refresh_renderers();
-                                          detail.get()->open(rstd::move(row));
-                                      })
-                                      .to_const(),
-                          .detail = {
-                              .detail = details.value(),
-                              .targets = targets.value(),
-                              .target_selection = target_selection.value(),
-                              .renderer_plugins = renderer_plugins.value(),
-                              .application = applied.value(),
-                              .labels = { source_labels.value(), plugin_translations.value() },
-                              .close = cx::Action<void()> { [detail]() mutable {
-                                  detail.get()->dismiss();
-                              } },
-                              .refresh = cx::Action<void()> { [detail]() mutable {
-                                  detail.get()->refresh();
-                              } },
-                              .open_plugins = no_page_action,
-                              .select_all_targets = cx::Action<void()> {
-                                  [&target_selection] {
-                                      (void)target_selection.set(TargetSelection {});
-                                  } },
-                              .toggle_target = cx::Action<void(ref<str>)> { [&target_selection, latest = targets.value()](ref<str> key) {
-                                  auto topology = vui::state::read(latest);
-                                  auto selection = vui::state::read(target_selection.value());
-                                  if (topology && selection)
-                                      (void)target_selection.set(selection->value().toggled(*topology->value(), key));
-                              } },
-                              .apply = rstd::move(submit),
-                              .mutate = cx::Action<void(WallpaperDetailOperation, ref<str>)> { [detail, &connection](WallpaperDetailOperation operation, ref<str> id) mutable {
-                                  detail.get()->mutate(connection.ready_session(), connection.generation(), operation, id);
-                              } },
-                              .open_web = open_link,
-                              .open_folder = open_folder,
-                              .edit_layout = cx::Action<void(ref<str>, WallpaperLayoutEdit)> { [detail](ref<str> id, WallpaperLayoutEdit edit) mutable {
-                                  detail.get()->edit_layout(id, edit);
-                              } },
-                              .edit_property = cx::Action<void(ref<str>, WallpaperPropertyEdit)> { [detail](ref<str> id, WallpaperPropertyEdit edit) mutable {
-                                  detail.get()->edit_property(id, rstd::move(edit));
-                              } },
-                              .pick_texture = PickSceneTexture { [texture_picker, texture_request, latest = details.value(), locale = language.value()](u64 selection, String key) mutable {
-                                  const auto current = vui::state::read(latest);
-                                  const auto language = vui::state::read(locale);
-                                  if (!current || current->value()->selection != selection || !language)
-                                      return;
-                                  const auto words = l10n::detail_properties::messages(language->value().message_locale.as_str());
-                                  if (texture_picker.get()->start({ .title = words.choose_image(),
-                                                                    .filter_label = words.image_files(),
-                                                                    .kind = FilePickerKind::Image }) != u64())
-                                      texture_request.get()->insert(SceneTextureRequest { selection, rstd::move(key) });
-                              } },
-                              .can_pick_texture = can_pick_texture.value(),
-                              .edit_preset = cx::Action<void(ref<str>, WallpaperPresetCommand)> { [detail](ref<str> id, WallpaperPresetCommand edit) mutable {
-                                  detail.get()->edit_preset(id, rstd::move(edit));
-                              } },
-                              .preset_notice = cx::Action<void(WallpaperPresetNotice)> { [window_notices, show_error_notice](WallpaperPresetNotice notice) mutable {
-                                  if (notice.message.is_empty())
-                                      return;
-                                  if (notice.error)
-                                      show_error_notice(notice.message.as_str());
-                                  else
-                                      (void)window_notices.show({ .message = rstd::move(notice.message),
-                                                                  .duration = notice.long_duration ? Some(mat::SnackbarDuration::Long) : None<mat::SnackbarDuration>() });
-                              } },
-                          },
-                          .filters = {
-                              .state = browser_filters.value(),
-                              .options = filter_options.value(),
-                              .apply = cx::Action<void(FilterRules)> { [filters](FilterRules rules) mutable {
-                                  filters.get()->apply(rstd::move(rules));
-                              } },
-                              .retry = cx::Action<void()> { [filters]() mutable {
-                                  filters.get()->refresh();
-                              } },
-                              .refresh_options = cx::Action<void()> { [options_feed, refresh_renderers, daemon = &connection]() mutable {
-                                  refresh_renderers();
-                                  options_feed.get()->refresh(daemon->ready_session());
-                              } },
-                              .toggle_skip = cx::Action<void(QuickFilter, ref<str>)> { [filters](QuickFilter field, ref<str> value) mutable {
-                                  filters.get()->toggle_quick_skip(field, value);
-                              } },
-                              .toggle_orientation = cx::Action<void(FilterOrientation)> { [filters](FilterOrientation value) mutable {
-                                  filters.get()->toggle_orientation(value);
-                              } },
-                              .set_tags = cx::Action<void(Vec<String>)> { [filters](Vec<String> tags) mutable {
-                                  filters.get()->set_quick_list(QuickFilter::Tags, rstd::move(tags));
-                              } },
-                              .set_visibility = cx::Action<void(BrowserVisibility)> { [filters](BrowserVisibility value) mutable {
-                                  filters.get()->set_visibility(value);
-                              } },
-                          },
-                          .controls = {
-                              .browser = browser_filters.value(),
-                              .sort = cx::Action<void(BrowserSort)> { [filters](BrowserSort order) mutable {
-                                  filters.get()->apply_sort(order);
-                              } },
-                              .tweak = {
-                                  .view = library_view.value(),
-                                  .view_error = library_view_error.value(),
-                                  .save_view = cx::Action<void(LibraryViewOptions)> { [&library_view, &library_view_error](LibraryViewOptions options) {
-                                      options = normalize_library_view(options);
-                                      if (auto previous = vui::state::read(library_view.value());
-                                          previous && previous->value() == options)
-                                          return;
-                                      auto saved = save_library_view_options(options);
-                                      if (saved.is_err()) {
-                                          (void)library_view_error.set(rstd::move(saved).unwrap_err());
-                                          return;
-                                      }
-                                      (void)library_view.set(options);
-                                      (void)library_view_error.set(String {});
-                                  } },
-                              },
-                          },
-                          .management = {
-                              .snapshot = library_management_state.value(),
-                              .browser = browser_filters.value(),
-                              .translations = plugin_translations.value(),
-                              .submit = cx::Action<u64(LibraryManagementIntent)> { [library_management](LibraryManagementIntent intent) mutable {
-                                  return library_management.get()->submit(rstd::move(intent));
-                              } },
-                              .toggle_hidden = cx::Action<void(i64)> { [filters](i64 id) mutable {
-                                  filters.get()->toggle_library_hidden(id);
-                              } },
-                              .open_folder = open_folder,
-                              .notify = cx::Action<void(String)> { [window_notices](String message) mutable {
-                                  (void)window_notices.show({ .message = rstd::move(message) });
-                              } },
-                              .choose_folder = choose_library_folder.clone(),
-                          },
-                          .refresh_library_sources = cx::Action<void()> { [library_management]() mutable {
-                              library_management.get()->refresh_sources();
-                          } },
-                          .badges = {
-                              .settings = badges.value(),
-                              .error = badge_error.value(),
-                              .save = cx::Action<bool(BadgeSettings)> { [&badges, &badge_error](BadgeSettings next) {
-                                  auto saved = save_badge_settings(next);
-                                  if (saved.is_err()) {
-                                      (void)badge_error.set(rstd::move(saved).unwrap_err());
-                                      return false;
-                                  }
-                                  (void)badge_error.set(String {});
-                                  return badges.set(BadgeSnapshot::make(rstd::move(next))).is_ok();
-                              } },
-                          },
-                          .scale = scale.value(),
-                          .images = &thumbnails,
-                          .selection = {
-                              .state = library_selection_state.value(),
-                              .pick = cx::Action<void(LibrarySnapshot::Row, LibraryPickGesture)> { [library_selection, detail, playlists, selection = library_selection_state.value()](LibrarySnapshot::Row row, LibraryPickGesture gesture) mutable {
-                                  if (gesture != LibraryPickGesture::Primary) {
-                                      detail.get()->dismiss();
-                                      if (const auto current = vui::state::read(selection);
-                                          current && !current->value()->active())
-                                          playlists.get()->refresh_choices();
-                                  }
-                                  library_selection.get()->press(rstd::move(row), gesture);
-                              } },
-                              .cancel = mat::ClickAction { [library_selection, playlists]() mutable {
-                                  if (library_selection.get()->cancel() == LibrarySelectionOwner::Playlist)
-                                      playlists.get()->set_pane(PlaylistPane::List);
-                              } },
-                          },
-                          .selection_sheet = {
-                              .show = cx::Action<void(LibrarySelectionPanel)> { [library_selection, playlists](LibrarySelectionPanel panel) mutable {
-                                  if (panel == LibrarySelectionPanel::Add)
-                                      playlists.get()->refresh_choices();
-                                  library_selection.get()->show(panel);
-                              } },
-                              .hide = mat::ClickAction { [library_selection]() mutable {
-                                  library_selection.get()->hide();
-                              } },
-                              .remove = cx::Action<void(u64)> { [library_selection](u64 serial) mutable {
-                                  library_selection.get()->remove(serial);
-                              } },
-                              .apply = mat::ClickAction { [library_selection]() mutable {
-                                  library_selection.get()->apply();
-                              } },
-                              .create = cx::Action<void(ref<str>)> { [library_selection](ref<str> name) mutable {
-                                  library_selection.get()->create(name);
-                              } },
-                              .add = cx::Action<void(i64)> { [library_selection](i64 id) mutable {
-                                  library_selection.get()->add(id);
-                              } },
-                          },
-                          .discard_selection = mat::ClickAction { [library_selection]() mutable {
-                              (void)library_selection.get()->cancel();
-                          } },
-                      },
-                      DiscoverRouteInputs {
-                          .page = discover_inputs(discover, remote.value(), plugin_translations.value(), scale.value(), &thumbnails, discover_details, acquisition, installations.value(), discover_tweak_prefs.value(), open_manage, on_discover_copy, manage_state.value(), invoke_remote_action, select_browser_helper),
-                          .artist_page = discover_inputs(artist_feed, artist_results.value(), plugin_translations.value(), scale.value(), &thumbnails, artist_details, acquisition, installations.value(), discover_tweak_prefs.value(), open_manage, on_discover_copy, manage_state.value(), invoke_remote_action, select_browser_helper),
-                          .tweak_scope = discover_scope.value(),
-                          .artist_tweak_scope = artist_scope.value(),
-                          .tweak_preferences = discover_tweak_prefs.value(),
-                          .translations = plugin_translations.value(),
-                          .set_badge_visibility = set_discover_badge_visibility,
-                          .detail = remote_details.value(),
-                          .artist_detail = artist_item.value(),
-                          .artist = active_artist.get()->value(),
-                          .artist_active = artist_active.value(),
-                          .detail_actions = {
-                              .close = cx::Action<void()> { [discover_details]() mutable {
-                                  discover_details.get()->dismiss();
-                              } },
-                              .open_artist = open_artist,
-                              .open_link = open_link,
-                          },
-                          .artist_detail_actions = {
-                              .close = cx::Action<void()> { [artist_details]() mutable {
-                                  artist_details.get()->dismiss();
-                              } },
-                              .open_artist = cx::Action<void(DiscoverArtist::Ptr)> { [](DiscoverArtist::Ptr) {} },
-                              .open_link = open_link,
-                          },
-                          .close_artist = close_artist,
-                          .set_visible = cx::Action<void(bool)> { [discover, discover_details, close_artist](bool visible) mutable {
-                              if (!visible) {
-                                  close_artist();
-                                  discover_details.get()->dismiss();
-                              }
-                              discover.get()->set_visible(visible);
-                          } },
-                          .acquisition = acquisition_state.value(),
-                          .submit_acquisition = submit_acquisition,
-                          .management = manage_state.value(),
-                          .manage_actions = {
-                              .close = mat::ClickAction { [manage]() mutable {
-                                  manage.get()->close_page();
-                              } },
-                              .refresh_helpers = mat::ClickAction { [discover]() mutable {
-                                  discover.get()->refresh_availability(true);
-                              } },
-                              .cancel_login = mat::ClickAction { [manage]() mutable {
-                                  manage.get()->cancel_login();
-                              } },
-                              .edit = cx::Action<void(ref<str>, ref<str>)> { [manage](ref<str> key, ref<str> value) mutable {
-                                  manage.get()->edit(key, value);
-                              } },
-                              .invoke = invoke_remote_action,
-                              .open_link = open_link,
-                              .browser_preferences = discover_tweak_prefs.value(),
-                              .select_browser_helper = select_browser_helper,
-                          },
-                          .refresh_artist_helpers = mat::ClickAction { [artist_feed]() mutable {
-                              artist_feed.get()->refresh_availability(true);
-                          } },
-                      },
-                      {
-                          .targets = targets.value(),
-                          .commands = display_command_state.value(),
-                          .refresh = mat::ClickAction { [display_commands]() mutable {
-                              display_commands.get()->refresh();
-                          } },
-                          .rename = cx::Action<void(u64, String, bool)> { [display_commands](u64 id, String name, bool clear) mutable {
-                              display_commands.get()->rename(id, rstd::move(name), clear);
-                          } },
-                          .pause = cx::Action<void(u64, bool)> { [display_commands](u64 id, bool value) mutable {
-                              display_commands.get()->pause(id, value);
-                          } },
-                          .open_link = open_link,
-                          .canvas_commands = canvas_command_state.value(),
-                          .canvas_submit = cx::Action<u64(CanvasIntent)> { [canvas_commands](CanvasIntent intent) mutable {
-                              return canvas_commands.get()->submit(rstd::move(intent));
-                          } },
-                          .edit_display_layout = cx::Action<void(u64, TargetLayoutEdit)> { [target_layout_commands, latest = targets.value()](u64 id, TargetLayoutEdit edit) mutable {
-                              if (auto topology = vui::state::read(latest))
-                                  if (const auto *display = topology->value()->find_display(id);
-                                      display && display->canvas_id.is_empty())
-                                      target_layout_commands.get()->edit_display(id, edit);
-                          } },
-                          .edit_canvas_layout = cx::Action<void(String, TargetLayoutEdit)> { [target_layout_commands, latest = targets.value()](String id, TargetLayoutEdit edit) mutable {
-                              if (auto topology = vui::state::read(latest); topology && topology->value()->find_canvas(id.as_str()))
-                                  target_layout_commands.get()->edit_canvas(rstd::move(id), edit);
-                          } },
-                          .layout_commands = target_layout_state.value(),
-                      },
-                      StatusPageInputs {
-                          .state = diagnostics_state.value(),
-                          .daemon = daemon.value(),
-                          .registry = renderer_plugins.value(),
-                          .translations = plugin_translations.value(),
-                          .refresh = mat::ClickAction { [diagnostics]() mutable {
-                              diagnostics.get()->refresh();
-                          } },
-                          .log_refresh = mat::ClickAction { [diagnostics]() mutable {
-                              diagnostics.get()->refresh_log();
-                          } },
-                          .open_logs = no_page_action,
-                          .open_plugins = no_page_action,
-                          .open_settings = no_page_action,
-                          .open_about = no_page_action,
-                          .quit_daemon = mat::ClickAction { [backend = &connection] {
-                              backend->quit();
-                          } },
-                          .toggle = cx::Action<void(StatusGlobalAction, bool)> { [diagnostics](StatusGlobalAction action, bool value) mutable {
-                              diagnostics.get()->toggle(action, value);
-                          } },
-                          .confirm_kill = cx::Action<void(StatusKillTarget)> { [](StatusKillTarget) {} },
-                          .kill = cx::Action<void(ref<str>)> { [diagnostics](ref<str> id) mutable {
-                              diagnostics.get()->kill(id);
-                          } },
-                          .copied = cx::Action<void()> { [signal_copy]() mutable {
-                              signal_copy(CopyFeedback::Shared);
-                          } },
-                          .open_component_settings = cx::Action<void(ref<str>)> { [plugin_settings, registry = renderer_plugins.value()](ref<str> name) mutable {
-                              if (const auto snapshot = vui::state::read(registry))
-                                  if (auto schema = snapshot->value()->component_settings(name))
-                                      plugin_settings.get()->open(rstd::move(schema).unwrap());
-                          } },
-                          .can_open_component_settings = true,
-                      },
-                      {
-                          .state = playlist_state.value(),
-                          .step = cx::Action<void(int)> { [playlists](int delta) mutable {
-                              playlists.get()->step(delta);
-                          } },
-                          .set_pane = cx::Action<void(PlaylistPane)> { [playlists](PlaylistPane pane) mutable {
-                              playlists.get()->set_pane(pane);
-                          } },
-                          .actions = {
-                              .close = mat::ClickAction { [playlists]() mutable {
-                                  playlists.get()->set_pane(PlaylistPane::Closed);
-                              } },
-                              .open_hidden = mat::ClickAction { [playlists]() mutable {
-                                  playlists.get()->set_pane(PlaylistPane::Hidden);
-                              } },
-                              .back_to_list = mat::ClickAction { [playlists]() mutable {
-                                  playlists.get()->set_pane(PlaylistPane::List);
-                              } },
-                              .choose_all = mat::ClickAction { [playlists]() mutable {
-                                  playlists.get()->choose_all();
-                              } },
-                              .choose_target = cx::Action<void(ref<str>)> { [playlists](ref<str> key) mutable {
-                                  playlists.get()->choose_target(key);
-                              } },
-                              .toggle = cx::Action<void(i64)> { [playlists](i64 id) mutable {
-                                  playlists.get()->toggle(id);
-                              } },
-                              .create = cx::Action<void(ref<str>)> { [playlists](ref<str> title) mutable {
-                                  playlists.get()->create(title, u32(300));
-                              } },
-                              .remove = cx::Action<void(i64)> { [playlists](i64 id) mutable {
-                                  playlists.get()->remove(id);
-                              } },
-                              .refresh_hidden = mat::ClickAction { [playlists]() mutable {
-                                  playlists.get()->refresh_hidden();
-                              } },
-                              .more_hidden = mat::ClickAction { [playlists]() mutable {
-                                  playlists.get()->more_hidden();
-                              } },
-                              .unhide = cx::Action<void(ref<str>)> { [playlists](ref<str> id) mutable {
-                                  playlists.get()->unhide(id);
-                              } },
-                              .edit = cx::Action<void(i64, bool)> { [playlists, playlist_editor, options_feed, &connection](i64 id, bool smart) mutable {
-                                  if (id <= i64())
-                                      return;
-                                  playlists.get()->set_pane(PlaylistPane::Closed);
-                                  if (smart)
-                                      options_feed.get()->refresh(connection.ready_session());
-                                  playlist_editor.get()->open(id, smart);
-                              } },
-                              .edit_wallpapers = cx::Action<void(i64)> { [playlists, library_selection, detail](i64 id) mutable {
-                                  if (id <= i64())
-                                      return;
-                                  detail.get()->dismiss();
-                                  playlists.get()->set_pane(PlaylistPane::Closed);
-                                  library_selection.get()->begin_playlist(id);
-                              } },
-                              .create_smart = cx::Action<void(ref<str>)> { [playlists, playlist_editor, options_feed, &connection](ref<str> name) mutable {
-                                  playlists.get()->set_pane(PlaylistPane::Closed);
-                                  options_feed.get()->refresh(connection.ready_session());
-                                  playlist_editor.get()->open_smart(name);
-                              } },
-                          },
-                          .editor = playlist_edit_state.value(),
-                          .editor_actions = {
-                              .close = mat::ClickAction { [playlist_editor]() mutable {
-                                  playlist_editor.get()->close_page();
-                              } },
-                              .save = cx::Action<void(PlaylistEditDraft)> { [playlist_editor](PlaylistEditDraft draft) mutable {
-                                  playlist_editor.get()->save(rstd::move(draft));
-                              } },
-                              .preview = cx::Action<void(PlaylistSmartSelection)> { [playlist_editor](PlaylistSmartSelection selection) mutable {
-                                  playlist_editor.get()->preview(rstd::move(selection));
-                              } },
-                              .more = mat::ClickAction { [playlist_editor]() mutable {
-                                  playlist_editor.get()->more();
-                              } },
-                          },
-                      },
-                      {
-                          .page = {
-                              .state = plugins_state.value(),
-                              .translations = plugin_translations.value(),
-                              .check_updates = mat::ClickAction { [plugins]() mutable {
-                                  plugins.get()->check_updates();
-                              } },
-                              .pick_zip = mat::ClickAction { [file_picker, language = language.value()]() mutable {
-                                  auto locale = vui::state::read(language);
-                                  if (!locale)
-                                      return;
-                                  auto words = l10n::plugins::messages(locale->value().message_locale.as_str());
-                                  (void)file_picker.get()->start({ words.choose_package(),
-                                                                   words.package_filter(),
-                                                                   "*.[zZ][iI][pP]"_Str,
-                                                                   words.all_filter() });
-                              } },
-                              .confirm_install = mat::ClickAction { [plugins]() mutable {
-                                  plugins.get()->confirm_install();
-                              } },
-                              .dismiss_inspect = mat::ClickAction { [plugins]() mutable {
-                                  plugins.get()->dismiss_inspect();
-                              } },
-                              .remove = cx::Action<void(ref<str>)> { [plugins](ref<str> id) mutable {
-                                  plugins.get()->remove(id);
-                              } },
-                              .install_update = cx::Action<void(ref<str>)> { [plugins](ref<str> id) mutable {
-                                  plugins.get()->install_update(id);
-                              } },
-                              .can_pick_zip = true,
-                          },
-                          .picking_file = picking_file.value(),
-                          .refresh = mat::ClickAction { [plugins]() mutable {
-                              plugins.get()->refresh();
-                          } },
-                          .close = mat::ClickAction { [plugins, file_picker]() mutable {
-                              file_picker.get()->cancel();
-                              plugins.get()->dismiss_inspect();
-                          } },
-                          .settings = {
-                              .state = plugin_settings_state.value(),
-                              .translations = plugin_translations.value(),
-                              .status = diagnostics_state.value(),
-                              .edit = cx::Action<void(ref<str>, String)> { [plugin_settings](ref<str> key, String value) mutable {
-                                  plugin_settings.get()->edit(key, rstd::move(value));
-                              } },
-                              .reset = mat::ClickAction { [plugin_settings]() mutable {
-                                  plugin_settings.get()->reset();
-                              } },
-                              .apply = mat::ClickAction { [plugin_settings, settings_feed]() mutable {
-                                  plugin_settings.get()->apply(*settings_feed.get());
-                              } },
-                          },
-                          .close_settings = mat::ClickAction { [plugin_settings]() mutable {
-                              plugin_settings.get()->discard();
-                          } },
-                      },
-                      appearance.value(),
-                      language.value(),
-                      {
-                          .preferences = preferences.value(),
-                          .error = preferences_error.value(),
-                          .save = rstd::move(save_preferences),
-                          .global = settings_state.value(),
-                          .edit = cx::Action<void(SettingsEdit)> { [settings_feed](SettingsEdit edit) mutable {
-                              settings_feed.get()->edit(rstd::move(edit));
-                          } },
-                          .refresh = cx::Action<void()> { [settings_feed, &thumbnails]() mutable {
-                              settings_feed.get()->refresh();
-                              thumbnails.refresh_network_cache();
-                              thumbnails.refresh_local_cache();
-                          } },
-                          .flush = cx::Action<void()> { [settings_feed]() mutable {
-                              settings_feed.get()->flush();
-                          } },
-                          .refresh_playback_streams = cx::Action<void()> { [settings_feed]() mutable {
-                              settings_feed.get()->refresh_playback_streams();
-                          } },
-                          .set_autostart = cx::Action<void(bool)> { [settings_feed](bool enabled) mutable {
-                              settings_feed.get()->set_autostart(enabled);
-                          } },
-                          .open_log = cx::Action<void(ref<str>)> { [open_folder, show_error_notice](ref<str> path) {
-                              if (auto folder = containing_folder_path(path, true))
-                                  open_folder(rstd::move(folder).unwrap());
-                              else
-                                  show_error_notice("Invalid log directory."_str);
-                          } },
-                          .exclusion_targets = targets.value(),
-                          .image_caches = image_caches.value(),
-                          .set_image_cache = set_image_cache,
-                          .network_cache = {
-                              .view = network_cache.value(),
-                              .clear = cx::Action<void()> { [&thumbnails] {
-                                  thumbnails.clear_network_cache();
-                              } },
-                              .set_maximum = cx::Action<void(u32)> { [&thumbnails](u32 mib) {
-                                  thumbnails.set_network_cache_maximum(mib);
-                              } },
-                          },
-                          .local_cache = {
-                              .view = local_cache.value(),
-                              .clear = cx::Action<void()> { [&thumbnails] {
-                                  thumbnails.clear_local_cache();
-                              } },
-                              .set_maximum = cx::Action<void(u32)> { [&thumbnails](u32 mib) {
-                                  thumbnails.set_local_cache_maximum(mib);
-                              } },
-                          },
-                          .quit_with_daemon = quit_with_daemon.value(),
-                          .set_quit_with_daemon = cx::Action<void(bool)> { [&quit_with_daemon, &preferences_error](bool enabled) {
-                              auto saved = save_quit_with_daemon(enabled);
-                              if (!saved)
-                                  (void)preferences_error.set(rstd::move(saved).unwrap_err());
-                              else
-                                  (void)quit_with_daemon.set(enabled);
-                          } },
-                          .updates = update_state.value(),
-                          .check_for_updates = mat::ClickAction { [&updates] {
-                              updates.check();
-                          } },
-                          .set_update_check = cx::Action<void(bool)> { [&updates, &preferences_error](bool enabled) {
-                              auto saved = updates.set_enabled(enabled);
-                              if (!saved)
-                                  (void)preferences_error.set(rstd::move(saved).unwrap_err());
-                              else
-                                  (void)preferences_error.set(String {});
-                          } },
-                          .single_ui_instance = single_ui_instance.value(),
-                          .single_ui_supported = single_ui_supported,
-                          .set_single_ui_instance = set_single_ui_instance,
-                          .diagnostics_panel = diagnostics_panel.value(),
-                          .set_diagnostics_panel = cx::Action<void(bool)> { [&app, &diagnostics_panel, &preferences_error](bool enabled) {
-                              auto saved = save_diagnostics_panel(enabled);
-                              if (!saved) {
-                                  (void)preferences_error.set(rstd::move(saved).unwrap_err());
-                                  return;
-                              }
-                              app.set_diagnostics_enabled(enabled);
-                              (void)diagnostics_panel.set(enabled);
-                              (void)preferences_error.set(String {});
-                          } },
-                      },
-                      window_notices)))
+                                     shell(&caption,
+                                           viewport.value(),
+                                           daemon.value(),
+                                           {
+                                               .snapshot = library.value(),
+                                               .now_playing = playing.value(),
+                                               .search = cx::Action<void(ref<str>)> { [feed](ref<str> query) mutable {
+                                                   feed.get()->search(query);
+                                               } },
+                                               .search_edited = cx::Action<void(ref<str>)> { [feed](ref<str> query) mutable {
+                                                   feed.get()->search_edited(query);
+                                               } },
+                                               .more = cx::Action<void()> { [feed]() mutable {
+                                                   feed.get()->more();
+                                               } },
+                                               .refresh = cx::Action<void()> { [feed]() mutable {
+                                                   feed.get()->refresh();
+                                               } },
+                                               .scan = cx::Action<void()> { [current = daemon.value(), &connection, &scan, &scan_pending] {
+                                                   const auto result = vui::state::read(current);
+                                                   if (result && !result->value().scanning &&
+                                                       scan.submit(connection.ready_session(), connection.generation()))
+                                                       (void)scan_pending.set(true);
+                                               } },
+                                               .scan_pending = scan_pending.value(),
+                                               .open = rstd::rc::make_rc<OpenWallpaper>(
+                                                           [detail, refresh_renderers](LibrarySnapshot::Row row) mutable {
+                                                               refresh_renderers();
+                                                               detail.get()->open(rstd::move(row));
+                                                           })
+                                                           .to_const(),
+                                               .detail = {
+                                                   .detail = details.value(),
+                                                   .targets = targets.value(),
+                                                   .target_selection = target_selection.value(),
+                                                   .renderer_plugins = renderer_plugins.value(),
+                                                   .application = applied.value(),
+                                                   .labels = { source_labels.value(), plugin_translations.value() },
+                                                   .close = cx::Action<void()> { [detail]() mutable {
+                                                       detail.get()->dismiss();
+                                                   } },
+                                                   .refresh = cx::Action<void()> { [detail]() mutable {
+                                                       detail.get()->refresh();
+                                                   } },
+                                                   .open_plugins = no_page_action,
+                                                   .select_all_targets = cx::Action<void()> {
+                                                       [&target_selection] {
+                                                           (void)target_selection.set(TargetSelection {});
+                                                       } },
+                                                   .toggle_target = cx::Action<void(ref<str>)> { [&target_selection, latest = targets.value()](ref<str> key) {
+                                                       auto topology = vui::state::read(latest);
+                                                       auto selection = vui::state::read(target_selection.value());
+                                                       if (topology && selection)
+                                                           (void)target_selection.set(selection->value().toggled(*topology->value(), key));
+                                                   } },
+                                                   .apply = rstd::move(submit),
+                                                   .mutate = cx::Action<void(WallpaperDetailOperation, ref<str>)> { [detail, &connection](WallpaperDetailOperation operation, ref<str> id) mutable {
+                                                       detail.get()->mutate(connection.ready_session(), connection.generation(), operation, id);
+                                                   } },
+                                                   .open_web = open_link,
+                                                   .open_folder = open_folder,
+                                                   .edit_layout = cx::Action<void(ref<str>, WallpaperLayoutEdit)> { [detail](ref<str> id, WallpaperLayoutEdit edit) mutable {
+                                                       detail.get()->edit_layout(id, edit);
+                                                   } },
+                                                   .edit_property = cx::Action<void(ref<str>, WallpaperPropertyEdit)> { [detail](ref<str> id, WallpaperPropertyEdit edit) mutable {
+                                                       detail.get()->edit_property(id, rstd::move(edit));
+                                                   } },
+                                                   .pick_texture = PickSceneTexture { [texture_picker, texture_request, latest = details.value(), locale = language.value()](u64 selection, String key) mutable {
+                                                       const auto current = vui::state::read(latest);
+                                                       const auto language = vui::state::read(locale);
+                                                       if (!current || current->value()->selection != selection || !language)
+                                                           return;
+                                                       const auto words = l10n::detail_properties::messages(language->value().message_locale.as_str());
+                                                       if (texture_picker.get()->start({ .title = words.choose_image(),
+                                                                                         .filter_label = words.image_files(),
+                                                                                         .kind = FilePickerKind::Image }) != u64())
+                                                           texture_request.get()->insert(SceneTextureRequest { selection, rstd::move(key) });
+                                                   } },
+                                                   .can_pick_texture = can_pick_texture.value(),
+                                                   .edit_preset = cx::Action<void(ref<str>, WallpaperPresetCommand)> { [detail](ref<str> id, WallpaperPresetCommand edit) mutable {
+                                                       detail.get()->edit_preset(id, rstd::move(edit));
+                                                   } },
+                                                   .preset_notice = cx::Action<void(WallpaperPresetNotice)> { [window_notices, show_error_notice](WallpaperPresetNotice notice) mutable {
+                                                       if (notice.message.is_empty())
+                                                           return;
+                                                       if (notice.error)
+                                                           show_error_notice(notice.message.as_str());
+                                                       else
+                                                           (void)window_notices.show({ .message = rstd::move(notice.message),
+                                                                                       .duration = notice.long_duration ? Some(mat::SnackbarDuration::Long) : None<mat::SnackbarDuration>() });
+                                                   } },
+                                               },
+                                               .filters = {
+                                                   .state = browser_filters.value(),
+                                                   .options = filter_options.value(),
+                                                   .apply = cx::Action<void(FilterRules)> { [filters](FilterRules rules) mutable {
+                                                       filters.get()->apply(rstd::move(rules));
+                                                   } },
+                                                   .retry = cx::Action<void()> { [filters]() mutable {
+                                                       filters.get()->refresh();
+                                                   } },
+                                                   .refresh_options = cx::Action<void()> { [options_feed, refresh_renderers, daemon = &connection]() mutable {
+                                                       refresh_renderers();
+                                                       options_feed.get()->refresh(daemon->ready_session());
+                                                   } },
+                                                   .toggle_skip = cx::Action<void(QuickFilter, ref<str>)> { [filters](QuickFilter field, ref<str> value) mutable {
+                                                       filters.get()->toggle_quick_skip(field, value);
+                                                   } },
+                                                   .toggle_orientation = cx::Action<void(FilterOrientation)> { [filters](FilterOrientation value) mutable {
+                                                       filters.get()->toggle_orientation(value);
+                                                   } },
+                                                   .set_tags = cx::Action<void(Vec<String>)> { [filters](Vec<String> tags) mutable {
+                                                       filters.get()->set_quick_list(QuickFilter::Tags, rstd::move(tags));
+                                                   } },
+                                                   .set_visibility = cx::Action<void(BrowserVisibility)> { [filters](BrowserVisibility value) mutable {
+                                                       filters.get()->set_visibility(value);
+                                                   } },
+                                               },
+                                               .controls = {
+                                                   .browser = browser_filters.value(),
+                                                   .sort = cx::Action<void(BrowserSort)> { [filters](BrowserSort order) mutable {
+                                                       filters.get()->apply_sort(order);
+                                                   } },
+                                                   .tweak = {
+                                                       .view = library_view.value(),
+                                                       .view_error = library_view_error.value(),
+                                                       .save_view = cx::Action<void(LibraryViewOptions)> { [&library_view, &library_view_error](LibraryViewOptions options) {
+                                                           options = normalize_library_view(options);
+                                                           if (auto previous = vui::state::read(library_view.value());
+                                                               previous && previous->value() == options)
+                                                               return;
+                                                           auto saved = save_library_view_options(options);
+                                                           if (saved.is_err()) {
+                                                               (void)library_view_error.set(rstd::move(saved).unwrap_err());
+                                                               return;
+                                                           }
+                                                           (void)library_view.set(options);
+                                                           (void)library_view_error.set(String {});
+                                                       } },
+                                                   },
+                                               },
+                                               .management = {
+                                                   .snapshot = library_management_state.value(),
+                                                   .browser = browser_filters.value(),
+                                                   .translations = plugin_translations.value(),
+                                                   .submit = cx::Action<u64(LibraryManagementIntent)> { [library_management](LibraryManagementIntent intent) mutable {
+                                                       return library_management.get()->submit(rstd::move(intent));
+                                                   } },
+                                                   .toggle_hidden = cx::Action<void(i64)> { [filters](i64 id) mutable {
+                                                       filters.get()->toggle_library_hidden(id);
+                                                   } },
+                                                   .open_folder = open_folder,
+                                                   .notify = cx::Action<void(String)> { [window_notices](String message) mutable {
+                                                       (void)window_notices.show({ .message = rstd::move(message) });
+                                                   } },
+                                                   .choose_folder = choose_library_folder.clone(),
+                                               },
+                                               .refresh_library_sources = cx::Action<void()> { [library_management]() mutable {
+                                                   library_management.get()->refresh_sources();
+                                               } },
+                                               .badges = {
+                                                   .settings = badges.value(),
+                                                   .error = badge_error.value(),
+                                                   .save = cx::Action<bool(BadgeSettings)> { [&badges, &badge_error](BadgeSettings next) {
+                                                       auto saved = save_badge_settings(next);
+                                                       if (saved.is_err()) {
+                                                           (void)badge_error.set(rstd::move(saved).unwrap_err());
+                                                           return false;
+                                                       }
+                                                       (void)badge_error.set(String {});
+                                                       return badges.set(BadgeSnapshot::make(rstd::move(next))).is_ok();
+                                                   } },
+                                               },
+                                               .scale = scale.value(),
+                                               .images = &thumbnails,
+                                               .selection = {
+                                                   .state = library_selection_state.value(),
+                                                   .pick = cx::Action<void(LibrarySnapshot::Row, LibraryPickGesture)> { [library_selection, detail, playlists, selection = library_selection_state.value()](LibrarySnapshot::Row row, LibraryPickGesture gesture) mutable {
+                                                       if (gesture != LibraryPickGesture::Primary) {
+                                                           detail.get()->dismiss();
+                                                           if (const auto current = vui::state::read(selection);
+                                                               current && !current->value()->active())
+                                                               playlists.get()->refresh_choices();
+                                                       }
+                                                       library_selection.get()->press(rstd::move(row), gesture);
+                                                   } },
+                                                   .cancel = mat::ClickAction { [library_selection, playlists]() mutable {
+                                                       if (library_selection.get()->cancel() == LibrarySelectionOwner::Playlist)
+                                                           playlists.get()->set_pane(PlaylistPane::List);
+                                                   } },
+                                               },
+                                               .selection_sheet = {
+                                                   .show = cx::Action<void(LibrarySelectionPanel)> { [library_selection, playlists](LibrarySelectionPanel panel) mutable {
+                                                       if (panel == LibrarySelectionPanel::Add)
+                                                           playlists.get()->refresh_choices();
+                                                       library_selection.get()->show(panel);
+                                                   } },
+                                                   .hide = mat::ClickAction { [library_selection]() mutable {
+                                                       library_selection.get()->hide();
+                                                   } },
+                                                   .remove = cx::Action<void(u64)> { [library_selection](u64 serial) mutable {
+                                                       library_selection.get()->remove(serial);
+                                                   } },
+                                                   .apply = mat::ClickAction { [library_selection]() mutable {
+                                                       library_selection.get()->apply();
+                                                   } },
+                                                   .create = cx::Action<void(ref<str>)> { [library_selection](ref<str> name) mutable {
+                                                       library_selection.get()->create(name);
+                                                   } },
+                                                   .add = cx::Action<void(i64)> { [library_selection](i64 id) mutable {
+                                                       library_selection.get()->add(id);
+                                                   } },
+                                               },
+                                               .discard_selection = mat::ClickAction { [library_selection]() mutable {
+                                                   (void)library_selection.get()->cancel();
+                                               } },
+                                           },
+                                           DiscoverRouteInputs {
+                                               .page = discover_inputs(discover, remote.value(), plugin_translations.value(), scale.value(), &thumbnails, discover_details, acquisition, installations.value(), discover_tweak_prefs.value(), open_manage, on_discover_copy, manage_state.value(), invoke_remote_action, select_browser_helper),
+                                               .artist_page = discover_inputs(artist_feed, artist_results.value(), plugin_translations.value(), scale.value(), &thumbnails, artist_details, acquisition, installations.value(), discover_tweak_prefs.value(), open_manage, on_discover_copy, manage_state.value(), invoke_remote_action, select_browser_helper),
+                                               .tweak_scope = discover_scope.value(),
+                                               .artist_tweak_scope = artist_scope.value(),
+                                               .tweak_preferences = discover_tweak_prefs.value(),
+                                               .translations = plugin_translations.value(),
+                                               .set_badge_visibility = set_discover_badge_visibility,
+                                               .detail = remote_details.value(),
+                                               .artist_detail = artist_item.value(),
+                                               .artist = active_artist.get()->value(),
+                                               .artist_active = artist_active.value(),
+                                               .detail_actions = {
+                                                   .close = cx::Action<void()> { [discover_details]() mutable {
+                                                       discover_details.get()->dismiss();
+                                                   } },
+                                                   .open_artist = open_artist,
+                                                   .open_link = open_link,
+                                               },
+                                               .artist_detail_actions = {
+                                                   .close = cx::Action<void()> { [artist_details]() mutable {
+                                                       artist_details.get()->dismiss();
+                                                   } },
+                                                   .open_artist = cx::Action<void(DiscoverArtist::Ptr)> { [](DiscoverArtist::Ptr) {} },
+                                                   .open_link = open_link,
+                                               },
+                                               .close_artist = close_artist,
+                                               .set_visible = cx::Action<void(bool)> { [discover, discover_details, close_artist](bool visible) mutable {
+                                                   if (!visible) {
+                                                       close_artist();
+                                                       discover_details.get()->dismiss();
+                                                   }
+                                                   discover.get()->set_visible(visible);
+                                               } },
+                                               .acquisition = acquisition_state.value(),
+                                               .submit_acquisition = submit_acquisition,
+                                               .management = manage_state.value(),
+                                               .manage_actions = {
+                                                   .close = mat::ClickAction { [manage]() mutable {
+                                                       manage.get()->close_page();
+                                                   } },
+                                                   .refresh_helpers = mat::ClickAction { [discover]() mutable {
+                                                       discover.get()->refresh_availability(true);
+                                                   } },
+                                                   .cancel_login = mat::ClickAction { [manage]() mutable {
+                                                       manage.get()->cancel_login();
+                                                   } },
+                                                   .edit = cx::Action<void(ref<str>, ref<str>)> { [manage](ref<str> key, ref<str> value) mutable {
+                                                       manage.get()->edit(key, value);
+                                                   } },
+                                                   .invoke = invoke_remote_action,
+                                                   .open_link = open_link,
+                                                   .browser_preferences = discover_tweak_prefs.value(),
+                                                   .select_browser_helper = select_browser_helper,
+                                               },
+                                               .refresh_artist_helpers = mat::ClickAction { [artist_feed]() mutable {
+                                                   artist_feed.get()->refresh_availability(true);
+                                               } },
+                                           },
+                                           {
+                                               .targets = targets.value(),
+                                               .commands = display_command_state.value(),
+                                               .refresh = mat::ClickAction { [display_commands]() mutable {
+                                                   display_commands.get()->refresh();
+                                               } },
+                                               .rename = cx::Action<void(u64, String, bool)> { [display_commands](u64 id, String name, bool clear) mutable {
+                                                   display_commands.get()->rename(id, rstd::move(name), clear);
+                                               } },
+                                               .pause = cx::Action<void(u64, bool)> { [display_commands](u64 id, bool value) mutable {
+                                                   display_commands.get()->pause(id, value);
+                                               } },
+                                               .open_link = open_link,
+                                               .canvas_commands = canvas_command_state.value(),
+                                               .canvas_submit = cx::Action<u64(CanvasIntent)> { [canvas_commands](CanvasIntent intent) mutable {
+                                                   return canvas_commands.get()->submit(rstd::move(intent));
+                                               } },
+                                               .edit_display_layout = cx::Action<void(u64, TargetLayoutEdit)> { [target_layout_commands, latest = targets.value()](u64 id, TargetLayoutEdit edit) mutable {
+                                                   if (auto topology = vui::state::read(latest))
+                                                       if (const auto *display = topology->value()->find_display(id);
+                                                           display && display->canvas_id.is_empty())
+                                                           target_layout_commands.get()->edit_display(id, edit);
+                                               } },
+                                               .edit_canvas_layout = cx::Action<void(String, TargetLayoutEdit)> { [target_layout_commands, latest = targets.value()](String id, TargetLayoutEdit edit) mutable {
+                                                   if (auto topology = vui::state::read(latest); topology && topology->value()->find_canvas(id.as_str()))
+                                                       target_layout_commands.get()->edit_canvas(rstd::move(id), edit);
+                                               } },
+                                               .layout_commands = target_layout_state.value(),
+                                           },
+                                           StatusPageInputs {
+                                               .state = diagnostics_state.value(),
+                                               .daemon = daemon.value(),
+                                               .registry = renderer_plugins.value(),
+                                               .translations = plugin_translations.value(),
+                                               .refresh = mat::ClickAction { [diagnostics]() mutable {
+                                                   diagnostics.get()->refresh();
+                                               } },
+                                               .log_refresh = mat::ClickAction { [diagnostics]() mutable {
+                                                   diagnostics.get()->refresh_log();
+                                               } },
+                                               .open_logs = no_page_action,
+                                               .open_plugins = no_page_action,
+                                               .open_settings = no_page_action,
+                                               .open_about = no_page_action,
+                                               .quit_daemon = mat::ClickAction { [backend = &connection] {
+                                                   backend->quit();
+                                               } },
+                                               .toggle = cx::Action<void(StatusGlobalAction, bool)> { [diagnostics](StatusGlobalAction action, bool value) mutable {
+                                                   diagnostics.get()->toggle(action, value);
+                                               } },
+                                               .confirm_kill = cx::Action<void(StatusKillTarget)> { [](StatusKillTarget) {} },
+                                               .kill = cx::Action<void(ref<str>)> { [diagnostics](ref<str> id) mutable {
+                                                   diagnostics.get()->kill(id);
+                                               } },
+                                               .copied = cx::Action<void()> { [signal_copy]() mutable {
+                                                   signal_copy(CopyFeedback::Shared);
+                                               } },
+                                               .open_component_settings = cx::Action<void(ref<str>)> { [plugin_settings, registry = renderer_plugins.value()](ref<str> name) mutable {
+                                                   if (const auto snapshot = vui::state::read(registry))
+                                                       if (auto schema = snapshot->value()->component_settings(name))
+                                                           plugin_settings.get()->open(rstd::move(schema).unwrap());
+                                               } },
+                                               .can_open_component_settings = true,
+                                           },
+                                           {
+                                               .state = playlist_state.value(),
+                                               .step = cx::Action<void(int)> { [playlists](int delta) mutable {
+                                                   playlists.get()->step(delta);
+                                               } },
+                                               .set_pane = cx::Action<void(PlaylistPane)> { [playlists](PlaylistPane pane) mutable {
+                                                   playlists.get()->set_pane(pane);
+                                               } },
+                                               .actions = {
+                                                   .close = mat::ClickAction { [playlists]() mutable {
+                                                       playlists.get()->set_pane(PlaylistPane::Closed);
+                                                   } },
+                                                   .open_hidden = mat::ClickAction { [playlists]() mutable {
+                                                       playlists.get()->set_pane(PlaylistPane::Hidden);
+                                                   } },
+                                                   .back_to_list = mat::ClickAction { [playlists]() mutable {
+                                                       playlists.get()->set_pane(PlaylistPane::List);
+                                                   } },
+                                                   .choose_all = mat::ClickAction { [playlists]() mutable {
+                                                       playlists.get()->choose_all();
+                                                   } },
+                                                   .choose_target = cx::Action<void(ref<str>)> { [playlists](ref<str> key) mutable {
+                                                       playlists.get()->choose_target(key);
+                                                   } },
+                                                   .toggle = cx::Action<void(i64)> { [playlists](i64 id) mutable {
+                                                       playlists.get()->toggle(id);
+                                                   } },
+                                                   .create = cx::Action<void(ref<str>)> { [playlists](ref<str> title) mutable {
+                                                       playlists.get()->create(title, u32(300));
+                                                   } },
+                                                   .remove = cx::Action<void(i64)> { [playlists](i64 id) mutable {
+                                                       playlists.get()->remove(id);
+                                                   } },
+                                                   .refresh_hidden = mat::ClickAction { [playlists]() mutable {
+                                                       playlists.get()->refresh_hidden();
+                                                   } },
+                                                   .more_hidden = mat::ClickAction { [playlists]() mutable {
+                                                       playlists.get()->more_hidden();
+                                                   } },
+                                                   .unhide = cx::Action<void(ref<str>)> { [playlists](ref<str> id) mutable {
+                                                       playlists.get()->unhide(id);
+                                                   } },
+                                                   .edit = cx::Action<void(i64, bool)> { [playlists, playlist_editor, options_feed, &connection](i64 id, bool smart) mutable {
+                                                       if (id <= i64())
+                                                           return;
+                                                       playlists.get()->set_pane(PlaylistPane::Closed);
+                                                       if (smart)
+                                                           options_feed.get()->refresh(connection.ready_session());
+                                                       playlist_editor.get()->open(id, smart);
+                                                   } },
+                                                   .edit_wallpapers = cx::Action<void(i64)> { [playlists, library_selection, detail](i64 id) mutable {
+                                                       if (id <= i64())
+                                                           return;
+                                                       detail.get()->dismiss();
+                                                       playlists.get()->set_pane(PlaylistPane::Closed);
+                                                       library_selection.get()->begin_playlist(id);
+                                                   } },
+                                                   .create_smart = cx::Action<void(ref<str>)> { [playlists, playlist_editor, options_feed, &connection](ref<str> name) mutable {
+                                                       playlists.get()->set_pane(PlaylistPane::Closed);
+                                                       options_feed.get()->refresh(connection.ready_session());
+                                                       playlist_editor.get()->open_smart(name);
+                                                   } },
+                                               },
+                                               .editor = playlist_edit_state.value(),
+                                               .editor_actions = {
+                                                   .close = mat::ClickAction { [playlist_editor]() mutable {
+                                                       playlist_editor.get()->close_page();
+                                                   } },
+                                                   .save = cx::Action<void(PlaylistEditDraft)> { [playlist_editor](PlaylistEditDraft draft) mutable {
+                                                       playlist_editor.get()->save(rstd::move(draft));
+                                                   } },
+                                                   .preview = cx::Action<void(PlaylistSmartSelection)> { [playlist_editor](PlaylistSmartSelection selection) mutable {
+                                                       playlist_editor.get()->preview(rstd::move(selection));
+                                                   } },
+                                                   .more = mat::ClickAction { [playlist_editor]() mutable {
+                                                       playlist_editor.get()->more();
+                                                   } },
+                                               },
+                                           },
+                                           {
+                                               .page = {
+                                                   .state = plugins_state.value(),
+                                                   .translations = plugin_translations.value(),
+                                                   .check_updates = mat::ClickAction { [plugins]() mutable {
+                                                       plugins.get()->check_updates();
+                                                   } },
+                                                   .pick_zip = mat::ClickAction { [file_picker, language = language.value()]() mutable {
+                                                       auto locale = vui::state::read(language);
+                                                       if (!locale)
+                                                           return;
+                                                       auto words = l10n::plugins::messages(locale->value().message_locale.as_str());
+                                                       (void)file_picker.get()->start({ words.choose_package(),
+                                                                                        words.package_filter(),
+                                                                                        "*.[zZ][iI][pP]"_Str,
+                                                                                        words.all_filter() });
+                                                   } },
+                                                   .confirm_install = mat::ClickAction { [plugins]() mutable {
+                                                       plugins.get()->confirm_install();
+                                                   } },
+                                                   .dismiss_inspect = mat::ClickAction { [plugins]() mutable {
+                                                       plugins.get()->dismiss_inspect();
+                                                   } },
+                                                   .remove = cx::Action<void(ref<str>)> { [plugins](ref<str> id) mutable {
+                                                       plugins.get()->remove(id);
+                                                   } },
+                                                   .install_update = cx::Action<void(ref<str>)> { [plugins](ref<str> id) mutable {
+                                                       plugins.get()->install_update(id);
+                                                   } },
+                                                   .can_pick_zip = true,
+                                               },
+                                               .picking_file = picking_file.value(),
+                                               .refresh = mat::ClickAction { [plugins]() mutable {
+                                                   plugins.get()->refresh();
+                                               } },
+                                               .close = mat::ClickAction { [plugins, file_picker]() mutable {
+                                                   file_picker.get()->cancel();
+                                                   plugins.get()->dismiss_inspect();
+                                               } },
+                                               .settings = {
+                                                   .state = plugin_settings_state.value(),
+                                                   .translations = plugin_translations.value(),
+                                                   .status = diagnostics_state.value(),
+                                                   .edit = cx::Action<void(ref<str>, String)> { [plugin_settings](ref<str> key, String value) mutable {
+                                                       plugin_settings.get()->edit(key, rstd::move(value));
+                                                   } },
+                                                   .reset = mat::ClickAction { [plugin_settings]() mutable {
+                                                       plugin_settings.get()->reset();
+                                                   } },
+                                                   .apply = mat::ClickAction { [plugin_settings, settings_feed]() mutable {
+                                                       plugin_settings.get()->apply(*settings_feed.get());
+                                                   } },
+                                               },
+                                               .close_settings = mat::ClickAction { [plugin_settings]() mutable {
+                                                   plugin_settings.get()->discard();
+                                               } },
+                                           },
+                                           appearance.value(),
+                                           language.value(),
+                                           {
+                                               .preferences = preferences.value(),
+                                               .error = preferences_error.value(),
+                                               .save = rstd::move(save_preferences),
+                                               .global = settings_state.value(),
+                                               .edit = cx::Action<void(SettingsEdit)> { [settings_feed](SettingsEdit edit) mutable {
+                                                   settings_feed.get()->edit(rstd::move(edit));
+                                               } },
+                                               .refresh = cx::Action<void()> { [settings_feed, &thumbnails]() mutable {
+                                                   settings_feed.get()->refresh();
+                                                   thumbnails.refresh_network_cache();
+                                                   thumbnails.refresh_local_cache();
+                                               } },
+                                               .flush = cx::Action<void()> { [settings_feed]() mutable {
+                                                   settings_feed.get()->flush();
+                                               } },
+                                               .refresh_playback_streams = cx::Action<void()> { [settings_feed]() mutable {
+                                                   settings_feed.get()->refresh_playback_streams();
+                                               } },
+                                               .set_autostart = cx::Action<void(bool)> { [settings_feed](bool enabled) mutable {
+                                                   settings_feed.get()->set_autostart(enabled);
+                                               } },
+                                               .open_log = cx::Action<void(ref<str>)> { [open_folder, show_error_notice](ref<str> path) {
+                                                   if (auto folder = containing_folder_path(path, true))
+                                                       open_folder(rstd::move(folder).unwrap());
+                                                   else
+                                                       show_error_notice("Invalid log directory."_str);
+                                               } },
+                                               .exclusion_targets = targets.value(),
+                                               .image_caches = image_caches.value(),
+                                               .set_image_cache = set_image_cache,
+                                               .network_cache = {
+                                                   .view = network_cache.value(),
+                                                   .clear = cx::Action<void()> { [&thumbnails] {
+                                                       thumbnails.clear_network_cache();
+                                                   } },
+                                                   .set_maximum = cx::Action<void(u32)> { [&thumbnails](u32 mib) {
+                                                       thumbnails.set_network_cache_maximum(mib);
+                                                   } },
+                                               },
+                                               .local_cache = {
+                                                   .view = local_cache.value(),
+                                                   .clear = cx::Action<void()> { [&thumbnails] {
+                                                       thumbnails.clear_local_cache();
+                                                   } },
+                                                   .set_maximum = cx::Action<void(u32)> { [&thumbnails](u32 mib) {
+                                                       thumbnails.set_local_cache_maximum(mib);
+                                                   } },
+                                               },
+                                               .quit_with_daemon = quit_with_daemon.value(),
+                                               .set_quit_with_daemon = cx::Action<void(bool)> { [&quit_with_daemon, &preferences_error](bool enabled) {
+                                                   auto saved = save_quit_with_daemon(enabled);
+                                                   if (!saved)
+                                                       (void)preferences_error.set(rstd::move(saved).unwrap_err());
+                                                   else
+                                                       (void)quit_with_daemon.set(enabled);
+                                               } },
+                                               .updates = update_state.value(),
+                                               .check_for_updates = mat::ClickAction { [&updates] {
+                                                   updates.check();
+                                               } },
+                                               .set_update_check = cx::Action<void(bool)> { [&updates, &preferences_error](bool enabled) {
+                                                   auto saved = updates.set_enabled(enabled);
+                                                   if (!saved)
+                                                       (void)preferences_error.set(rstd::move(saved).unwrap_err());
+                                                   else
+                                                       (void)preferences_error.set(String {});
+                                               } },
+                                               .single_ui_instance = single_ui_instance.value(),
+                                               .single_ui_supported = single_ui_supported,
+                                               .set_single_ui_instance = set_single_ui_instance,
+                                               .diagnostics_panel = diagnostics_panel.value(),
+                                               .set_diagnostics_panel = cx::Action<void(bool)> { [&app, &diagnostics_panel, &preferences_error](bool enabled) {
+                                                   auto saved = save_diagnostics_panel(enabled);
+                                                   if (!saved) {
+                                                       (void)preferences_error.set(rstd::move(saved).unwrap_err());
+                                                       return;
+                                                   }
+                                                   app.set_diagnostics_enabled(enabled);
+                                                   (void)diagnostics_panel.set(enabled);
+                                                   (void)preferences_error.set(String {});
+                                               } },
+                                           },
+                                           window_notices)))
             .is_err())
         return 1;
 
