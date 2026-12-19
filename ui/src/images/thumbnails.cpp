@@ -523,7 +523,11 @@ class ThumbnailStore::State {
                 .lookup = rstd::move(lookup),
                 .decode = rstd::move(decode),
                 .compress_texture = quality_ == PreviewQuality::Economy,
-                .retain_animation_gpu = Some(bool(prepared->reusable)),
+                // Keep decoded animation frames on the CPU only. Pinning every frame
+                // as its own GPU texture allocates one device memory object per frame;
+                // NVIDIA opens a /dev/nvidia0 descriptor for each and the driver fails
+                // with "Ran out of file descriptors" after ~1000 frames (#504).
+                .retain_animation_gpu = Some(false),
             });
         }
         const auto request = image_request(entry, entry.pixels_only());
