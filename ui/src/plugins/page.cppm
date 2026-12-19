@@ -464,7 +464,8 @@ export [[vui::compose]] auto plugin_manage_overlay(Size viewport, const PluginMa
                      .scrim = compact ? Some(Color { 0, 0, 0, 0 }) : None<Color>(),
                      .shape =
                          Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-                     .label = Some(rstd::move(page_title)) },
+                     .label = Some(rstd::move(page_title)),
+                     .size_motion = mat::DialogSizeMotion::Height },
         .app_bar =
             [item = rstd::move(bar)] {
                 return item;

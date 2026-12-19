@@ -297,7 +297,8 @@ export [[vui::compose]] auto about_overlay(vui::Size viewport, ref<str> daemon_v
                      .width = compact ? None<Scalar>() : Some(Scalar(448)),
                      .shape =
                          Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-                     .label = Some(about_tr::about()) },
+                     .label = Some(about_tr::about()),
+                     .size_motion = mat::DialogSizeMotion::Height },
         .app_bar =
             [item = rstd::move(bar)] {
                 return item;

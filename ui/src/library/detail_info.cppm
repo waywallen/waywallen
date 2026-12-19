@@ -133,7 +133,8 @@ auto wallpaper_info_dialog(Size window, String title, String back, Vec<cx::Eleme
                      .scrim = compact ? Some(vui::Color { 0, 0, 0, 0 }) : None<vui::Color>(),
                      .shape =
                          Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-                     .label = Some(rstd::move(title)) },
+                     .label = Some(rstd::move(title)),
+                     .size_motion = mat::DialogSizeMotion::Height },
         .app_bar =
             [item = rstd::move(bar)] {
                 return item;

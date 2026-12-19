@@ -14,16 +14,16 @@ import :settings.page_feed;
 import :settings.preferences;
 import :settings.updates;
 import :ui.byte_size;
-import :ui.window_insets;
+import :ui.page_stack;
 import :ui.text;
 import rstd;
 import vui;
 import vui.material3;
-import vui.material3.adaptive;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using rstd::cmp::min;
+using rstd::rc::make_rc;
 using vui::Alignment;
 using vui::Color;
 using vui::Scalar;
@@ -813,45 +813,56 @@ template <class View>
     return cx::column({ .gap = 2 }, rstd::move(rows)).align_x(Alignment::Stretch);
 }
 
-} // namespace
+[[vui::compose]]
+auto settings_title(SettingsPage page) -> String {
+    switch (page) {
+    case SettingsPage::Main:
+        return tr::settings();
+    case SettingsPage::Windows:
+        return tr::pref_excluded_windows();
+    case SettingsPage::Playback:
+        return tr::pref_excluded_playback_streams();
+    }
+    return {};
+}
 
-auto settings_overlay(Size viewport, const SettingsOverlayInputs &inputs,
-                      cx::Action<void()> close, bool standalone_about,
-                      ref<str> daemon_version) -> cx::Element {
-    if (standalone_about)
-        return about_overlay(viewport, daemon_version, inputs.updates, inputs.check_for_updates, close);
+[[vui::compose]]
+auto settings_page(PageStackLayout layout, const SettingsOverlayInputs &inputs, SettingsPage page,
+                   cx::State<SettingsPage> navigation, cx::State<bool> reset_open, mat::ClickAction back) -> cx::Element {
     const auto theme = mat::current_theme();
-    const auto compact = viewport.width < mat::adaptive::MediumWidthLowerBound;
-    const auto reset_open = cx::state(false);
-    const auto navigation = cx::state(SettingsPage::Main);
-    const auto current = navigation.get();
-    const auto page_key = cx::Key { current == SettingsPage::Windows ? "excluded-windows-scroll"_str : current == SettingsPage::Playback ? "excluded-playback-streams-scroll"_str
-                                                                                                                                         : "settings-scroll"_str };
-    const auto scrolled = cx::state(page_key, false);
-    const auto title = current == SettingsPage::Windows ? tr::pref_excluded_windows() : current == SettingsPage::Playback ? tr::pref_excluded_playback_streams()
-                                                                                                                          : tr::settings();
-    const auto request_back = mat::ClickAction { [close, inputs, current, navigation] {
-        inputs.flush();
-        if (current != SettingsPage::Main)
-            (void)navigation.set(SettingsPage::Main);
-        else
-            close();
-    } };
-    mat::TopAppBarArgs bar { .title = title.clone(),
-                             .navigation = Some(
-                                 mat::ButtonSlot { [request_back](const mat::ButtonContentScope &) {
-                                     return mat::icon_button({
-                                         .label = tr::back(),
-                                         .on_click = request_back,
-                                         .content = icons::slot(icons::arrow_back()),
-                                     });
-                                 } }) };
-    auto prefs = cx::read(inputs.preferences);
-    const auto settings = cx::read(inputs.global);
-    auto error = cx::read(inputs.error);
-    if (error.is_empty())
-        error = settings->error.clone();
-    if (current == SettingsPage::Main)
+    const auto scrolled = cx::state(false);
+    const auto scroll_ref = cx::node();
+    const auto scroll = cx::remember([] {
+        return mat::TopAppBarScrollState {};
+    });
+    mat::TopAppBarArgs bar {
+        .title = settings_title(page),
+        .options = { .overlap_fraction = scrolled.get() ? Scalar(1) : Scalar(0),
+                     .container_color = Some(Color(theme.colors.surface)) },
+        .navigation = Some(mat::ButtonSlot { [back](const mat::ButtonContentScope &) {
+            return mat::icon_button({
+                .label = tr::back(),
+                .on_click = back,
+                .content = icons::slot(icons::arrow_back()),
+            });
+        } }),
+    };
+    cx::Element content;
+    const bool narrow = layout.width() < 420;
+    if (page == SettingsPage::Windows) {
+        content = window_exclusions_content(inputs.global, inputs.exclusion_targets, inputs.edit, narrow);
+    } else if (page == SettingsPage::Playback) {
+        content = playback_exclusions_content(inputs.global, inputs.edit, inputs.refresh_playback_streams, narrow);
+    } else {
+        const auto settings = cx::read(inputs.global);
+        const auto prefs = cx::read(inputs.preferences);
+        auto error = cx::read(inputs.error);
+        if (error.is_empty())
+            error = settings->error.clone();
+        auto items = cx::elements({ settings_body(inputs, prefs, settings.clone(), theme, min(Scalar(480), layout.width()), navigation) });
+        if (!error.is_empty())
+            items.push(wrapped_text(rstd::move(error), Role::BodyMedium, theme.colors.error));
+        content = cx::column(rstd::move(items));
         bar.actions = Some(mat::ButtonSlot {
             [reset_open, enabled = settings->loaded](const mat::ButtonContentScope &) {
                 return mat::icon_button({
@@ -868,88 +879,73 @@ auto settings_overlay(Size viewport, const SettingsOverlayInputs &inputs,
                     } },
                 });
             } });
-    auto body = mat::combo_box_host({
-        .content = cx::Content { [inputs,
-                                  settings = settings.clone(),
-                                  prefs = rstd::move(prefs),
-                                  theme,
-                                  compact,
-                                  viewport,
-                                  current,
-                                  navigation,
-                                  error = rstd::move(error),
-                                  page_key,
-                                  scrolled] [[vui::compose]] {
-            const auto page = cx::group(page_key);
-            const auto scroll_ref = cx::node();
-            const auto scroll = *cx::require(cx::remember_ref<mat::TopAppBarScrollState>([] {
-                                                 return mat::TopAppBarScrollState {};
-                                             }).get());
-            cx::Element content;
-            const bool narrow = viewport.width < 420;
-            if (current == SettingsPage::Windows) {
-                content = window_exclusions_content(inputs.global, inputs.exclusion_targets, inputs.edit, narrow);
-            } else if (current == SettingsPage::Playback) {
-                content = playback_exclusions_content(inputs.global, inputs.edit, inputs.refresh_playback_streams, narrow);
-            } else {
-                auto items = cx::elements({ settings_body(inputs, prefs, settings.clone(), theme, min(Scalar(480), viewport.width), navigation) });
-                if (!error.is_empty())
-                    items.push(wrapped_text(error.clone(), Role::BodyMedium, theme.colors.error));
-                content = cx::column(rstd::move(items));
-            }
-            auto panel = cx::column({ .modifier = cx::Modifier {}.padding(vui::Insets { 16, 0, 16, 0 }),
-                                      .horizontal = Some(Alignment::Stretch) },
-                                    { rstd::move(content) });
-            auto view = cx::scroll_view(rstd::move(panel).align_x(Alignment::Stretch),
-                                        { .motion = { .enabled = true, .synchronous_drag = true },
-                                          .viewport_layout = { .fit_width = true, .fit_height = !compact && current == SettingsPage::Main } })
-                            .reference(scroll_ref);
-            return mat::with_top_app_bar_scroll(
-                       {
-                           .scroll_view = scroll_ref,
-                           .state = scroll,
-                           .on_change = mat::ClickAction { [scrolled, scroll] {
-                               (void)scrolled.set(scroll.progress().overlap_fraction > 0);
-                           } },
-                           .options = { .overlap_distance = 0 },
-                           .content = mat::interactive_scrollbar(
-                               { .viewport = rstd::move(view), .scroll = scroll_ref }),
-                       })
-                .key(page_key);
+    }
+    auto panel = cx::column({ .modifier = cx::Modifier {}.padding(vui::Insets { 16, 0, 16, 0 }),
+                              .horizontal = Some(Alignment::Stretch) },
+                            { rstd::move(content) });
+    auto view = cx::scroll_view(rstd::move(panel).align_x(Alignment::Stretch),
+                                { .motion = { .enabled = true, .synchronous_drag = true },
+                                  .viewport_layout = { .fit_width = true, .fit_height = !layout.compact() } })
+                    .reference(scroll_ref);
+    auto body = mat::with_top_app_bar_scroll({
+        .scroll_view = scroll_ref,
+        .state = scroll,
+        .on_change = mat::ClickAction { [scrolled, scroll] {
+            (void)scrolled.set(scroll.progress().overlap_fraction > 0);
         } },
+        .options = { .overlap_distance = 0 },
+        .content = mat::interactive_scrollbar({ .viewport = rstd::move(view), .scroll = scroll_ref }),
     });
-    bar.options = { .overlap_fraction = scrolled.get() ? Scalar(1) : Scalar(0),
-                    .container_color = Some(Color(theme.colors.surface)) };
-    auto header = mat::top_app_bar(rstd::move(bar));
-    auto page = window_page_dialog({
-        .on_dismiss_request =
-            cx::Action<void(vui::PopupCloseReason)> {
-                [request_back, inputs, close](vui::PopupCloseReason reason) {
-                    if (reason == vui::PopupCloseReason::Escape)
-                        request_back();
-                    else {
-                        inputs.flush();
-                        close();
-                    }
-                } },
-        .options = { .presentation = compact ? mat::PageDialogPresentation::FillContent
-                                             : mat::PageDialogPresentation::Centered,
-                     .modal = !compact,
-                     .content_insets = { 0, 0, 0, 12 },
-                     .width = compact ? None<Scalar>() : Some(Scalar(480)),
-                     .max_height = compact ? None<Scalar>() : Some(viewport.height * .8f),
-                     .scrim = compact ? Some(Color { 0, 0, 0, 0 }) : None<Color>(),
-                     .shape =
-                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-                     .label = Some(title.clone()) },
-        .app_bar =
-            [item = rstd::move(header)] {
-                return item;
-            },
-        .content =
-            [item = rstd::move(body)] {
-                return item;
-            },
+    return mat::page_dialog_destination(mat::top_app_bar(rstd::move(bar)), rstd::move(body), layout.size_motion());
+}
+
+} // namespace
+
+auto settings_overlay(Size viewport, const SettingsOverlayInputs &inputs,
+                      cx::Action<void()> close, bool standalone_about,
+                      ref<str> daemon_version) -> cx::Element {
+    if (standalone_about)
+        return about_overlay(viewport, daemon_version, inputs.updates, inputs.check_for_updates, close);
+    const PageStackLayout layout { viewport };
+    const auto reset_open = cx::state(false);
+    const auto navigation = cx::state(SettingsPage::Main);
+    const auto current = navigation.get();
+    const auto close_settings = mat::ClickAction { [close, flush = inputs.flush] {
+        flush();
+        close();
+    } };
+    const auto back = mat::ClickAction { [navigation, flush = inputs.flush] {
+        flush();
+        (void)navigation.set(SettingsPage::Main);
+    } };
+    const auto main_id = cx::remember([] {
+        return vui::new_page_id();
+    });
+    auto pages = make_rc<Vec<cx::PageEntry>>();
+    pages.get()->push({ main_id, cx::Content { [layout, inputs, navigation, reset_open, close_settings] [[vui::compose]] {
+                            return settings_page(layout, inputs, SettingsPage::Main, navigation, reset_open, close_settings);
+                        } },
+                        cx::PageRetention::KeepMounted });
+    if (current != SettingsPage::Main) {
+        const auto page_id = cx::remember({ current }, [] {
+            return vui::new_page_id();
+        });
+        pages.get()->push({ page_id, cx::Content { [layout, inputs, current, navigation, reset_open, back] [[vui::compose]] {
+                                return settings_page(layout, inputs, current, navigation, reset_open, back);
+                            } } });
+    }
+    auto page = page_stack_dialog({
+        .layout = layout,
+        .title = settings_title(current),
+        .content_insets = { 0, 0, 0, 12 },
+        .stack = { pages.to_const(), {} },
+        .on_back = back,
+        .on_dismiss_request = cx::Action<void(vui::PopupCloseReason)> { [current, back, close_settings](vui::PopupCloseReason reason) {
+            if (reason == vui::PopupCloseReason::Escape && current != SettingsPage::Main)
+                back();
+            else
+                close_settings();
+        } },
     });
     Vec<cx::Element> overlays;
     if (reset_open.get()) {

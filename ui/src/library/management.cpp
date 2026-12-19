@@ -6,12 +6,11 @@ import :l10n.library;
 import :library.filter_settings;
 import :icons.slots;
 import :library.management_state;
-import :ui.window_insets;
+import :ui.page_stack;
 import :ui.text;
 import rstd;
 import vui;
 import vui.material3;
-import vui.material3.adaptive;
 import waywallen.control;
 
 using namespace rstd::prelude;
@@ -274,7 +273,7 @@ void watch_list_receipt(const LibraryManagementInputs &inputs, Operation operati
 }
 
 [[vui::compose]]
-auto manager_page(const LibraryManagementInputs &inputs, cx::State<Route> route, mat::ClickAction close, bool compact)
+auto manager_page(const LibraryManagementInputs &inputs, cx::State<Route> route, mat::ClickAction close, PageStackLayout layout)
     -> cx::Element {
     const auto &view = cx::read(inputs.snapshot);
     const bool detect_enabled = view->connected && !view->busy(Operation::AutoDetect);
@@ -295,11 +294,9 @@ auto manager_page(const LibraryManagementInputs &inputs, cx::State<Route> route,
     } };
     watch_list_receipt(inputs, Operation::AutoDetect);
     watch_list_receipt(inputs, Operation::Remove);
-    return cx::column({
-                          header(words::manage_title(), close, Some(rstd::move(toolbar))),
-                          manager_rows(inputs, route, compact),
-                      })
-        .align_x(Alignment::Stretch);
+    return mat::page_dialog_destination(header(words::manage_title(), close, Some(rstd::move(toolbar))),
+                                        manager_rows(inputs, route, layout.compact()),
+                                        layout.size_motion());
 }
 
 auto setting_value(const Draft &state, const LibraryManagementSetting &setting) -> ref<str> {
@@ -591,8 +588,7 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
 } // namespace
 
 auto library_management_dialog(vui::Size window, const LibraryManagementInputs &inputs, mat::ClickAction close) -> cx::Element {
-    const auto theme = mat::current_theme();
-    const auto compact = window.width < mat::adaptive::MediumWidthLowerBound;
+    const PageStackLayout layout { window };
     auto route = cx::state(Route {});
     const auto &next = route.get();
     auto back = mat::ClickAction { [route] {
@@ -602,8 +598,8 @@ auto library_management_dialog(vui::Size window, const LibraryManagementInputs &
                                              return vui::new_page_id();
                                          }).get());
     auto pages = make_rc<Vec<cx::PageEntry>>();
-    pages.get()->push({ manager_id, cx::Content { [inputs, route, close, compact] [[vui::compose]] {
-                            return manager_page(inputs, route, close, compact);
+    pages.get()->push({ manager_id, cx::Content { [inputs, route, close, layout] [[vui::compose]] {
+                            return manager_page(inputs, route, close, layout);
                         } },
                         cx::PageRetention::KeepMounted });
     if (next.adding || next.editing) {
@@ -611,45 +607,21 @@ auto library_management_dialog(vui::Size window, const LibraryManagementInputs &
                                               return vui::new_page_id();
                                           }).get());
         pages.get()->push(
-            { page_id, cx::Content { [inputs, next, back, close, compact] [[vui::compose]] {
-                  return cx::column(
-                             {
-                                 header(next.adding ? words::manage_add_title() : words::manage_edit_title(), back),
-                                 form_fields(inputs, compact, next.adding ? close : back, next.editing),
-                             })
-                      .align_x(Alignment::Stretch);
+            { page_id, cx::Content { [inputs, next, back, close, layout] [[vui::compose]] {
+                  return mat::page_dialog_destination(
+                      header(next.adding ? words::manage_add_title() : words::manage_edit_title(), back),
+                      form_fields(inputs, layout.compact(), next.adding ? close : back, next.editing),
+                      layout.size_motion());
               } } });
     }
-    auto content = mat::combo_box_host({
-        .content = cx::Content { [pages = pages.to_const(), back] [[vui::compose]] {
-            return mat::tooltip_host({
-                .content = cx::Content { [pages, back] [[vui::compose]] {
-                    return cx::nav_display({ pages, {} },
-                                           cx::PopAction { [back](const cx::PopRequest &) {
-                                               back();
-                                               return cx::PopDecision::Accepted;
-                                           } });
-                } },
-            });
+    return page_stack_dialog({
+        .layout = layout,
+        .title = words::manage_title(),
+        .stack = { pages.to_const(), {} },
+        .on_back = back,
+        .on_dismiss_request = cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+            close();
         } },
-    });
-    return window_page_dialog({
-        .on_dismiss_request =
-            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
-                close();
-            } },
-        .options = { .presentation = compact ? mat::PageDialogPresentation::FillContent
-                                             : mat::PageDialogPresentation::Centered,
-                     .modal = !compact,
-                     .width = compact ? None<Scalar>() : Some(Scalar(480)),
-                     .max_height = compact ? None<Scalar>() : Some(Scalar(window.height * .8)),
-                     .shape =
-                         Some(mat::ShapeSpec(compact ? theme.shapes.none : theme.shapes.large)),
-                     .label = Some(words::manage_title()) },
-        .content =
-            [item = rstd::move(content)] {
-                return item;
-            },
     });
 }
 } // namespace waywallen::vui_ui
