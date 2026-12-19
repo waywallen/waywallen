@@ -1,10 +1,15 @@
 <release version="0.7.2" date="2026-12-19">
   <description>
+    <p>NVIDIA GPU fix:</p>
+    <ul>
+      <li>Prevent animated wallpaper previews from exhausting file descriptors and freezing the interface. #504</li>
+    </ul>
     <p>Added:</p>
     <ul>
       <li>Choose a local image for a scene texture in wallpaper properties. #506 by @ZiadAbdelati</li>
       <li>Customize individual theme colors for light and dark mode in $XDG_CONFIG_HOME/waywallen-vui/colors.conf. #501 by @wehrwolfmann</li>
       <li>Play, pause or skip tracks in your media player from compatible wallpapers.</li>
+      <li>Show images embedded as Base64 data URLs in wallpaper properties.</li>
     </ul>
     <p>Improved:</p>
     <ul>
@@ -12,6 +17,9 @@
       <li>Reuse cached video thumbnails when browsing the wallpaper library.</li>
       <li>Expose wallpaper badges, selection state and the current sort and source choices to screen readers. #511 by @wehrwolfmann</li>
       <li>Keep the installed plugin intact if an update fails or is interrupted. #485 by @Matt-qwq</li>
+      <li>Save the folder, name and settings together in the Edit library dialog.</li>
+      <li>Resize the Settings and library management dialogs smoothly as you switch pages.</li>
+      <li>Use the same JPEG encoder for image and video thumbnails.</li>
     </ul>
     <p>Translations:</p>
     <ul>
@@ -27,6 +35,8 @@
       <li>Use the bundled Waywallen icon for the application window. #496 by @Matt-qwq</li>
       <li>Use AppRun at login so renderers can load their libraries when running an extracted AppImage. #495 by @guilhermemcr1</li>
       <li>Fix a Clang 23 crash when building the interface. #499 by @wehrwolfmann</li>
+      <li>Keep images within the width of the wallpaper description panel.</li>
+      <li>Truncate long labels and selected values to fit inside drop-down lists.</li>
     </ul>
   </description>
 </release>

@@ -101,9 +101,9 @@ dependencies = [
 
 [[packages]]
 name = "liffto"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "e4a05614c7f8af3d277fefb7f56c4c16dc6c2110a661b9b406c457d40bd17b20"
+checksum = "70fb4e3d7868316c0236ab3d00924fcb5824bcbf56e52740642ae8e93c6d28a4"
 dependencies = [
   "rstd-alloc",
   "rstd-core",
@@ -168,9 +168,9 @@ dependencies = [
 
 [[packages]]
 name = "lijpeg"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://registry.litocpp.org/"
-checksum = "4a21d31149fd16c3987571dc94ed9907a1aa0760504d933aef3faf53882244dd"
+checksum = "9c716631c05cb81cc22b38e610f18aa2c537927fe9512b4e1bc2ffe56f46646f"
 dependencies = [
   "licolor",
   "licompto",
@@ -477,11 +477,12 @@ dependencies = [
 
 [[packages]]
 name = "veccss"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://registry.litocpp.org/"
-checksum = "cc74eadca5f086316da4bf1a4ab791c0cb98be3048f27311bd22fcbe5b087cb7"
+checksum = "583f0f95d3e0849bbe95c95d0555310fbe7efabbdd89cd5f16b64d0906d85cc4"
 dependencies = [
   "licolor",
+  "liunicode",
   "rstd-parse",
   "rstd-std",
 ]
@@ -559,9 +560,9 @@ dependencies = [
 
 [[packages]]
 name = "vrento"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://registry.litocpp.org/"
-checksum = "42018990740ef39a8b468cc401625a56a0571798a9e4c136c7813ed6e17d9d1b"
+checksum = "dba7290a7bd3f4afad78514bdf3dd12b83bd4708589c2fc89ca7367ccb86082f"
 dependencies = [
   "ligraph",
   "lito-spirv",
@@ -574,9 +575,9 @@ dependencies = [
 
 [[packages]]
 name = "vui"
-version = "0.1.4"
+version = "0.1.6"
 source = "registry+https://registry.litocpp.org/"
-checksum = "32e0872141afa8637844140395b5defb94ff94a0fa6252e3169702c29a1aa1db"
+checksum = "6e2eb9265291dc1da061b8c88664bbf280f7661614caf5dc6d5d69ed0611e70b"
 dependencies = [
   "licolor",
   "licrypto",
@@ -600,18 +601,18 @@ dependencies = [
 
 [[packages]]
 name = "vui-compose-metadata"
-version = "0.1.4"
+version = "0.1.6"
 source = "registry+https://registry.litocpp.org/"
-checksum = "4d1aadfecfc9de0354be68718960de149cf1fa1c4f71d65b38e549c1431b1258"
+checksum = "fe2a1ca489806a691b0bf4a3ec5fefc784ff2e31624ec07ffb36ffc027047e73"
 dependencies = [
   "bindgento",
 ]
 
 [[packages]]
 name = "vui-compose-plugin"
-version = "0.1.4"
+version = "0.1.6"
 source = "registry+https://registry.litocpp.org/"
-checksum = "c011d3f93f74dcc89ff952cf2b028f9b8c396fd24a27e2a3d5c122f01c33c298"
+checksum = "e488cf8c910e492b5cc056b756557116e5ce6b8df6f0db1f9887da635a958e13"
 dependencies = [
   "bindgento",
   "vui-compose-metadata",
@@ -619,9 +620,9 @@ dependencies = [
 
 [[packages]]
 name = "vui-host"
-version = "0.1.4"
+version = "0.1.6"
 source = "registry+https://registry.litocpp.org/"
-checksum = "bce945585f2e654e07c5c42044cd2449c15471aeb6c8d2d71075a912c4de2e85"
+checksum = "8ef7f9d5e4165c32fb5405f7e20d125912ebd91a67f404a35ca8aa3bfb49c3e5"
 dependencies = [
   "dbusto",
   "licolor",
@@ -635,8 +636,8 @@ dependencies = [
 
 [[packages]]
 name = "vui-material3"
-version = "0.1.1"
-source = "git+https://github.com/vecren/vui-material3.git#9aa1e6cda5cef8c60de05e2f10ea980860fe9581"
+version = "0.1.2"
+source = "git+https://github.com/vecren/vui-material3.git#3a27e462da5d2c3d393428ea6d62172e52eb1637"
 dependencies = [
   "licolor",
   "rstd-macro",
@@ -649,9 +650,9 @@ dependencies = [
 
 [[packages]]
 name = "vui-render"
-version = "0.1.4"
+version = "0.1.6"
 source = "registry+https://registry.litocpp.org/"
-checksum = "e73c0d9612aec8c2d90cd74b6b5cb93cec7ee3ac171f499c4bd32bb5963c96da"
+checksum = "10daaf446109c34b5ea4dfc7d1a58385e17f0d76e8ae50e3d87f8c09f1ac8911"
 dependencies = [
   "licolor",
   "lito-spirv",
@@ -664,9 +665,9 @@ dependencies = [
 
 [[packages]]
 name = "vui-tools"
-version = "0.1.4"
+version = "0.1.6"
 source = "registry+https://registry.litocpp.org/"
-checksum = "931411c4048c8dbd3b9c8651106c724b8a25621ac733d8006e3f3fa309c4594d"
+checksum = "c31e1e0e5c8a49b8f1a967b6eb0737bfc39587fb996864475b810211df94bc80"
 dependencies = [
   "bindgento",
   "rstd-argparse",
@@ -829,6 +830,7 @@ dependencies = [
 name = "waywallen-probe"
 version = "0.7.2"
 dependencies = [
+  "lijpeg",
   "luato",
   "rstd-argparse",
   "rstd-json",
@@ -868,6 +870,7 @@ dependencies = [
   "lifetchto",
   "lihttpto",
   "liimage",
+  "lijpeg",
   "lito-appimage",
   "liunicode",
   "ncrequest",

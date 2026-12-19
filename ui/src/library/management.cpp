@@ -214,8 +214,7 @@ auto manager_rows(const LibraryManagementInputs &inputs, cx::State<Route> route,
     Vec<cx::Element> rows;
     for (const auto &entry : view->libraries) {
         const auto key = cx::group(cx::Key { vui::Serial(entry->id.to_primitive()) });
-        rows.push(library_row(entry.clone(), inputs, hidden_in(hidden, entry->id), state_ready, remove_ready,
-                              remove_ready && !view->loading_sources, route));
+        rows.push(library_row(entry.clone(), inputs, hidden_in(hidden, entry->id), state_ready, remove_ready, remove_ready && !view->loading_sources, route));
     }
     if (view->initialized && browser->loaded)
         for (auto id : hidden) {
@@ -466,9 +465,7 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
     const bool enabled = !busy && view->connected;
     const bool can_submit = enabled && !path_value.text.text().trim().is_empty() &&
                             (adding ? source.is_some() : changed && !name_value.text.text().trim().is_empty());
-    const auto submit = mat::ClickAction { [inputs, ticket, restore_path, draft, operation, can_submit,
-                                            editing = editing.clone(), selected = make_rc<String>(selected.clone()),
-                                            path_view = path->value(), name_view = name->value(), source = source.clone()] {
+    const auto submit = mat::ClickAction { [inputs, ticket, restore_path, draft, operation, can_submit, editing = editing.clone(), selected = make_rc<String>(selected.clone()), path_view = path->value(), name_view = name->value(), source = source.clone()] {
         if (!can_submit)
             return;
         const auto folder = vui::state::read(path_view);
@@ -549,7 +546,9 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
         .size = mat::TextFieldSize::ExtraSmall,
     });
     auto pick = action_button(adding ? words::manage_choose_folder() : words::manage_change_folder(),
-                              icons::folder(), pick_folder, can_pick);
+                              icons::folder(),
+                              pick_folder,
+                              can_pick);
     rows.push(cx::row({ .gap = 8 }, [&](cx::RowScope &row) {
                   row.add(rstd::move(path_field).modifier(row.weight(1).then(row.align(Alignment::Center))));
                   row.add(rstd::move(pick));
