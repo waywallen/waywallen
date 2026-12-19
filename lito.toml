@@ -52,6 +52,7 @@ waywallen-bridge = { path = "bridge" }
 waywallen-control = { path = "control" }
 waywallen-xml = { path = "xml" }
 waywallen-plugin-common = { path = "plugins/common" }
+lijpeg = { version = "0.1.2" }
 rstd-cppstd = { version = "0.1.7" }
 rstd-std = { version = "0.1.7" }
 rstd-json = { version = "0.1.7" }

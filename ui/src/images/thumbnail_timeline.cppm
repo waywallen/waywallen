@@ -142,7 +142,7 @@ export auto open_local_thumbnail(ref<str> name, ThumbnailResource resource, cons
         }
     } else {
         if (resource == ThumbnailResource::Video)
-            identity.push_str("|video-v1"_str);
+            identity.push_str("|video-v2"_str);
         first = open_thumbnail_file(path->as_path(), cancel).ok();
     }
     if (!first || cancel.cancelled())

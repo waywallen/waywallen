@@ -7,12 +7,10 @@ name = "waywallen-probe"
 module = "waywallen.probe"
 
 [dependencies]
+lijpeg = { workspace = true }
 luato = { workspace = true }
 rstd-argparse = { workspace = true }
 rstd-json = { workspace = true }
 rstd-std = { workspace = true }
 wavsen = { workspace = true, default-features = false, features = ["image"] }
 waywallen-image-definition = { workspace = true }
-
-[external-dependencies.pkg-config.libjpeg]
-module = "libjpeg"

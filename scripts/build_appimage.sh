@@ -84,7 +84,7 @@ cp environment.yml "$env_file"
 printf '  - %s\n' "clang_$platform=22" "clangxx_$platform=22" clangdev=22 llvmdev=22 \
     "libstdcxx-devel_$platform=16" libstdcxx=16 \
     "sysroot_$platform=2.28" "mesa-libgbm-devel-conda-$arch=23.1.4" \
-    libharfbuzz-devel libjpeg-turbo xorg-libxi imagemagick zstd >> "$env_file"
+    libharfbuzz-devel xorg-libxi imagemagick zstd >> "$env_file"
 
 set +u
 source "$(conda info --base)/etc/profile.d/conda.sh"
