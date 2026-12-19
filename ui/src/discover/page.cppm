@@ -242,8 +242,11 @@ struct ToolbarFields {
 };
 
 [[vui::compose]]
-auto selector_chip(String label, cx::NodeRef anchor, DialogState dialog, Dialog open,
+auto selector_chip(String label, String name, cx::NodeRef anchor, DialogState dialog, Dialog open,
                    bool enabled = true) -> cx::Element {
+    // The chip shows only the current choice; screen readers get what is being chosen as the name.
+    auto semantics = name.is_empty() ? vui::SemanticsPatch {}
+                                     : vui::SemanticsPatch { .label = Some(rstd::move(name)), .value = Some(label.clone()) };
     return mat::assist_chip(
                {
                    .label = rstd::move(label),
@@ -257,7 +260,8 @@ auto selector_chip(String label, cx::NodeRef anchor, DialogState dialog, Dialog 
                        return dropdown_mark(scope.icon_size, scope.color);
                    } }),
                })
-        .reference(rstd::move(anchor));
+        .reference(rstd::move(anchor))
+        .modifier(cx::Modifier {}.then(cx::semantics(rstd::move(semantics))));
 }
 
 [[vui::compose]]
@@ -275,6 +279,7 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
     Vec<cx::Element> fields;
     if (source_anchor) {
         fields.push(selector_chip(source ? (*source)->label.clone() : tr::source(),
+                                  source ? tr::source() : String {},
                                   *source_anchor,
                                   dialog,
                                   Dialog::Sources)
@@ -282,11 +287,16 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
     }
     if (sort_anchor) {
         auto label = selection ? translations->translate(selection->group->label, locale.as_str()) : tr::sort();
-        fields.push(selector_chip(rstd::move(label), *sort_anchor, dialog, Dialog::Sort, browse)
+        fields.push(selector_chip(rstd::move(label), selection ? tr::sort() : String {}, *sort_anchor, dialog, Dialog::Sort, browse)
                         .key(cx::Key { "discover-sort"_str }));
     }
     if (choice_anchor && choice) {
-        fields.push(selector_chip(translations->translate(choice->label, locale.as_str()), *choice_anchor, dialog, Dialog::SortChoices, browse)
+        fields.push(selector_chip(translations->translate(choice->label, locale.as_str()),
+                                  translations->translate(selection->group->label, locale.as_str()),
+                                  *choice_anchor,
+                                  dialog,
+                                  Dialog::SortChoices,
+                                  browse)
                         .key(cx::Key { "discover-sort-choice"_str }));
     }
     if (search_shown) {

@@ -241,7 +241,11 @@ auto library_sort_chip(const BrowserFilterSnapshot::Ptr &browser, cx::NodeRef an
                            return icons::render(arrow, scope.icon_size, scope.color);
                        } }),
                })
-        .reference(rstd::move(anchor));
+        .reference(rstd::move(anchor))
+        .modifier(cx::Modifier {}.then(cx::semantics({
+            .label = Some(words::browse_sort()),
+            .value = Some(rstd::format("{}, {}", sort_name(shown.key), shown.ascending ? words::browse_ascending() : words::browse_descending())),
+        })));
 }
 
 export [[vui::compose]]
