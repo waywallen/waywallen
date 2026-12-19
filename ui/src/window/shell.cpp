@@ -151,23 +151,26 @@ auto detail_docks(Scalar page_width, bool compact) -> bool {
 
 struct DetailSites {
     vui::Size frame, list;
-    Scalar inset;
+    vui::Insets padding {};
     bool docked;
 
-    DetailSites(vui::Size size, bool compact, bool open)
-        : frame(size), inset(compact ? 0 : wide_page_inset), docked(open && detail_docks(size.width, compact)) {
-        list = { size.width - 2 * inset - (docked ? detail_width + detail_spacing : 0), size.height - 2 * inset };
+    DetailSites(vui::Size size, bool compact, bool open, Scalar wide_top = wide_page_inset)
+        : frame(size), docked(open && detail_docks(size.width, compact)) {
+        if (!compact)
+            padding = { wide_page_inset, wide_top, wide_page_inset, wide_page_inset };
+        list = { size.width - padding.left - padding.right - (docked ? detail_width + detail_spacing : 0),
+                 size.height - padding.top - padding.bottom };
     }
 };
 
 [[vui::compose]]
 auto detail_frame(DetailSites sites, cx::Element list, const cx::MovableContent &detail) -> cx::Element {
     const auto theme = mat::current_theme();
-    const auto radius = sites.inset == 0 ? Scalar(0) : theme.shapes.large.radii.top_left;
+    const auto radius = sites.padding.left == 0 ? Scalar(0) : theme.shapes.large.radii.top_left;
     const auto pane = [&](Scalar width) {
         return cx::Modifier {}.size(width, sites.list.height).clip(radius).background(theme.colors.surface);
     };
-    return cx::row({ .modifier = cx::Modifier {}.size(sites.frame).padding(sites.inset),
+    return cx::row({ .modifier = cx::Modifier {}.size(sites.frame).padding(sites.padding),
                      .gap = detail_spacing },
                    [&](cx::RowScope &panes) {
                        panes.add(cx::column({ .modifier = pane(sites.list.width) }, { rstd::move(list) }));
@@ -479,7 +482,8 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
             .scanning_label = words::status_scanning(),
         };
         const auto has_detail = cx::read(library.detail.detail)->row.is_some();
-        const DetailSites sites { size, compact_window, has_detail };
+        const auto top = cx::read(window_insets_local()).top > 0 ? Scalar(4) : wide_page_inset;
+        const DetailSites sites { size, compact_window, has_detail, top };
         auto content = library_page(sites.list,
                                     library.snapshot,
                                     library.search,

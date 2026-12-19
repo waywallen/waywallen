@@ -32,7 +32,6 @@ using BadgeState = vui::state::Value<rstd::sync::Arc<BadgeSettings>>;
 using Picks = Rc<const LibrarySelectionCardActions>;
 
 constexpr Scalar toolbar_inset = 16;
-constexpr Scalar toolbar_top = 4;
 constexpr Scalar toolbar_row = 48;
 constexpr Scalar toolbar_gap = 8;
 constexpr Scalar search_width = 120;
@@ -424,7 +423,7 @@ auto library_page(Size size, vui::state::Value<LibrarySnapshot::Ptr> source,
                   BadgeState badges, ThumbnailStore *images, LibraryViewOptions options,
                   Option<cx::Action<void(ref<str>)>> search_edited,
                   LibraryToolbar toolbar, Option<LibrarySelectionCardActions> selection) -> cx::Element {
-    const auto bar_height = toolbar_top + toolbar_row + (toolbar.scanning ? scan_gap + scan_indicator : 0);
+    const auto bar_height = toolbar_row + (toolbar.scanning ? scan_gap + scan_indicator : 0);
     if (size.width <= 2 * toolbar_inset || size.height <= bar_height)
         return {};
     const auto observed = cx::snapshot(source);
@@ -494,9 +493,7 @@ auto library_page(Size size, vui::state::Value<LibrarySnapshot::Ptr> source,
             }
         });
     auto header = cx::column(
-        { .modifier = cx::Modifier {}.padding(vui::Insets { 0, toolbar_top, 0, 0 }),
-          .gap = scan_gap,
-          .hit_self = false },
+        { .gap = scan_gap, .hit_self = false },
         [&](cx::ColumnScope &column) {
             column.add(rstd::move(controls));
             if (toolbar.scanning) {

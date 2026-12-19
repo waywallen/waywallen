@@ -98,7 +98,7 @@ auto playing_card(NowPlayingSnapshot::Ptr data, Index index, const NowPlayingInp
                             .hit_test_visible = false },
                           { rstd::move(preview), show_caption ? caption(item, size.width) : cx::Element {} });
     auto semantics = vui::Button::default_semantics();
-    semantics.label = title.clone();
+    semantics.label = rstd::move(title);
     constexpr vui::Color clear { 0, 0, 0, 0 };
     auto button = cx::button(rstd::move(face),
                              [show_library, open = inputs.open, wallpaper = item.wallpaper.clone()] {
@@ -106,11 +106,8 @@ auto playing_card(NowPlayingSnapshot::Ptr data, Index index, const NowPlayingInp
                                  open(wallpaper.clone());
                              },
                              { .normal = clear, .pressed = clear, .focused = clear });
-    auto link = cx::with_pointer_cursors(cx::with_semantics(rstd::move(button), rstd::move(semantics)),
-                                         { .hover = Some(vui::CursorShape::PointingHand) });
-    return rstd::move(link).modifier(mat::tooltip_trigger([title = rstd::move(title)] {
-        return mat::plain_tooltip({ .label = title.clone() });
-    }));
+    return cx::with_pointer_cursors(cx::with_semantics(rstd::move(button), rstd::move(semantics)),
+                                    { .hover = Some(vui::CursorShape::PointingHand) });
 }
 
 [[vui::compose]]
