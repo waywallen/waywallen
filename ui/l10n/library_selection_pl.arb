@@ -1,0 +1,23 @@
+{
+  "@@locale": "pl",
+  "new_playlist": "Nowa lista odtwarzania",
+  "add_playlist": "Dodaj do listy odtwarzania",
+  "name": "Nazwa",
+  "create": "Utwórz",
+  "untitled": "Bez nazwy",
+  "no_manual": "Nie znaleziono zwykłych list odtwarzania",
+  "apply": "Zastosuj",
+  "created": "Utworzono listę odtwarzania",
+  "added": "Dodano do listy odtwarzania",
+  "playlist_updated": "Zaktualizowano listę odtwarzania",
+  "hide_failed": "Nie udało się ukryć",
+  "remove_failed": "Nie udało się usunąć",
+  "create_failed": "Nie udało się utworzyć listy odtwarzania",
+  "playlist_update_failed": "Nie udało się zaktualizować listy odtwarzania",
+  "playlist_unavailable": "Lista odtwarzania jest niedostępna",
+  "trash_action": "Przenieś do kosza",
+  "download_action": "Usuń pobrane",
+  "confirm_removal": "Potwierdź usunięcie",
+  "cancel": "Anuluj",
+  "confirm": "Potwierdź"
+}

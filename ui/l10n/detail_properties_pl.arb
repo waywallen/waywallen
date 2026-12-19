@@ -1,0 +1,17 @@
+{
+  "@@locale": "pl",
+  "properties": "Właściwości",
+  "user_properties": "Właściwości użytkownika",
+  "reset_to_defaults": "Przywróć wartości domyślne",
+  "expanded": "Rozwinięte",
+  "collapsed": "Zwinięte",
+  "scheme_color": "Kolor schematu",
+  "enable_audio": "Włącz dźwięk",
+  "playback_speed": "Szybkość odtwarzania",
+  "mouse_parallax": "Paralaksa myszy",
+  "apply": "Zastosuj",
+  "choose_image": "Wybierz obraz…",
+  "image_files": "Pliki obrazów",
+  "unsupported": "({value} — jeszcze nieobsługiwane)",
+  "property_update_failed": "Nie udało się zmienić właściwości"
+}
