@@ -80,7 +80,7 @@ installed by the normal Lito flow; packaging that bundles the display backend bu
 ```bash
 cd install
 export LD_LIBRARY_PATH="$PWD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-./bin/waywallen --ui ./bin/waywallen-ui --plugin ./share/waywallen
+./bin/waywallen --ui ./bin/waywallen-ui
 ```
 
 ## Packaging
