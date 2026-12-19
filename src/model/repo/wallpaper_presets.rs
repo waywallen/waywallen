@@ -1,6 +1,8 @@
 use sea_orm::{DbErr, Select, SqlErr};
 
-use super::render_properties::{partition_user_property_overrides, write_user_property_overrides};
+use super::render_properties::{
+    is_preset_property, partition_user_property_overrides, write_user_property_overrides,
+};
 use super::*;
 use crate::catalog::properties::normalize_renderer_user_properties;
 use crate::model::entities::wallpaper_property_preset as preset;
@@ -136,7 +138,9 @@ pub async fn apply_wallpaper_preset(
 }
 
 fn decode_snapshot(raw: &str) -> serde_json::Result<HashMap<String, String>> {
-    serde_json::from_str(raw).map(normalize_renderer_user_properties)
+    let mut values = normalize_renderer_user_properties(serde_json::from_str(raw)?);
+    values.retain(|key, _| is_preset_property(key));
+    Ok(values)
 }
 
 fn validate_name(name: &str) -> Result<&str> {

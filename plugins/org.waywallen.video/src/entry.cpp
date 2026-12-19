@@ -1248,7 +1248,7 @@ int run(int argc, char** argv) {
     }
     // Video path arrives via CLI argv `--path` (already in
     // opt.video_path). Init carries only the resolved settings kv.
-    waywallen::video::PlaybackEvents playback(kv_get(init.settings, "waywallen.playback_events"));
+    waywallen::video::PlaybackEvents playback(ww_bridge_has_cap(init, "playback-events"));
     if (const char* v = kv_get(init.settings, "fps")) set_fps(host, v);
     if (const char* v = kv_get(init.settings, "loop_file")) {
         opt.loop_file = ! (std::strcmp(v, "no") == 0);

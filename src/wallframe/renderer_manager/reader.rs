@@ -6,6 +6,7 @@ pub(super) fn run_reader(
     read_stream: StdUnixStream,
     writer: RendererWriter,
     subscriptions: Arc<RendererSubscriptionRegistry>,
+    media_controls: mpsc::Sender<MediaControlRequest>,
     events: broadcast::Sender<RendererEvent>,
     published_pool: Arc<StdMutex<Option<Arc<PublishedPool>>>>,
     sync_fds: Arc<StdMutex<std::collections::VecDeque<(u64, OwnedFd)>>>,
@@ -36,6 +37,16 @@ pub(super) fn run_reader(
             }
         };
         let (msg, fds) = received;
+        if let EventMsg::MediaControl { action } = msg {
+            // Never block frame delivery on a slow or unavailable session bus.
+            let _ = media_controls.try_send(MediaControlRequest {
+                renderer_id: id.clone(),
+                process_generation,
+                action,
+                received_at: Instant::now(),
+            });
+            continue;
+        }
         let mut event_pool_generation = None;
         let mut state_changed_fields = 0;
 

@@ -100,6 +100,10 @@ pub fn wallpaper_layout_override_to_json(
     })
 }
 
+pub fn is_media_shortcut(key: &str) -> bool {
+    key.starts_with("waywallen.media_shortcut.")
+}
+
 pub fn is_daemon_display_property_key(key: &str) -> bool {
     matches!(
         key,
@@ -149,6 +153,13 @@ pub fn dedupe_predefined_schema(raw: &str) -> String {
     } else {
         serde_json::to_string(map).unwrap_or_else(|_| raw.to_string())
     }
+}
+
+pub fn renderer_property_default(defaults: &HashMap<String, String>, key: &str) -> Option<String> {
+    if is_media_shortcut(key) {
+        return Some(String::new());
+    }
+    defaults.get(canonical_user_property_key(key)).cloned()
 }
 
 pub fn user_property_default_wire_value(raw_schema: &str, key: &str) -> Option<String> {
@@ -231,6 +242,7 @@ pub fn merge_renderer_user_properties(
     overrides: &HashMap<String, String>,
 ) -> String {
     let mut merged = normalize_renderer_user_properties(defaults.clone());
+    merged.retain(|key, _| !is_media_shortcut(key));
     merged.extend(normalize_renderer_user_properties(overrides.clone()));
     if merged.is_empty() {
         String::new()
@@ -473,6 +485,18 @@ mod tests {
             Some("0.4 0.5 0.6")
         );
         assert!(!normalized.contains_key("schemecolor"));
+    }
+
+    #[test]
+    fn media_shortcut_requires_a_persisted_override() {
+        let key = "waywallen.media_shortcut.play";
+        let values = HashMap::from([(key.to_owned(), "next".to_owned())]);
+        assert!(merge_renderer_user_properties(&values, &HashMap::new()).is_empty());
+        assert_eq!(renderer_property_default(&values, key).as_deref(), Some(""));
+        assert_eq!(
+            merge_renderer_user_properties(&HashMap::new(), &values),
+            serde_json::to_string(&values).unwrap()
+        );
     }
 
     #[test]

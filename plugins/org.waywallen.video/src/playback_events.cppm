@@ -12,8 +12,7 @@ export namespace waywallen::video
 {
 class PlaybackEvents {
 public:
-    explicit PlaybackEvents(const char* setting)
-        : enabled_(setting && setting[0] == '1' && setting[1] == '\0') {}
+    explicit PlaybackEvents(bool enabled): enabled_(enabled) {}
 
     bool enabled() const { return enabled_; }
     void submitted() { playing_ = enabled_; }

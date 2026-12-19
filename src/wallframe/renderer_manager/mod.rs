@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex as StdMutex, OnceLock, RwLock as StdRwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
-use tokio::sync::{broadcast, watch, Mutex as TokioMutex};
+use tokio::sync::{broadcast, mpsc, watch, Mutex as TokioMutex};
 use uuid::Uuid;
 
 use crate::wallframe::ipc::proto::{
@@ -93,6 +93,13 @@ fn buffer_directive(scheme: crate::wallframe::dma::negotiate::NegotiatedScheme) 
 
 pub type RendererId = String;
 pub type RendererProcessGeneration = u64;
+
+pub(crate) struct MediaControlRequest {
+    pub renderer_id: RendererId,
+    pub process_generation: RendererProcessGeneration,
+    pub action: crate::wallframe::ipc::proto::MediaControl,
+    pub received_at: Instant,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct RendererLogSnapshot {
@@ -654,10 +661,10 @@ impl RendererHandle {
     }
 
     pub fn default_user_property(&self, key: &str) -> Option<String> {
-        self.spawn_request
-            .default_user_properties
-            .get(crate::catalog::properties::canonical_user_property_key(key))
-            .cloned()
+        crate::catalog::properties::renderer_property_default(
+            &self.spawn_request.default_user_properties,
+            key,
+        )
     }
 
     pub fn frame_ready_seen(&self) -> bool {
@@ -814,6 +821,8 @@ pub struct RendererManager {
     reap_rx: StdMutex<
         Option<tokio::sync::mpsc::UnboundedReceiver<(RendererId, RendererProcessGeneration)>>,
     >,
+    media_control_tx: mpsc::Sender<MediaControlRequest>,
+    media_control_rx: StdMutex<Option<mpsc::Receiver<MediaControlRequest>>>,
     process_exit_tx: tokio::sync::mpsc::UnboundedSender<RendererProcessExit>,
     process_exit_rx: StdMutex<Option<tokio::sync::mpsc::UnboundedReceiver<RendererProcessExit>>>,
     reaper_task: StdMutex<Option<tokio::task::JoinHandle<()>>>,
@@ -856,6 +865,7 @@ impl Drop for RendererProcessGroupRegistration<'_> {
 impl RendererManager {
     pub fn new(registry: RendererRegistry) -> Self {
         let (reap_tx, reap_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (media_control_tx, media_control_rx) = mpsc::channel(16);
         let (process_exit_tx, process_exit_rx) = tokio::sync::mpsc::unbounded_channel();
         let (process_ownership, _) = watch::channel(RendererProcessOwnershipSnapshot::default());
         let (renderer_log_level, renderer_log_env_active) = initial_renderer_log_level();
@@ -870,6 +880,8 @@ impl RendererManager {
             reap_rx: StdMutex::new(Some(reap_rx)),
             process_exit_tx,
             process_exit_rx: StdMutex::new(Some(process_exit_rx)),
+            media_control_tx,
+            media_control_rx: StdMutex::new(Some(media_control_rx)),
             reaper_task: StdMutex::new(None),
             subscriptions: Arc::new(RendererSubscriptionRegistry::new()),
             process_ownership,
@@ -1264,6 +1276,7 @@ impl RendererManager {
             self.reap_tx.clone(),
         );
         let reader_writer = writer.clone();
+        let reader_media_controls = self.media_control_tx.clone();
         let reader_subscriptions = Arc::clone(&self.subscriptions);
         let reader_events = events_tx.clone();
         let reader_pool = published_pool.clone();
@@ -1372,6 +1385,7 @@ impl RendererManager {
                 reader_stream,
                 reader_writer,
                 reader_subscriptions,
+                reader_media_controls,
                 reader_events,
                 reader_pool,
                 reader_sync_fds,
@@ -1720,6 +1734,10 @@ impl RendererManager {
 
     pub fn subscription_snapshot(&self) -> RendererSubscriptionSnapshot {
         self.subscriptions.snapshot()
+    }
+
+    pub(crate) fn take_media_controls(&self) -> Option<mpsc::Receiver<MediaControlRequest>> {
+        self.media_control_rx.lock().ok()?.take()
     }
 
     pub fn subscribe_subscriptions(&self) -> watch::Receiver<RendererSubscriptionSnapshot> {
@@ -2908,9 +2926,10 @@ mod init_handshake_tests {
     // plus user_properties.
 
     #[test]
-    fn video_playback_init_negotiates_events() {
+    fn init_advertises_caps_and_preserves_legacy_video_playback() {
         let mut settings_in = HashMap::new();
         settings_in.insert("loop_file".to_string(), "inf".to_string());
+        settings_in.insert("waywallen.caps".to_string(), "injected".to_string());
         settings_in.insert("waywallen.playback_events".to_string(), "0".to_string());
         let req = SpawnRequest {
             extras: HashMap::new(),
@@ -2933,6 +2952,10 @@ mod init_handshake_tests {
                     config.settings,
                     vec![
                         ("loop_file".to_string(), "inf".to_string()),
+                        (
+                            "waywallen.caps".to_string(),
+                            "playback-events,media-control,mpris-v2".to_string(),
+                        ),
                         ("waywallen.playback_events".to_string(), "1".to_string()),
                     ]
                 );
@@ -2949,7 +2972,13 @@ mod init_handshake_tests {
         };
         assert_eq!(
             config.settings,
-            vec![("loop_file".to_string(), "inf".to_string())]
+            vec![
+                ("loop_file".to_string(), "inf".to_string()),
+                (
+                    "waywallen.caps".to_string(),
+                    "media-control,mpris-v2".to_string(),
+                ),
+            ]
         );
     }
 

@@ -151,12 +151,16 @@ pub async fn set_user_property_override(
     txn.commit().await.context("commit user property update")
 }
 
+pub(super) fn is_preset_property(key: &str) -> bool {
+    !properties::is_daemon_display_property_key(key) && !properties::is_media_shortcut(key)
+}
+
 pub(super) fn partition_user_property_overrides(
     item: &item::Model,
 ) -> (HashMap<String, String>, HashMap<String, String>) {
     parse_user_property_overrides(item.id, item.user_property_overrides.as_deref())
         .into_iter()
-        .partition(|(key, _)| !properties::is_daemon_display_property_key(key))
+        .partition(|(key, _)| is_preset_property(key))
 }
 
 fn serialize_user_property_overrides(

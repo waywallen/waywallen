@@ -12,15 +12,13 @@ using wavsen::video::NextFrame;
 using waywallen::video::PlaybackEvents;
 
 TEST(PlaybackEvents, RequiresExplicitOptInAndAnActualFrame) {
-    PlaybackEvents legacy(nullptr);
-    legacy.submitted();
-    EXPECT_FALSE(legacy.enabled());
-    EXPECT_FALSE(legacy.completes(NextFrame::Looped));
-    EXPECT_FALSE(legacy.completes(NextFrame::Eof));
-    EXPECT_FALSE(PlaybackEvents("0").enabled());
-    EXPECT_FALSE(PlaybackEvents("10").enabled());
+    PlaybackEvents disabled(false);
+    disabled.submitted();
+    EXPECT_FALSE(disabled.enabled());
+    EXPECT_FALSE(disabled.completes(NextFrame::Looped));
+    EXPECT_FALSE(disabled.completes(NextFrame::Eof));
 
-    PlaybackEvents playback("1");
+    PlaybackEvents playback(true);
     EXPECT_TRUE(playback.enabled());
     EXPECT_FALSE(playback.completes(NextFrame::Eof));
     playback.submitted();
@@ -30,7 +28,7 @@ TEST(PlaybackEvents, RequiresExplicitOptInAndAnActualFrame) {
 }
 
 TEST(PlaybackEvents, CountsEachPlaythroughOnceAcrossLoopChangesAndReopens) {
-    PlaybackEvents playback("1");
+    PlaybackEvents playback(true);
     const auto     now = Instant::now();
     playback.submitted();
     playback.begin(NextFrame::Eof, None(), now, 1.0);
@@ -50,7 +48,7 @@ TEST(PlaybackEvents, CountsEachPlaythroughOnceAcrossLoopChangesAndReopens) {
 }
 
 TEST(PlaybackEvents, PausesAndRescalesFinalFrame) {
-    PlaybackEvents playback("1");
+    PlaybackEvents playback(true);
     const auto     start = Instant::now();
     const auto     at    = [start](unsigned ms) {
         return start + Duration::from_millis(u64(ms));

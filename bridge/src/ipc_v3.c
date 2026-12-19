@@ -549,6 +549,22 @@ static int rd_media_playback_state(ww_rd_t *r, waywallen_media_playback_state_t 
     }
 }
 
+static int w_media_control(ww_buf_t *b, waywallen_media_control_t v) {
+    return w_u32(b, (uint32_t)v);
+}
+
+static int rd_media_control(ww_rd_t *r, waywallen_media_control_t *out) {
+    uint32_t value;
+    int rc = rd_u32(r, &value);
+    if (rc) return rc;
+    switch (value) {
+    case 1: *out = WAYWALLEN_MEDIA_CONTROL_PLAY_PAUSE; return WW_OK;
+    case 2: *out = WAYWALLEN_MEDIA_CONTROL_PREVIOUS; return WW_OK;
+    case 3: *out = WAYWALLEN_MEDIA_CONTROL_NEXT; return WW_OK;
+    default: return WW_ERR_BAD_ENUM;
+    }
+}
+
 static int w_log_level(ww_buf_t *b, waywallen_log_level_t v) {
     return w_u32(b, (uint32_t)v);
 }
@@ -3086,6 +3102,39 @@ void ww_evt_playback_finished_free(ww_evt_playback_finished_t *m) {
 }
 
 uint32_t ww_evt_playback_finished_expected_fds(const ww_evt_playback_finished_t *m) {
+    (void)m;
+    return 0;
+}
+
+int ww_evt_media_control_encode(const ww_evt_media_control_t *m, ww_buf_t *out) {
+    int rc;
+    (void)m;
+    if ((rc = w_media_control(out, m->action))) return rc;
+    return WW_OK;
+}
+
+int ww_evt_media_control_decode(const uint8_t *buf, size_t len, ww_evt_media_control_t *out) {
+    memset(out, 0, sizeof(*out));
+    ww_rd_t r = { buf, 0, len };
+    int rc;
+    if ((rc = rd_media_control(&r, &out->action))) goto fail;
+    if (r.pos != r.len) {
+        int rc2 = WW_ERR_TRAILING;
+        (void)rc2;
+        ww_evt_media_control_free(out);
+        return WW_ERR_TRAILING;
+    }
+    return WW_OK;
+fail:
+    ww_evt_media_control_free(out);
+    return rc;
+}
+
+void ww_evt_media_control_free(ww_evt_media_control_t *m) {
+    (void)m;
+}
+
+uint32_t ww_evt_media_control_expected_fds(const ww_evt_media_control_t *m) {
     (void)m;
     return 0;
 }

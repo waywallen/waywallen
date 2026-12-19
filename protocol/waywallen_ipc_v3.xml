@@ -41,6 +41,12 @@
     <entry name="paused" value="2"/>
   </enum>
 
+  <enum name="media_control">
+    <entry name="play_pause" value="1"/>
+    <entry name="previous" value="2"/>
+    <entry name="next" value="3"/>
+  </enum>
+
   <enum name="log_level">
     <entry name="off" value="0"/>
     <entry name="error" value="1"/>
@@ -88,7 +94,9 @@
   <struct name="renderer_init">
     <field name="protocol_version" type="u32"/>
     <field name="spawn_version" type="u32"/>
-    <!-- Fully resolved manifest settings. Plugin-defined keys stay as kv. -->
+    <!-- Resolved settings and daemon capabilities. waywallen.caps is a
+         comma-separated list of exact, case-sensitive names without spaces.
+         Ignore unknown names. Older daemons omit the list. -->
     <field name="settings" type="kv_list"/>
     <!-- Raw user_property_overrides JSON; empty when unavailable. -->
     <field name="user_properties" type="string"/>
@@ -384,6 +392,7 @@
     <arg name="config" type="render_target_config" tag="1"/>
   </event_in>
 
+  <!-- The mpris-v2 capability describes support for this optional subscription. -->
   <event_in name="mpris_v2" opcode="18">
     <arg name="snapshot" type="mpris_v2_snapshot"/>
   </event_in>
@@ -440,7 +449,8 @@
     <arg name="result" type="render_target_outcome" tag="1"/>
   </event>
 
-  <!-- Only when init.settings contains waywallen.playback_events=1.
+  <!-- Requires playback-events in waywallen.caps, or waywallen.playback_events=1
+       if the capability list is absent.
        Send once after ready to opt in to playback completion reporting. -->
   <event name="playback_capabilities" opcode="13"/>
 
@@ -449,6 +459,12 @@
   <event name="playback_finished" opcode="14">
     <arg name="sequence" type="u64"/>
     <arg name="terminal" type="u32"/>
+  </event>
+
+  <!-- Only when waywallen.caps contains media-control.
+       Targets the player selected for the daemon's media snapshots. -->
+  <event name="media_control" opcode="15">
+    <arg name="action" type="media_control"/>
   </event>
 
 </protocol>

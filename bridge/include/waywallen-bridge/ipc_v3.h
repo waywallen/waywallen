@@ -115,6 +115,12 @@ typedef enum waywallen_media_playback_state {
     WAYWALLEN_MEDIA_PLAYBACK_STATE_PAUSED = 2,
 } waywallen_media_playback_state_t;
 
+typedef enum waywallen_media_control {
+    WAYWALLEN_MEDIA_CONTROL_PLAY_PAUSE = 1,
+    WAYWALLEN_MEDIA_CONTROL_PREVIOUS = 2,
+    WAYWALLEN_MEDIA_CONTROL_NEXT = 3,
+} waywallen_media_control_t;
+
 typedef enum waywallen_log_level {
     WAYWALLEN_LOG_LEVEL_OFF = 0,
     WAYWALLEN_LOG_LEVEL_ERROR = 1,
@@ -431,6 +437,7 @@ typedef enum ww_event_op {
     WW_EVT_RENDER_TARGET_RESULT = 12,
     WW_EVT_PLAYBACK_CAPABILITIES = 13,
     WW_EVT_PLAYBACK_FINISHED = 14,
+    WW_EVT_MEDIA_CONTROL = 15,
 } ww_event_op_t;
 
 typedef struct ww_evt_in_init_t {
@@ -561,6 +568,10 @@ typedef struct ww_evt_playback_finished_t {
     uint64_t sequence;
     uint32_t terminal;
 } ww_evt_playback_finished_t;
+
+typedef struct ww_evt_media_control_t {
+    waywallen_media_control_t action;
+} ww_evt_media_control_t;
 
 /* --- Per-message functions ---
  * encode:        append wire body to `out` (header is the caller's job)
@@ -728,6 +739,11 @@ int  ww_evt_playback_finished_encode(const ww_evt_playback_finished_t *m, ww_buf
 int  ww_evt_playback_finished_decode(const uint8_t *buf, size_t len, ww_evt_playback_finished_t *out);
 void ww_evt_playback_finished_free(ww_evt_playback_finished_t *m);
 uint32_t ww_evt_playback_finished_expected_fds(const ww_evt_playback_finished_t *m);
+
+int  ww_evt_media_control_encode(const ww_evt_media_control_t *m, ww_buf_t *out);
+int  ww_evt_media_control_decode(const uint8_t *buf, size_t len, ww_evt_media_control_t *out);
+void ww_evt_media_control_free(ww_evt_media_control_t *m);
+uint32_t ww_evt_media_control_expected_fds(const ww_evt_media_control_t *m);
 
 /* --- Output buffer helpers --- */
 void ww_buf_init(ww_buf_t *b);

@@ -30,6 +30,47 @@ fn overrides<const N: usize>(entries: [(&str, &str); N]) -> HashMap<String, Stri
 }
 
 #[tokio::test]
+async fn media_shortcuts_never_enter_or_come_from_presets() {
+    const KEY: &str = "waywallen.media_shortcut.play";
+    let db = seed().await;
+    repo::set_user_property_override(&db, 1, KEY, Some("play-pause"))
+        .await
+        .unwrap();
+    repo::set_wallpaper_layout_override(&db, 1, None)
+        .await
+        .unwrap();
+    repo::create_wallpaper_preset(&db, 1, "Saved")
+        .await
+        .unwrap();
+    let saved = repo::list_wallpaper_presets(&db, 1)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(saved.user_property_overrides, "{}");
+    preset::Entity::update(preset::ActiveModel {
+        id: Set(saved.id),
+        user_property_overrides: Set(serde_json::to_string(&overrides([
+            (KEY, "next"),
+            ("test", "1"),
+        ]))
+        .unwrap()),
+        ..Default::default()
+    })
+    .exec(&db)
+    .await
+    .unwrap();
+    let applied = repo::apply_wallpaper_preset(&db, 1, saved.id, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(applied.after, overrides([("test", "1")]));
+    assert_eq!(
+        repo::get_user_property_overrides(&db, 1).await.unwrap()[KEY],
+        "play-pause"
+    );
+}
+
+#[tokio::test]
 async fn apply_replaces_renderer_overrides_without_changing_layout() {
     let db = seed().await;
     const LAYOUT: &str = r#" { "fillmode": "fit", "rotation": 180 } "#;

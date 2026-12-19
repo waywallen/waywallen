@@ -215,6 +215,10 @@ export using ::waywallen_pointer_motion_t;
 export using ::waywallen_renderer_init_free;
 export using ::waywallen_renderer_init_t;
 
+export inline bool ww_bridge_has_cap(const waywallen_renderer_init_t& init, const char* name) {
+    return ::ww_bridge_has_cap(&init, name);
+}
+
 export inline void ww_renderer_log_set_level(waywallen_log_level_t level) {
     using rstd::log::LevelFilter;
     switch (level) {
