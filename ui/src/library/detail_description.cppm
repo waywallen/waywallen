@@ -80,8 +80,10 @@ auto description_spans(const DescriptionMarkup &markup, vui::Scalar size, vui::C
 using ImageDemand = Vec<Option<vui::Scalar>>;
 
 auto description_images(const DescriptionMarkup &markup, const ImageDemand &demand,
-                        slice<Option<DecodedThumbnail>> decoded_frames)
+                        slice<Option<DecodedThumbnail>> decoded_frames, vui::Scalar max_width)
     -> vui::TextInlineImages {
+    const auto inset = max_width > 2 ? 1.0 : 0.0;
+    const auto available = max_width - 2 * inset;
     Vec<vui::TextInlineObject> objects;
     Vec<Option<vui::TextInlineImage>> frames;
     for (usize i {}; i < markup.images.len(); ++i) {
@@ -89,13 +91,15 @@ auto description_images(const DescriptionMarkup &markup, const ImageDemand &dema
         vui::TextInlineObject object { .range = text_range(image.range) };
         Option<vui::TextInlineImage> frame;
         if (const auto &decoded = decoded_frames[i]) {
-            const auto width = vui::Scalar(decoded->intrinsic_width.to_primitive());
-            const auto height = vui::Scalar(decoded->intrinsic_height.to_primitive());
+            const auto natural_width = vui::Scalar(decoded->intrinsic_width.to_primitive());
+            const auto natural_height = vui::Scalar(decoded->intrinsic_height.to_primitive());
+            const auto width = rstd::cmp::min(natural_width, available);
+            const auto height = width < natural_width ? natural_height * width / natural_width : natural_height;
             const auto descent = rstd::cmp::min(height, *demand[i]);
-            object.advance = width + 2;
+            object.advance = width + 2 * inset;
             object.ascent = height - descent;
             object.descent = descent;
-            object.ink = { 1, -object.ascent, width, height };
+            object.ink = { inset, -object.ascent, width, height };
             const auto pixels = vui::Rect { 0, 0, vui::Scalar(decoded->image.width()), vui::Scalar(decoded->image.height()) };
             frame = Some(vui::TextInlineImage {
                 .image = vui::ImageData(decoded->image),
@@ -129,7 +133,7 @@ void demand_images(cx::State<ImageDemand> demand, const vui::TextLayout &layout)
 } // namespace
 
 export [[vui::compose]]
-auto detail_description(Arc<DescriptionMarkup> markup, ThumbnailStore *images,
+auto detail_description(Arc<DescriptionMarkup> markup, ThumbnailStore *images, vui::Scalar max_width,
                         cx::Action<void(ref<str>)> open) -> cx::Element {
     const auto identity = vui::Serial(reinterpret_cast<rstd::uintptr_t>(&*markup));
     auto group = cx::group(cx::Key { identity });
@@ -160,7 +164,7 @@ auto detail_description(Arc<DescriptionMarkup> markup, ThumbnailStore *images,
             }
             frames.push(rstd::move(frame));
         }
-        spans.inline_images = description_images(*markup, seen.value(), frames.as_slice());
+        spans.inline_images = description_images(*markup, seen.value(), frames.as_slice(), max_width);
         cx::effect({}, [text_node, demand](cx::CommittedContext &context) {
             auto id = text_node.id();
             if (id.is_err())

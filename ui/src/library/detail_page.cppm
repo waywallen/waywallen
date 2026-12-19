@@ -309,7 +309,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
         body.push(cx::flow_row(rstd::move(tags), { .column_spacing = 6, .row_spacing = 6 }));
     }
     if (detail->description_markup)
-        body.push(detail_description(detail->description_markup->clone(), images, inputs.open_web));
+        body.push(detail_description(detail->description_markup->clone(), images, panel_w, inputs.open_web));
     if (detail->loading && !detail->loaded) {
         body.push(mat::circular_progress_indicator(
             { .extent = Some(Scalar(20)), .label = strings::loading_details() }));
