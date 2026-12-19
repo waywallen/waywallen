@@ -41,7 +41,6 @@ struct LibraryManagementSource {
 
 enum class LibraryManagementOperation { Add,
                                         Edit,
-                                        Relocate,
                                         Remove,
                                         AutoDetect,
                                         Count };
@@ -49,7 +48,9 @@ enum class LibraryManagementOperation { Add,
 struct LibraryManagementIntent {
     LibraryManagementOperation operation;
     i64 id {};
-    String name, path, plugin;
+    String name;
+    Option<String> path;
+    String plugin;
     LibraryManagementValues settings = LibraryManagementValues::make();
 };
 
@@ -186,10 +187,10 @@ class LibraryManagementFeed {
     static auto encode_intent(LibraryManagementIntent intent) -> Option<Payload> {
         switch (intent.operation) {
         case Operation::Add: {
-            if (intent.path.is_empty() || intent.plugin.is_empty())
+            if (!intent.path || intent.path->is_empty() || intent.plugin.is_empty())
                 return None();
             auto body = Box<control::M_LibraryAddRequest>::make();
-            body->f_path = rstd::move(intent.path);
+            body->f_path = rstd::move(intent.path).unwrap();
             body->f_plugin_name = rstd::move(intent.plugin);
             if (!intent.name.as_str().trim().is_empty())
                 body->f_name = Some(String::make(intent.name.as_str().trim()));
@@ -203,15 +204,8 @@ class LibraryManagementFeed {
             body->f_id = intent.id;
             body->f_name = String::make(intent.name.as_str().trim());
             body->f_settings = rstd::move(intent.settings);
-            return Some(Payload::make_library_edit(rstd::move(body)));
-        }
-        case Operation::Relocate: {
-            if (intent.id <= i64() || intent.path.is_empty())
-                return None();
-            auto body = Box<control::M_LibraryRelocateRequest>::make();
-            body->f_id = intent.id;
             body->f_path = rstd::move(intent.path);
-            return Some(Payload::make_library_relocate(rstd::move(body)));
+            return Some(Payload::make_library_edit(rstd::move(body)));
         }
         case Operation::Remove: {
             if (intent.id <= i64())

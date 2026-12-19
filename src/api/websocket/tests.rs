@@ -46,6 +46,7 @@ fn library_edit_protocol_round_trip() {
     let edit = pb::LibraryEditRequest {
         id: 17,
         name: "Desktop wallpapers".into(),
+        path: Some("/mnt/wallpapers".into()),
         settings: std::collections::HashMap::from([("scan_mode".into(), "wallpapers".into())]),
     };
     let request = pb::Request {

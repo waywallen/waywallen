@@ -2431,7 +2431,7 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::LibraryEdit(r) => {
-            application::edit_library(&state, r.id, &r.name, r.settings).await?;
+            application::edit_library(&state, r.id, &r.name, r.settings, r.path.as_deref()).await?;
             Res::LibraryEdit(pb::Empty {})
         }
 

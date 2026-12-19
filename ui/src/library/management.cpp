@@ -130,14 +130,13 @@ auto hidden_in(slice<i64> hidden, i64 id) -> bool {
 
 [[vui::compose]]
 auto library_row(LibraryManagementEntry::Ptr entry, const LibraryManagementInputs &inputs,
-                 bool hidden, bool visibility_ready, bool relocate_ready, bool remove_ready, bool edit_ready,
-                 cx::State<Route> route, Rc<FolderChoice> folder) -> cx::Element {
+                 bool hidden, bool visibility_ready, bool remove_ready, bool edit_ready,
+                 cx::State<Route> route) -> cx::Element {
     const auto theme = mat::current_theme();
     auto colors = mat::list_item_colors(theme);
     colors.normal.container = theme.colors.surface_container;
     auto shapes = mat::list_item_shapes(theme);
     shapes.normal = shapes.hovered = shapes.pressed = mat::ShapeSpec::rounded(8);
-    const bool can_pick = bool(inputs.choose_folder);
     auto directory = containing_folder_path(entry->path.as_str(), true);
     const auto can_open = directory.is_some();
     auto slots = mat::ListItemArgs {
@@ -148,29 +147,14 @@ auto library_row(LibraryManagementEntry::Ptr entry, const LibraryManagementInput
         } }),
         .trailing = Some(mat::ListItemSlot { [entry = entry.clone(),
                                               inputs,
-                                              folder,
                                               hidden,
                                               visibility_ready,
-                                              relocate_ready,
                                               remove_ready,
-                                              can_pick,
                                               can_open,
                                               folder_path = make_rc<String>(rstd::move(directory).unwrap_or(
                                                   String {}))] [[vui::compose]] (const mat::ListItemScope &) {
             return cx::row({ .hit_self = false },
                            {
-                               action_button(words::manage_change_folder(),
-                                             icons::folder(),
-                                             mat::ClickAction { [inputs, folder, id = entry->id, words = words::messages()] {
-                                                 choose_folder(words.manage_choose_folder(),
-                                                               inputs.choose_folder,
-                                                               folder,
-                                                               ReceiveText { [submit = inputs.submit, id](String path) {
-                                                                   (void)submit(
-                                                                       { .operation = Operation::Relocate, .id = id, .path = rstd::move(path) });
-                                                               } });
-                                             } },
-                                             relocate_ready && can_pick),
                                action_button(words::manage_open_folder(),
                                              icons::folder_open(),
                                              mat::ClickAction { [open = inputs.open_folder, folder_path] {
@@ -227,14 +211,12 @@ auto manager_rows(const LibraryManagementInputs &inputs, cx::State<Route> route,
     const auto theme = mat::current_theme();
     const auto state_ready = browser->loaded && !browser->saving;
     const auto hidden = browser->hidden_libraries();
-    const auto folder = *cx::require(cx::remember_ref<Rc<FolderChoice>>([] {
-                                         return make_rc<FolderChoice>();
-                                     }).get());
-    cx::on_page_active({}, folder_activity(folder));
+    const bool remove_ready = view->connected && !view->busy(Operation::Remove);
     Vec<cx::Element> rows;
     for (const auto &entry : view->libraries) {
         const auto key = cx::group(cx::Key { vui::Serial(entry->id.to_primitive()) });
-        rows.push(library_row(entry.clone(), inputs, hidden_in(hidden, entry->id), state_ready, view->connected && !view->busy(Operation::Relocate), view->connected && !view->busy(Operation::Remove), view->connected && !view->busy(Operation::Remove) && !view->loading_sources, route, folder));
+        rows.push(library_row(entry.clone(), inputs, hidden_in(hidden, entry->id), state_ready, remove_ready,
+                              remove_ready && !view->loading_sources, route));
     }
     if (view->initialized && browser->loaded)
         for (auto id : hidden) {
@@ -313,7 +295,6 @@ auto manager_page(const LibraryManagementInputs &inputs, cx::State<Route> route,
     } };
     watch_list_receipt(inputs, Operation::AutoDetect);
     watch_list_receipt(inputs, Operation::Remove);
-    watch_list_receipt(inputs, Operation::Relocate);
     return cx::column({
                           header(words::manage_title(), close, Some(rstd::move(toolbar))),
                           manager_rows(inputs, route, compact),
@@ -440,8 +421,8 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
     auto chosen = cx::state(editing ? (*editing)->plugin.clone() : String {});
     const auto selected = chosen.get();
     auto source = view->source(selected.as_str());
-    const auto path = cx::require(cx::remember_ref<vui::TextEdit>([] {
-                                      return vui::TextEdit::create(""_str).unwrap();
+    const auto path = cx::require(cx::remember_ref<vui::TextEdit>([editing = editing.clone()] {
+                                      return vui::TextEdit::create(editing ? (*editing)->path.as_str() : ""_str).unwrap();
                                   }).get());
     const auto name = cx::require(cx::remember_ref<vui::TextEdit>([editing = editing.clone()] {
                                       return vui::TextEdit::create(editing ? (*editing)->name.as_str() : ""_str).unwrap();
@@ -474,20 +455,23 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
                 done();
                 return ticket.set(u64());
             });
-        else if ((!adding || restore_path.get().as_str() == path_value.text.text()))
+        else if (restore_path.get().as_str() == path_value.text.text())
             error = (*receipt)->error.clone();
     }
     const bool busy = view->busy(operation);
-    bool changed = editing && name_value.text.text().trim() != (*editing)->name.as_str();
+    bool changed = editing && (name_value.text.text().trim() != (*editing)->name.as_str() ||
+                               path_value.text.text() != (*editing)->path.as_str());
     if (editing && source)
         for (const auto &field : (*source)->settings) {
             auto original = (*editing)->settings.get(field.key);
             changed |= setting_value(*draft, field) != (original ? (*original)->as_str() : field.default_value.as_str());
         }
     const bool enabled = !busy && view->connected;
-    const bool can_submit = enabled && (adding ? !path_value.text.text().is_empty() && source.is_some()
-                                               : changed && !name_value.text.text().trim().is_empty());
-    const auto submit = mat::ClickAction { [inputs, ticket, restore_path, draft, operation, can_submit, id = editing ? (*editing)->id : i64(), selected = make_rc<String>(selected.clone()), path_view = path->value(), name_view = name->value(), source = source.clone()] {
+    const bool can_submit = enabled && !path_value.text.text().trim().is_empty() &&
+                            (adding ? source.is_some() : changed && !name_value.text.text().trim().is_empty());
+    const auto submit = mat::ClickAction { [inputs, ticket, restore_path, draft, operation, can_submit,
+                                            editing = editing.clone(), selected = make_rc<String>(selected.clone()),
+                                            path_view = path->value(), name_view = name->value(), source = source.clone()] {
         if (!can_submit)
             return;
         const auto folder = vui::state::read(path_view);
@@ -499,16 +483,32 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
             for (const auto &setting : (*source)->settings)
                 if (!values.get(setting.key))
                     (void)values.insert(setting.key.clone(), setting.default_value.clone());
-        auto path = String::make(folder->value().text.text());
-        (void)restore_path.set(path.clone());
-        (void)ticket.set(inputs.submit({ .operation = operation, .id = id, .name = String::make(title->value().text.text()), .path = rstd::move(path), .plugin = selected->clone(), .settings = rstd::move(values) }));
+        const auto directory = folder->value().text.text();
+        if (directory.trim().is_empty())
+            return;
+        (void)restore_path.set(String::make(directory));
+        (void)ticket.set(inputs.submit({
+            .operation = operation,
+            .id = editing ? (*editing)->id : i64(),
+            .name = String::make(title->value().text.text()),
+            .path = editing && directory == (*editing)->path.as_str() ? None<String>() : Some(String::make(directory)),
+            .plugin = selected->clone(),
+            .settings = rstd::move(values),
+        }));
     } };
+    const auto folder = *cx::require(cx::remember_ref<Rc<FolderChoice>>([] {
+                                         return make_rc<FolderChoice>();
+                                     }).get());
+    cx::on_page_active({}, folder_activity(folder));
+    auto receive_folder = ReceiveText { [editor = make_rc<vui::TextEdit>(path->clone())](String chosen) mutable {
+        (void)editor.get()->set_text(chosen.as_str());
+    } };
+    auto pick_folder = mat::ClickAction { [picker = inputs.choose_folder, folder, words = words::messages(), receive_folder] {
+        choose_folder(words.manage_choose_folder(), picker, folder, receive_folder);
+    } };
+    const bool can_pick = enabled && bool(inputs.choose_folder);
     Vec<cx::Element> rows;
     if (adding) {
-        const auto folder = *cx::require(cx::remember_ref<Rc<FolderChoice>>([] {
-                                             return make_rc<FolderChoice>();
-                                         }).get());
-        cx::on_page_active({}, folder_activity(folder));
         rows.push(
             wrapped_text(words::manage_select_plugin(), mat::TypographyRole::TitleSmall, theme.colors.on_surface));
         Vec<cx::Element> chips;
@@ -526,42 +526,44 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
         rows.push(
             cx::flow_row(rstd::move(chips), { .column_spacing = 8, .row_spacing = 8 }).align_x(Alignment::Stretch));
         rows.push(mat::list_item_divider().align_x(Alignment::Stretch));
-        auto placeholder = source ? translations->translate((*source)->library_label, locale.as_str()) : String {};
-        auto hint = source ? translations->translate((*source)->library_hint, locale.as_str()) : String {};
-        auto path_field = mat::text_field({
-            .model = path->clone(),
-            .placeholder = placeholder.is_empty() ? words::manage_path() : rstd::move(placeholder),
-            .error = error.clone(),
-            .variant = mat::TextFieldVariant::Outlined,
-            .enabled = enabled,
-            .is_error = !error.is_empty(),
-            .size = mat::TextFieldSize::ExtraSmall,
-        });
-        auto pick = action_button(
-            words::manage_choose_folder(),
-            icons::folder(),
-            mat::ClickAction { [picker = inputs.choose_folder,
-                                folder,
-                                words = words::messages(),
-                                editor = make_rc<vui::TextEdit>(path->clone())] {
-                choose_folder(words.manage_choose_folder(),
-                              picker,
-                              folder,
-                              ReceiveText { [editor = editor.clone()](String chosen) mutable {
-                                  (void)editor.get()->set_text(chosen.as_str());
-                              } });
-            } },
-            enabled && bool(inputs.choose_folder));
-        rows.push(cx::row({ .gap = 8 }, [&](cx::RowScope &row) {
-                      row.add(rstd::move(path_field).modifier(row.weight(1).then(row.align(Alignment::Center))));
-                      row.add(rstd::move(pick));
-                  }).align_x(Alignment::Stretch));
-        if (!hint.is_empty())
-            rows.push(wrapped_text(hint.clone(), mat::TypographyRole::BodySmall, theme.colors.on_surface_variant));
-        if (!view->source_error.is_empty())
-            rows.push(wrapped_text(view->source_error.clone(), mat::TypographyRole::BodySmall, theme.colors.error));
-        if (source && !(*source)->settings.is_empty())
-            rows.push(setting_fields(source.clone(), draft.to_const(), save, translations.clone(), locale.clone(), revision.value(), enabled));
+    } else {
+        rows.push(mat::text_field({
+                                      .model = name->clone(),
+                                      .label = words::manage_name(),
+                                      .on_submit = Some(cx::TextFieldSubmitAction { [submit](const vui::TextEditState &) {
+                                          submit();
+                                      } }),
+                                      .variant = mat::TextFieldVariant::Outlined,
+                                      .enabled = enabled,
+                                      .size = mat::TextFieldSize::ExtraSmall,
+                                  })
+                      .align_x(Alignment::Stretch));
+    }
+    auto placeholder = source ? translations->translate((*source)->library_label, locale.as_str()) : String {};
+    auto hint = source ? translations->translate((*source)->library_hint, locale.as_str()) : String {};
+    auto path_field = mat::text_field({
+        .model = path->clone(),
+        .label = adding ? String {} : words::manage_path(),
+        .placeholder = placeholder.is_empty() ? words::manage_path() : rstd::move(placeholder),
+        .error = adding ? error.clone() : String {},
+        .variant = mat::TextFieldVariant::Outlined,
+        .enabled = enabled,
+        .is_error = adding && !error.is_empty(),
+        .size = mat::TextFieldSize::ExtraSmall,
+    });
+    auto pick = action_button(adding ? words::manage_choose_folder() : words::manage_change_folder(),
+                              icons::folder(), pick_folder, can_pick);
+    rows.push(cx::row({ .gap = 8 }, [&](cx::RowScope &row) {
+                  row.add(rstd::move(path_field).modifier(row.weight(1).then(row.align(Alignment::Center))));
+                  row.add(rstd::move(pick));
+              }).align_x(Alignment::Stretch));
+    if (!hint.is_empty())
+        rows.push(wrapped_text(rstd::move(hint), mat::TypographyRole::BodySmall, theme.colors.on_surface_variant));
+    if (adding && !view->source_error.is_empty())
+        rows.push(wrapped_text(view->source_error.clone(), mat::TypographyRole::BodySmall, theme.colors.error));
+    if (source && !(*source)->settings.is_empty())
+        rows.push(setting_fields(source.clone(), draft.to_const(), save, translations.clone(), locale.clone(), revision.value(), enabled));
+    if (adding)
         rows.push(mat::text_field({
                                       .model = name->clone(),
                                       .placeholder = words::manage_optional_name(),
@@ -571,24 +573,8 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
                                       .size = mat::TextFieldSize::ExtraSmall,
                                   })
                       .align_x(Alignment::Stretch));
-    } else {
-        rows.push(
-            mat::text_field({
-                                .model = name->clone(),
-                                .placeholder = words::manage_name(),
-                                .on_submit = Some(cx::TextFieldSubmitAction { [submit](const vui::TextEditState &) {
-                                    submit();
-                                } }),
-                                .variant = mat::TextFieldVariant::Outlined,
-                                .enabled = enabled,
-                                .size = mat::TextFieldSize::ExtraSmall,
-                            })
-                .align_x(Alignment::Stretch));
-        if (source && !(*source)->settings.is_empty())
-            rows.push(setting_fields(source.clone(), draft.to_const(), save, translations.clone(), locale.clone(), revision.value(), enabled));
-        if (!error.is_empty())
-            rows.push(wrapped_text(error.clone(), mat::TypographyRole::BodyMedium, theme.colors.error));
-    }
+    else if (!error.is_empty())
+        rows.push(wrapped_text(error.clone(), mat::TypographyRole::BodyMedium, theme.colors.error));
     rows.push(mat::busy_button({
                                    .label = adding ? words::manage_add_title() : words::manage_apply(),
                                    .on_click = submit,

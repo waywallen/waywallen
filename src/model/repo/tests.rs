@@ -88,6 +88,57 @@ async fn library_edit_saves_name_and_settings_without_changing_plugin_state() {
 }
 
 #[tokio::test]
+async fn library_edit_validates_relocation_before_saving_any_changes() {
+    let db = mem_db().await;
+    let plugin = upsert_plugin(&db, "image", "1").await.unwrap();
+    let original = add_library(&db, plugin.id, "/original").await.unwrap();
+    let other = add_library(&db, plugin.id, "/other").await.unwrap();
+    let item = upsert_item(&db, minimal_args(plugin.id, original.id, "a.png", "image"))
+        .await
+        .unwrap();
+    playlists::create(
+        &db,
+        "Favorites",
+        crate::playback::Mode::Sequential,
+        60,
+        false,
+        1,
+        &[item.id],
+    )
+    .await
+    .unwrap();
+    let settings = HashMap::from([("scan_mode".to_owned(), "files".to_owned())]);
+    let destination = tempfile::tempdir().unwrap();
+    let path = destination.path().to_str().unwrap();
+    let edit = |path| LibraryEdit {
+        name: Some("New name"),
+        settings: Some(&settings),
+        path: Some(path),
+    };
+    for (target, reason) in [
+        (other.path.as_str(), "already registered"),
+        (path, "missing a playlist wallpaper"),
+    ] {
+        let error = update_library(&db, original.id, edit(target))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(reason));
+        assert_eq!(
+            find_library_by_id(&db, original.id).await.unwrap().unwrap(),
+            original
+        );
+    }
+
+    std::fs::write(destination.path().join("a.png"), b"").unwrap();
+    let updated = update_library(&db, original.id, edit(path)).await.unwrap();
+    assert_eq!(updated.id, original.id);
+    assert_eq!(updated.path, path);
+    assert_eq!(updated.name, "New name");
+    assert_eq!(library_settings(&updated).unwrap(), settings);
+    assert_eq!(playlists::list(&db).await.unwrap()[0].item_count, 1);
+}
+
+#[tokio::test]
 async fn library_edit_rejects_empty_name_without_changing_settings() {
     let db = mem_db().await;
     let plugin = upsert_plugin(&db, "image", "1").await.unwrap();
