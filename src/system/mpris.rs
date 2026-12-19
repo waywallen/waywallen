@@ -1395,8 +1395,14 @@ mod tests {
         );
         assert!(decode_data_image("data:text/plain;base64,aGVsbG8=").is_err());
         assert!(decode_data_image("data:image/svg+xml,%3Csvg%2F%3E").is_err());
+    }
+
+    #[test]
+    fn cache_accepts_data_images_and_http_artwork() {
+        assert!(is_cacheable_art_uri("data:image/png;base64,aGVsbG8="));
+        assert!(!is_cacheable_art_uri("data:text/plain;base64,aGVsbG8="));
         assert!(is_cacheable_art_uri("HTTPS://example.invalid/cover.png"));
-        assert!(!is_cacheable_art_uri("http://example.invalid/cover.png"));
+        assert!(is_cacheable_art_uri("http://example.invalid/cover.png"));
         assert!(!is_cacheable_art_uri("ftp://example.invalid/cover.png"));
     }
 
@@ -1542,11 +1548,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cache_cleanup_removes_partial_and_oldest_entries_over_limit() {
+    async fn cache_startup_removes_interrupted_downloads() {
         let tmp = tempfile::tempdir().unwrap();
-        tokio::fs::write(tmp.path().join(".part-interrupted"), b"partial")
-            .await
-            .unwrap();
+        let partial = tmp.path().join(".part-interrupted");
+        tokio::fs::write(&partial, b"partial").await.unwrap();
+
+        let _cache = ArtCache::new(tmp.path().to_path_buf()).await;
+        assert!(!partial.exists());
+    }
+
+    #[tokio::test]
+    async fn cache_cleanup_evicts_oldest_entries_and_preserves_active_downloads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let partial = tmp.path().join(".part-active");
+        tokio::fs::write(&partial, b"partial").await.unwrap();
         let old = tmp.path().join("old.img");
         let new = tmp.path().join("new.img");
         tokio::fs::write(&old, b"123456").await.unwrap();
@@ -1565,6 +1580,6 @@ mod tests {
         cleanup_art_cache_with_limit(tmp.path(), 10).await.unwrap();
         assert!(!old.exists());
         assert!(new.exists());
-        assert!(!tmp.path().join(".part-interrupted").exists());
+        assert!(partial.exists());
     }
 }

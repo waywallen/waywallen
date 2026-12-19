@@ -368,7 +368,7 @@ fn scanner_rejects_prepare_paths_versions_and_old_entry_abis() {
         (
             "helpers/prepare",
             1,
-            Some(ENTRY_VERSION_V7 + 1),
+            Some(LATEST_ENTRY_VERSION + 1),
             "is unsupported",
         ),
     ] {
