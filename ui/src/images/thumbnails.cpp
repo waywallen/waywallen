@@ -55,13 +55,21 @@ constexpr usize network_proof_limit { 2048 };
 struct ThumbnailCacheKey {};
 
 auto thumbnail_source_id(ref<str> source, slice<ThumbnailHttpHeader> headers, ref<str> version = {}) -> String {
-    auto identity = rstd::format("{}:{}", source.len(), source);
+    auto identity = rstd::format("{}:", source.len());
+    identity.push_str(source);
     for (const auto &h : headers)
         identity.push_str(rstd::format("{}:{}{}:{}", h.name.len(), h.name.as_str(), h.value.len(), h.value.as_str()));
     identity.push_str(version);
     return licrypto::sha256_hex(identity.as_str()).unwrap_or_else([&](auto) {
         return rstd::format("unshared:{}", vui::new_session());
     });
+}
+
+auto decode_embedded_image(ref<str> payload) -> Option<Bytes> {
+    auto decoded = licrypto::base64_decode(payload);
+    if (!decoded || decoded->is_empty())
+        return None();
+    return Some(Bytes::from_vec(rstd::move(decoded).unwrap()));
 }
 
 auto thumbnail_source_key(String id, vui::Serial generation, bool retain_gpu) -> vui::ImageKey {
@@ -94,10 +102,11 @@ class ThumbnailStore::State {
         Bytes bytes;
         Option<ThumbnailResourceVersion> version;
         Option<vui::ImageHttpCacheReceipt> cache;
-        Ticket generation;
+        Ticket generation {};
         bool from_disk {};
         mutable bool cache_handled {};
 
+        explicit Encoded(Bytes data) : bytes(rstd::move(data)) {}
         Encoded(ThumbnailHttpResponse response, Ticket id)
             : bytes(rstd::move(response.bytes)), version(rstd::move(response.version)),
               cache(rstd::move(response.cache)), generation(id), from_disk(response.from_cache) {}
@@ -132,6 +141,7 @@ class ThumbnailStore::State {
     struct SourceOutcome {
         Ticket entry;
         Option<Arc<LocalThumbnailSource>> source;
+        Option<Bytes> embedded;
     };
     enum class CacheWork { Open,
                            Refresh,
@@ -187,7 +197,7 @@ class ThumbnailStore::State {
         ThumbnailVector<Watch> watches = thumbnail_vector<Watch>();
         Option<StaticImage> image;
         Option<Ticket> flight;
-        String remote_id;
+        String cached_source_id;
         Option<ThumbnailCancellation> checking;
         Option<ThumbnailCancellation> animating;
         Ticket animation_ticket {};
@@ -204,10 +214,13 @@ class ThumbnailStore::State {
         auto headers() const -> slice<ThumbnailHttpHeader> {
             return request.headers(fallback);
         }
-        auto remote_source_id() -> const String & {
-            if (remote_id.is_empty())
-                remote_id = thumbnail_source_id(input(), headers());
-            return remote_id;
+        auto source_id() -> const String & {
+            if (cached_source_id.is_empty())
+                cached_source_id = thumbnail_source_id(input(), headers());
+            return cached_source_id;
+        }
+        auto embedded_key() -> vui::ImageKey {
+            return thumbnail_source_key(source_id().clone(), 0, true);
         }
         bool playing() const {
             for (const auto &watch : watches.as_slice())
@@ -230,7 +243,7 @@ class ThumbnailStore::State {
         void use_next_input() {
             image = None();
             flight = None();
-            remote_id = {};
+            cached_source_id = {};
             bypass_disk = false;
             retried_local = false;
             if (fallback || !request.has_fallback())
@@ -516,7 +529,7 @@ class ThumbnailStore::State {
                         co_return Err(vui::ImageReadError { vui::ImageReadStage::Cancelled });
                     co_return Ok(input.clone());
                 }),
-                .options = entry.remote() ? thumbnail_options : local_thumbnail_options(),
+                .options = prepared->local ? local_thumbnail_options() : thumbnail_options,
                 .retain_cpu = prepared->reusable,
                 .retain_gpu = prepared->retain_still_gpu,
                 .validate = rstd::move(validate),
@@ -539,14 +552,7 @@ class ThumbnailStore::State {
         entry.image = Some(StaticImage { rstd::move(key), rstd::move(watch), rstd::move(prepared), {}, pixels });
     }
 
-    bool reuse_remote(Entry &entry) {
-        if (entry.bypass_disk)
-            return false;
-        const auto index = proof_index(entry.remote_source_id().as_str());
-        if (!index || !network_proofs_[*index].version.fresh())
-            return false;
-        const auto &proof = network_proofs_[*index];
-        auto key = thumbnail_source_key(proof.source_id.clone(), proof.generation, !entry.fallback);
+    bool reuse_pixels(Entry &entry, vui::ImageKey key) {
         auto sample = loader_.sample(key, image_request(entry, entry.pixels_only()));
         if (sample.status != vui::AsyncImageState::Ready || !sample.sufficient)
             return false;
@@ -554,12 +560,22 @@ class ThumbnailStore::State {
         return true;
     }
 
+    bool reuse_remote(Entry &entry) {
+        if (entry.bypass_disk)
+            return false;
+        const auto index = proof_index(entry.source_id().as_str());
+        if (!index || !network_proofs_[*index].version.fresh())
+            return false;
+        const auto &proof = network_proofs_[*index];
+        return reuse_pixels(entry, thumbnail_source_key(proof.source_id.clone(), proof.generation, !entry.fallback));
+    }
+
     bool start_source_check(Entry &entry) {
         if (checking_ >= source_check_limit)
             return false;
         auto open = checking_;
         for (const auto &item : local_.get()->entries.as_slice())
-            if (item.image && item.image->prepared && !item.image->prepared->encoded)
+            if (item.image && item.image->prepared && !item.remote())
                 ++open;
         if (open >= retained_open_source_limit)
             return false;
@@ -570,9 +586,15 @@ class ThumbnailStore::State {
             return false;
         }
         const auto resource = entry.fallback ? entry.request.resource() : ThumbnailResource::Image;
-        auto job = runtime_.spawn_blocking([inbox = inbox_.clone(), path = String::make(entry.input()), resource, ticket = entry.ticket, cancel = cancel->clone()] {
-            auto source = open_local_thumbnail(path.as_str(), resource, cancel);
-            inbox->sources.lock().unwrap()->push({ ticket, rstd::move(source) });
+        auto job = runtime_.spawn_blocking([inbox = inbox_.clone(), request = entry.request.clone(), fallback = entry.fallback, resource, ticket = entry.ticket, cancel = cancel->clone()] {
+            SourceOutcome outcome { .entry = ticket };
+            if (auto payload = request.embedded_image(fallback)) {
+                if (!cancel.cancelled())
+                    outcome.embedded = decode_embedded_image(*payload);
+            } else {
+                outcome.source = open_local_thumbnail(request.input(fallback), resource, cancel);
+            }
+            inbox->sources.lock().unwrap()->push(rstd::move(outcome));
             (void)inbox->wake.request();
         });
         if (!job) {
@@ -596,6 +618,11 @@ class ThumbnailStore::State {
                 if (entry.ticket != result.entry)
                     continue;
                 entry.checking = None();
+                if (result.embedded) {
+                    auto body = Arc<Encoded>::make_in(thumbnail_control_memory(), result.embedded.take().unwrap());
+                    start_pixels(entry, entry.embedded_key(), Some(Prepared { Some(rstd::move(body)), None(), true, true }));
+                    break;
+                }
                 if (!result.source) {
                     entry.use_next_input();
                     break;
@@ -652,7 +679,7 @@ class ThumbnailStore::State {
     }
 
     auto join_flight(Entry &entry, Local &local) -> Flight * {
-        const auto &id = entry.remote_source_id();
+        const auto &id = entry.source_id();
         for (auto &flight : flights_) {
             if (flight.accepts(id.as_str(), entry.bypass_disk)) {
                 entry.flight = Some(flight.ticket);
@@ -698,6 +725,8 @@ class ThumbnailStore::State {
                 continue;
             }
             if (!entry.remote()) {
+                if (entry.request.embedded_image(entry.fallback) && reuse_pixels(entry, entry.embedded_key()))
+                    break;
                 (void)start_source_check(entry);
                 break;
             }

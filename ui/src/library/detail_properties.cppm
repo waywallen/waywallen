@@ -114,7 +114,7 @@ auto group_header(String caption, bool expanded, mat::ClickAction toggle, const 
                                                         typography,
                                                         scope.color,
                                                         RichTextSource::Html,
-                                                        { .interactive = false, .remote_images = images });
+                                                        { .interactive = false, .images = images });
                                   } }),
                           })
         .min_height(40)
@@ -306,7 +306,7 @@ auto property_row(WallpaperPropertyProjection::Ptr model, PluginTranslations::Pt
                   u64 selection, bool can_pick_texture, const mat::Theme &theme, ThumbnailStore *images) -> cx::Element {
     const auto &row = model->schema->rows[index];
     auto caption = property_caption(row, *translations, locale);
-    auto name = rich_label(caption.clone(), theme.typography.get(Role::LabelMedium), theme.colors.on_surface, RichTextSource::Html, { .remote_images = images });
+    auto name = rich_label(caption.clone(), theme.typography.get(Role::LabelMedium), theme.colors.on_surface, RichTextSource::Html, { .images = images });
     const auto current = model->wire(row);
     const auto set = Set { [edit, key = row.key.clone()](String value) {
         edit({ .key = key.clone(), .value = Some(rstd::move(value)) });

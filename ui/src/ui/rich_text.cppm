@@ -18,10 +18,15 @@ export enum class RichTextSource { Html,
 
 export struct RichLabelOptions {
     bool interactive { true };
-    ThumbnailStore *remote_images {};
+    ThumbnailStore *images {};
 };
 
 namespace {
+struct RichLabelDocument {
+    vui::RichTextDocument text;
+    Vec<ThumbnailRequest> images;
+};
+
 void append_html(String &output, ref<str> text, bool line_breaks = false) {
     for (auto ch : text->chars()) {
         switch (const auto c = ch.to_primitive()) {
@@ -126,7 +131,9 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
     };
     const auto value = text.as_str();
     const bool markup = value.contains("<"_str) || value.contains("&"_str);
-    if (value.len() > usize(64 * 1024) || (source == RichTextSource::Html ? !markup : !web_start(value)))
+    const bool with_images = settings.images && source == RichTextSource::Html;
+    const auto limit = with_images ? inline_image_limit : usize(64 * 1024);
+    if (value.len() > limit || (source == RichTextSource::Html ? !markup : !web_start(value)))
         return mat::text(plain()).align_x(vui::Alignment::Stretch);
 
     const auto &theme = mat::current_theme();
@@ -137,10 +144,24 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
                               f64(typography.line_height),
                               u32(format.resolved_weight()),
                               css_color(theme.colors.primary));
-    auto document = cx::remember_ref<Option<vui::RichTextDocument>>({ cx::Key { value }, cx::Key { style.as_str() }, cx::Key { vui::Serial(source) } }, [&] {
-        auto body = source == RichTextSource::Html ? String::make(value) : linkify(value);
-        auto html = rstd::format("<html><head><style>{}</style></head><body>{}</body></html>", style, body);
-        return vui::RichTextDocument::from_html(html.as_str()).ok();
+    auto document = cx::remember_ref<Option<RichLabelDocument>>({ cx::Key { value }, cx::Key { style.as_str() }, source, with_images }, [&]() -> Option<RichLabelDocument> {
+        auto html = rstd::format("<html><head><style>{}</style></head><body>", style);
+        if (source == RichTextSource::Html)
+            html.push_str(value);
+        else
+            html.push_str(linkify(value));
+        html.push_str("</body></html>"_str);
+        auto parsed = vui::RichTextDocument::from_html(html.as_str());
+        if (!parsed)
+            return None();
+        RichLabelDocument result { rstd::move(parsed).unwrap(), {} };
+        if (with_images)
+            for (auto uri : result.text.image_sources()) {
+                auto request = ThumbnailRequest::from_sources(uri, {}, 512);
+                if (request.remote(false) || request.embedded_image(false))
+                    result.images.push(rstd::move(request));
+            }
+        return Some(rstd::move(result));
     });
     const auto &parsed = *cx::require(document.get());
     if (!parsed)
@@ -151,15 +172,13 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
         options.on_link = Some(vui::RichTextLinkAction { [open = cx::read(external_link_local())](const vui::RichTextLink &link) {
             open(link.target.as_str());
         } });
-    if (settings.remote_images && !parsed->image_sources().is_empty()) {
-        auto ready = HashMap<String, vui::ImageData>::make();
-        for (auto url : parsed->image_sources()) {
-            const auto request = ThumbnailRequest::from_sources(url, {}, 512);
-            if (!request.remote(false))
-                continue;
-            auto group = cx::group(cx::Key { url });
-            if (auto frame = inline_thumbnail(settings.remote_images, request))
-                (void)ready.insert(String::make(url), rstd::move(frame->image));
+    if (!parsed->images.is_empty()) {
+        auto ready = HashMap<ref<str>, vui::ImageData>::make();
+        for (usize i {}; i < parsed->images.len(); ++i) {
+            auto group = cx::group(cx::Key { vui::Serial(i.to_primitive()) });
+            const auto &request = parsed->images[i];
+            if (auto frame = inline_thumbnail(settings.images, request))
+                (void)ready.insert(request.input(false), rstd::move(frame->image));
         }
         options.image = Some(vui::RichTextImageResolver { [ready = rstd::move(ready)](ref<str> url) -> Option<vui::ImageData> {
             if (auto image = ready.get(url))
@@ -167,6 +186,6 @@ auto rich_label(String text, mat::TypographyStyle typography, vui::Color foregro
             return None();
         } });
     }
-    return cx::rich_text(*parsed, options).align_x(vui::Alignment::Stretch);
+    return cx::rich_text(parsed->text, options).align_x(vui::Alignment::Stretch);
 }
 } // namespace waywallen::vui_ui

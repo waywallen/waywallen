@@ -11,6 +11,7 @@ export auto thumbnail_http_url(ref<str> url) -> bool { return vui::image_http_ur
 
 inline constexpr vui::Index thumbnail_extent = 512;
 inline constexpr usize thumbnail_byte_limit { thumbnail_extent * thumbnail_extent * 4 };
+export inline constexpr usize inline_image_limit { 4 * 1024 * 1024 };
 
 constexpr auto preview_limit(PreviewQuality quality) -> vui::Index {
     return quality == PreviewQuality::Economy ? 192 : thumbnail_extent;
@@ -26,6 +27,23 @@ auto local_thumbnail_input(ref<str> value) -> ref<str> {
 auto remote_thumbnail_input(ref<str> value) -> bool {
     return (value.starts_with("http://"_str) || value.starts_with("https://"_str)) &&
            thumbnail_http_url(value);
+}
+
+auto embedded_image_offset(ref<str> uri) -> usize {
+    if (uri.len() > inline_image_limit || !uri.starts_with("data:"_str))
+        return {};
+    const auto parts = uri.split_once(","_str);
+    if (!parts || parts->get<1>().is_empty() || parts->get<0>().len() > usize(256))
+        return {};
+    auto header = String::make(parts->get<0>().trim_ascii());
+    header.as_mut_str().make_ascii_lowercase();
+    const auto media = header.as_str().strip_suffix(";base64"_str);
+    if (!media)
+        return {};
+    const auto subtype = media->strip_prefix("data:image/"_str);
+    if (!subtype || subtype->is_empty() || subtype->starts_with(";"_str))
+        return {};
+    return uri.len() - parts->get<1>().len();
 }
 
 auto copy_headers(slice<ThumbnailHttpHeader> headers) -> Vec<ThumbnailHttpHeader> {
@@ -63,6 +81,7 @@ export class ThumbnailRequest {
         Vec<ThumbnailHttpHeader> headers;
         bool remote_preview, remote_fallback;
         ThumbnailResource resource;
+        usize embedded_offset;
     };
     using Shared = rstd::sync::Arc<Sources>;
     Shared sources_;
@@ -78,8 +97,10 @@ export class ThumbnailRequest {
             fallback = {};
         const bool remote_preview = remote_thumbnail_input(preview);
         const bool remote_fallback = resource != ThumbnailResource::Video && remote_thumbnail_input(fallback);
+        const auto embedded = embedded_image_offset(preview);
         if (!remote_preview) {
-            preview = local_thumbnail_input(preview);
+            if (embedded == usize())
+                preview = local_thumbnail_input(preview);
             headers = {};
         }
         if (!remote_fallback)
@@ -95,7 +116,7 @@ export class ThumbnailRequest {
                 break;
             }
         }
-        auto sources = Shared::make(Sources { String::make(preview), String::make(fallback), copy_headers(headers), remote_preview && !preview.is_empty(), remote_fallback, resource });
+        auto sources = Shared::make(Sources { String::make(preview), String::make(fallback), copy_headers(headers), remote_preview && !preview.is_empty(), remote_fallback, resource, embedded });
         return { rstd::move(sources), extent_bucket(pixels) };
     }
 
@@ -110,6 +131,11 @@ export class ThumbnailRequest {
     }
     auto remote(bool fallback) const -> bool {
         return fallback ? sources_->remote_fallback : sources_->remote_preview;
+    }
+    auto embedded_image(bool fallback) const -> Option<ref<str>> {
+        if (fallback || sources_->embedded_offset == usize())
+            return None();
+        return sources_->preview.as_str().get(sources_->embedded_offset, sources_->preview.len());
     }
     auto headers(bool fallback) const -> slice<ThumbnailHttpHeader> {
         return fallback ? slice<ThumbnailHttpHeader> {} : sources_->headers.as_slice();
