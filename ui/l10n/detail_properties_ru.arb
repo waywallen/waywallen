@@ -10,6 +10,8 @@
   "playback_speed": "Скорость воспроизведения",
   "mouse_parallax": "Параллакс от мыши",
   "apply": "Применить",
+  "choose_image": "Выбрать изображение…",
+  "image_files": "Файлы изображений",
   "unsupported": "({value} — пока не поддерживается)",
   "property_update_failed": "Не удалось изменить свойство"
 }
