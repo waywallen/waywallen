@@ -1,7 +1,6 @@
 export module waywallen.vui_ui:images.thumbnail_timeline;
 import :images.thumbnail_decode;
 import :images.thumbnail_request;
-import :images.thumbnail_video;
 import rstd;
 import vui;
 import waywallen.image.definition;
@@ -11,6 +10,7 @@ using namespace rstd::literals;
 using rstd::alloc::SharedAllocator;
 using rstd::bytes::BytesMut;
 using rstd::path::Path;
+using rstd::path::PathBuf;
 using rstd::sync::Arc;
 using vui::AsyncImageCancellation;
 using vui::AsyncImageInput;
@@ -78,22 +78,26 @@ export struct LocalThumbnailSource {
     Vec<DefinitionStamp> definitions;
     String identity;
     ThumbnailResource resource;
+    PathBuf video_path;
 
     bool reusable() const { return !identity.is_empty(); }
 
     auto validate() const -> Result<empty, ImageReadError> {
         if (!first.current() || (second && !second->current()))
             return Err(ImageReadError { ImageReadStage::Cancelled });
+        if (resource == ThumbnailResource::Video) {
+            auto metadata = rstd::fs::metadata(video_path.as_path());
+            if (!metadata || !metadata->is_file() || (first.version && version_of(*metadata) != first.version))
+                return Err(ImageReadError { ImageReadStage::Cancelled });
+        }
         for (const auto &stamp : definitions)
             if (definition_version(stamp.path) != stamp.version)
                 return Err(ImageReadError { ImageReadStage::Cancelled });
         return Ok(empty {});
     }
 
-    auto decode(const AsyncImageInput &input, ImageDecodeSpec spec, SharedAllocator working,
-                const AsyncImageCancellation &cancel) const -> Result<DecodedImage, ImageReadError> {
-        if (resource == ThumbnailResource::Video)
-            return video_preview(first, spec, cancel);
+    auto decode_timeline(const AsyncImageInput &input, ImageDecodeSpec spec, SharedAllocator working,
+                         const AsyncImageCancellation &cancel) const -> Result<DecodedImage, ImageReadError> {
         spec.allow_gif_first_frame = true;
         auto light = input.decode(spec, working.clone());
         if (!second || cancel.cancelled())
@@ -139,7 +143,7 @@ export auto open_local_thumbnail(ref<str> name, ThumbnailResource resource, cons
     } else {
         if (resource == ThumbnailResource::Video)
             identity.push_str("|video-v1"_str);
-        first = open_thumbnail_file(path->as_path(), cancel, resource == ThumbnailResource::Video).ok();
+        first = open_thumbnail_file(path->as_path(), cancel).ok();
     }
     if (!first || cancel.cancelled())
         return None();
@@ -150,7 +154,8 @@ export auto open_local_thumbnail(ref<str> name, ThumbnailResource resource, cons
     } else {
         identity.clear();
     }
+    auto video_path = resource == ThumbnailResource::Video ? path.take().unwrap() : PathBuf {};
     return Some(Arc<LocalThumbnailSource>::make_in(vui::image_allocator(vui::ImageMemoryKind::Control),
-                                                   LocalThumbnailSource { first.take().unwrap(), rstd::move(second), rstd::move(definitions), rstd::move(identity), resource }));
+                                                   LocalThumbnailSource { first.take().unwrap(), rstd::move(second), rstd::move(definitions), rstd::move(identity), resource, rstd::move(video_path) }));
 }
 } // namespace waywallen::vui_ui

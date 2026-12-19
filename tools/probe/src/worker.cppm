@@ -1,9 +1,4 @@
-module;
-#include <sys/resource.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-module waywallen.probe;
+export module waywallen.probe:worker;
 import :support;
 import :lua;
 import luato;
@@ -145,43 +140,7 @@ bool request(const Value& input, LuaPrograms& scripts) {
     return output_ok && output(result);
 }
 
-// One-shot mode reads a regular file on stdin and writes two little-endian
-// u32 dimensions followed by packed RGBA8, without the JSON handshake.
-int thumbnail(u32 max_edge) {
-    struct stat info {};
-    if (::fstat(STDIN_FILENO, &info) != 0 || ! S_ISREG(info.st_mode)) return 2;
-    // One-shot probes are launched outside the daemon's memory-limited worker pool.
-    constexpr rlim_t budget = 2ULL * 1024 * 1024 * 1024;
-    struct rlimit limit {};
-    if (::getrlimit(RLIMIT_AS, &limit) != 0) return 1;
-    if (limit.rlim_cur > budget) {
-        limit.rlim_cur = budget;
-        if (::setrlimit(RLIMIT_AS, &limit) != 0) return 1;
-    }
-    auto frame = wavsen::decode::extract_thumbnail("/proc/self/fd/0"_str, { .max_edge = max_edge });
-    if (! frame) return 1;
-
-    const auto width = frame->width.to_le_bytes(), height = frame->height.to_le_bytes();
-    auto       out = rstd::io::stdout();
-    if (! rstd::io::write_all(out, width.as_slice()) ||
-        ! rstd::io::write_all(out, height.as_slice()))
-        return 1;
-    auto pixels = rstd::bytes::Bytes::from_vec(rstd::move(frame->data));
-    return rstd::io::write_all(out, pixels.as_slice()).is_ok() ? 0 : 1;
-}
-
-int run() {
-    const auto args = rstd::iter::from_iter<Vec<rstd::ffi::OsString>>(rstd::env::args_os());
-    if (args.len() > usize(1)) {
-        if (args.len() != usize(3) ||
-            args[usize(1)].as_os_str().to_str().unwrap_or(""_str) != "--thumbnail"_str)
-            return 2;
-        const auto edge = args[usize(2)].as_os_str().to_str().unwrap_or(""_str);
-        const auto size = rstd::from_str<u32>(edge);
-        if (! size || *size == u32() || *size > u32(512) || edge.starts_with("+"_str)) return 2;
-        return thumbnail(*size);
-    }
-
+export int run_worker() {
     Value ready;
     ready["event"_str]            = string("ready"_str);
     ready["protocol_version"_str] = integer(i64(2));

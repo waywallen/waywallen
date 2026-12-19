@@ -3,6 +3,8 @@ import :images.thumbnail_cache;
 import :images.thumbnail_disk;
 import :images.thumbnail_jpeg;
 import :images.thumbnail_request;
+import :images.thumbnail_timeline;
+import :images.thumbnail_video;
 import :settings.disk_cache_preferences;
 import licache;
 import rstd;
@@ -104,18 +106,22 @@ class LocalThumbnailCache {
         }
     };
     struct Source {
+        struct Read {
+            Option<vui::DecodedImage> hit;
+            Option<u64> generation;
+        };
+
         Arc<Shared> shared;
         Database disk;
         SmallStr key;
         u64 epoch;
         vui::Index extent;
-        bool video;
 
-        auto clone() const -> Source { return { shared.clone(), disk.clone(), key.clone(), epoch, extent, video }; }
+        auto clone() const -> Source { return { shared.clone(), disk.clone(), key.clone(), epoch, extent }; }
         bool current() const { return epoch == shared->epoch.load(Ordering::Acquire); }
 
         void save(const vui::DecodedImage &frame, u64 generation) const {
-            if (!cacheable_thumbnail(frame, extent, video))
+            if (!cacheable_thumbnail(frame, extent, false))
                 return;
             auto writes = shared->writes.lock().unwrap();
             writes->retain([](const JoinHandle<void> &job) {
@@ -137,7 +143,7 @@ class LocalThumbnailCache {
                 writes->push(rstd::move(pending).unwrap());
         }
 
-        auto lookup(const vui::ImageDecodeSpec &spec, SharedAllocator working) const -> Lookup {
+        auto read(const vui::ImageDecodeSpec &spec, SharedAllocator working, bool video) const -> Read {
             if (spec.max_width != extent || spec.max_height != extent ||
                 spec.cover || spec.allow_gif_first_frame || !current())
                 return {};
@@ -158,9 +164,7 @@ class LocalThumbnailCache {
             }
             if (!found->writable || !current())
                 return {};
-            return { .store = Some(Box<Lookup::Store>::make([source = clone(), generation = found->generation](const vui::DecodedImage &frame) {
-                         source.save(frame, generation);
-                     })) };
+            return { .generation = Some(found->generation) };
         }
     };
 
@@ -177,7 +181,7 @@ class LocalThumbnailCache {
         if (work == Work::Open) {
             result.maximum = read_local_cache_preference().unwrap_or(local_cache_default_mib);
             if (auto root = open_thumbnail_disk_dir("local-thumbnails-v1"_str))
-                result.disk = Database::open_in(root.take().unwrap(), vui::image_allocator(vui::ImageMemoryKind::Control), { .max_bytes = thumbnail_disk_capacity(result.maximum), .max_idle_seconds = u64(30 * 86400) }).ok();
+                result.disk = Database::open_in(rstd::move(root->dir), rstd::move(root->path), vui::image_allocator(vui::ImageMemoryKind::Control), { .max_bytes = thumbnail_disk_capacity(result.maximum), .max_idle_seconds = u64(30 * 86400) }).ok();
         } else if (!result.disk) {
             result.notice = Notice::Failed;
         } else if (work == Work::Clear) {
@@ -215,21 +219,56 @@ class LocalThumbnailCache {
         (void)shared_->wake.request();
     }
 
+    auto source(ref<str> identity, vui::Index extent) const -> Option<Source> {
+        if (!disk_ || closing_ || paused_ || maximum_ == u32())
+            return None();
+        auto name = rstd::format("jpeg-v1:{}:{}", extent, identity);
+        return Some(Source { shared_.clone(), disk_->clone(), SmallStr::make_in(name.as_str(), disk_->allocator().clone()), shared_->epoch.load(Ordering::Acquire), extent });
+    }
+
   public:
     LocalThumbnailCache(RuntimeHandle runtime, vui::FrameWaker wake)
         : shared_(Arc<Shared>::make_in(vui::image_allocator(vui::ImageMemoryKind::Control), rstd::move(runtime), rstd::move(wake))) {
         start(Work::Open);
     }
 
-    auto lookup(ref<str> identity, vui::Index extent, bool video) const -> Option<Box<vui::AsyncImageSource::Lookup>> {
-        if (!disk_ || closing_ || paused_ || maximum_ == u32())
+    auto lookup(ref<str> identity, vui::Index extent) const -> Option<Box<vui::AsyncImageSource::Lookup>> {
+        auto cache = source(identity, extent);
+        if (!cache)
             return None();
-        auto name = rstd::format("jpeg-v1:{}:{}", extent, identity);
-        Source source { shared_.clone(), disk_->clone(), SmallStr::make_in(name.as_str(), disk_->allocator().clone()), shared_->epoch.load(Ordering::Acquire), extent, video };
         return Some(Box<vui::AsyncImageSource::Lookup>::make(
-            [source = rstd::move(source)](const vui::ImageDecodeSpec &spec, SharedAllocator working) {
-                return source.lookup(spec, rstd::move(working));
+            [cache = cache.take().unwrap()](const vui::ImageDecodeSpec &spec, SharedAllocator working) -> Lookup {
+                auto result = cache.read(spec, rstd::move(working), false);
+                if (!result.generation)
+                    return { .hit = rstd::move(result.hit) };
+                return { .store = Some(Box<Lookup::Store>::make([source = cache.clone(), generation = *result.generation](const vui::DecodedImage &frame) {
+                             source.save(frame, generation);
+                         })) };
             }));
+    }
+
+    auto video_decoder(ref<str> identity, vui::Index extent, Arc<LocalThumbnailSource> local) const -> Box<vui::AsyncImageSource::Decode> {
+        auto cache = local->reusable() ? source(identity, extent) : None<Source>();
+        return Box<vui::AsyncImageSource::Decode>::make(
+            [cache = rstd::move(cache), local = rstd::move(local)](const vui::AsyncImageInput &, const vui::ImageDecodeSpec &spec, SharedAllocator working, const vui::AsyncImageCancellation &cancel) -> Result<vui::DecodedImage, vui::ImageReadError> {
+                Option<licache::PreparedFile> prepared;
+                if (cache) {
+                    auto result = cache->read(spec, working.clone(), true);
+                    if (result.hit)
+                        return Ok(result.hit.take().unwrap());
+                    if (result.generation && !cancel.cancelled())
+                        prepared = cache->disk.prepare_file(cache->key.clone(), {}, *result.generation, u64(thumbnail_byte_limit.to_primitive())).ok();
+                }
+                auto frame = video_preview(local->video_path.as_path(), prepared, spec, rstd::move(working), cancel);
+                if (prepared) {
+                    if (frame && cache->current() && !cancel.cancelled() && local->validate() && cacheable_thumbnail(*frame, cache->extent, true))
+                        (void)prepared->commit(thumbnail_dimensions(*frame));
+                    else
+                        (void)prepared->abort();
+                    cache->shared->observe(cache->disk);
+                }
+                return frame;
+            });
     }
 
     void refresh() { start(Work::Refresh); }

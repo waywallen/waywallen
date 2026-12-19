@@ -499,13 +499,14 @@ class ThumbnailStore::State {
                 validate = Some(Box<Validate>::make([local = local.clone()] {
                     return local->validate();
                 }));
-                const bool video = local->resource == ThumbnailResource::Video;
-                if (local->reusable())
-                    lookup = local_cache_.lookup(key.source(), video ? preview_extent(entry) : preview_limit(quality_), video);
-                if (local->resource != ThumbnailResource::Image)
+                if (local->resource == ThumbnailResource::Video)
+                    decode = Some(local_cache_.video_decoder(key.source(), preview_extent(entry), local.clone()));
+                else if (local->reusable())
+                    lookup = local_cache_.lookup(key.source(), preview_limit(quality_));
+                if (local->resource == ThumbnailResource::Timeline)
                     decode = Some(Box<vui::AsyncImageSource::Decode>::make(
                         [local = local.clone()](const vui::AsyncImageInput &input, const vui::ImageDecodeSpec &spec, SharedAllocator working, const vui::AsyncImageCancellation &cancel) {
-                            return local->decode(input, spec, rstd::move(working), cancel);
+                            return local->decode_timeline(input, spec, rstd::move(working), cancel);
                         }));
             }
             source = Some(vui::AsyncImageSource {

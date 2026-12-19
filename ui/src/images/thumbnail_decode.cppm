@@ -132,7 +132,7 @@ export auto local_thumbnail_path(ref<str> name) -> Option<PathBuf> {
 }
 
 // Open nonblocking in case the path resolves to a FIFO; only regular files are inputs.
-export auto open_thumbnail_file(ref<rstd::path::Path> path, const ThumbnailCancellation &cancellation, bool keep_descriptor = false)
+export auto open_thumbnail_file(ref<rstd::path::Path> path, const ThumbnailCancellation &cancellation)
     -> Result<LocalThumbnailFile, vui::ImageReadError> {
     if (cancellation.cancelled())
         return Err(error(Stage::Cancelled));
@@ -147,10 +147,10 @@ export auto open_thumbnail_file(ref<rstd::path::Path> path, const ThumbnailCance
     if (cancellation.cancelled())
         return Err(error(Stage::Cancelled));
     auto version = version_of(*metadata);
-    auto check = (version || keep_descriptor) ? file->try_clone().ok().map([](File descriptor) {
+    auto check = version ? file->try_clone().ok().map([](File descriptor) {
         return Arc<File>::make_in(vui::image_allocator(vui::ImageMemoryKind::Control), rstd::move(descriptor));
     })
-                                              : None<Arc<File>>();
+                         : None<Arc<File>>();
     if (!check)
         version = None();
     auto owner = rstd::io::SharedReadAt::try_make_in(vui::image_allocator(vui::ImageMemoryKind::Control),

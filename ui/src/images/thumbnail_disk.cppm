@@ -28,7 +28,12 @@ auto open_cache_dir(const Dir &parent, ref<str> name) -> Option<Dir> {
 }
 } // namespace
 
-auto open_thumbnail_disk_dir(ref<str> name) -> Option<Dir> {
+struct ThumbnailDirectory {
+    Dir dir;
+    PathBuf path;
+};
+
+auto open_thumbnail_disk_dir(ref<str> name) -> Option<ThumbnailDirectory> {
     auto dirs = rstd::dirs::BaseDirs::detect_xdg();
     if (!dirs)
         return None();
@@ -44,7 +49,8 @@ auto open_thumbnail_disk_dir(ref<str> name) -> Option<Dir> {
     auto dir = open_cache_dir(*app, name);
     if (!dir || ::fchmod(dir->as_raw_fd(), 0700) != 0)
         return None();
-    return dir;
+    auto path = PathBuf::from(*base).join("waywallen"_str).join(name);
+    return Some(ThumbnailDirectory { dir.take().unwrap(), rstd::move(path) });
 }
 
 export auto thumbnail_disk_capacity(u32 mib) -> usize {
@@ -60,7 +66,7 @@ export auto open_thumbnail_disk_cache(RuntimeHandle runtime, u32 mib) -> coro<Op
     auto opened = co_await rstd::move(pending).unwrap();
     if (!opened || !*opened)
         co_return None();
-    auto cache = co_await ThumbnailDiskCache::open(rstd::move(runtime), rstd::move(opened).unwrap().unwrap(), { .max_bytes = thumbnail_disk_capacity(mib) });
+    auto cache = co_await ThumbnailDiskCache::open(rstd::move(runtime), rstd::move((**opened).dir), { .max_bytes = thumbnail_disk_capacity(mib) });
     co_return rstd::move(cache).ok();
 }
 } // namespace waywallen::vui_ui

@@ -813,6 +813,7 @@ name = "waywallen-probe"
 version = "0.7.1"
 dependencies = [
   "luato",
+  "rstd-argparse",
   "rstd-json",
   "rstd-std",
   "wavsen",
