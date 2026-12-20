@@ -63,6 +63,7 @@ constexpr Scalar toolbar_top = 4;
 constexpr Scalar toolbar_height = 48;
 constexpr Scalar toolbar_gap = 8;
 constexpr Scalar search_width = 120;
+constexpr Scalar search_max_width = 320;
 constexpr Scalar search_indicator_height = 4;
 
 enum class Dialog {
@@ -184,6 +185,8 @@ auto selectors(cx::NodeRef anchor, Dialog kind, DiscoverSnapshot::Ptr snapshot,
 
 struct ToolbarFields {
     bool search;
+    // Room the actions next to the fields need to stay out of their overflow menu.
+    Scalar reserve;
 
     auto measure(vui::LayoutMeasureContext &context, vui::LayoutConstraints limits) -> Result<Size, vui::UiError> {
         const auto count = context.child_count();
@@ -208,7 +211,9 @@ struct ToolbarFields {
         for (usize i; i < count; ++i) {
             const auto width = i < selectors ? widths[i] : search_share;
             const auto limit = width + max(Scalar(0), spare);
-            const auto field = min(search_width, limit);
+            // The search field starts at search_width and takes the room the actions leave.
+            const auto grow = max(Scalar(0), spare - reserve);
+            const auto field = min(limit, max(min(search_width, limit), min(search_max_width, width + grow)));
             auto child = context.measure_child(i, i < selectors ? vui::LayoutConstraints { Some(Scalar(limit)), limits.max_height } : vui::LayoutConstraints { Some(Scalar(field)), limits.max_height, field });
             if (!child)
                 return Err(child.unwrap_err());
@@ -329,10 +334,11 @@ auto toolbar(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<Discove
     actions.push(library_toolbar_item(WallpaperToolbarIcon::Filter, tr::filters(), inputs.open_filters, filtered, browse && !(*source)->filters.is_empty()));
     actions.push(library_toolbar_item(WallpaperToolbarIcon::Refresh, tr::refresh(), inputs.refresh, false, browse && !data.loading));
 
+    const auto reserve = Scalar(actions.len().to_primitive()) * (toolbar_height + toolbar_gap);
     const auto field_limit = max(Scalar(0), size.width - 2 * toolbar_inset - toolbar_height);
     auto modifier = cx::Modifier {}.size(size.width, toolbar_top + toolbar_height).padding(vui::Insets { toolbar_inset, toolbar_top, toolbar_inset, 0 });
     return cx::row({ .modifier = rstd::move(modifier), .hit_self = false }, [&](cx::RowScope &row) {
-        row.add(cx::element(ToolbarFields { search_shown },
+        row.add(cx::element(ToolbarFields { search_shown, reserve },
                             { .style = { .layout = { .max_width = Some(Scalar(field_limit)) }, .hit_self = false } },
                             rstd::move(fields)));
         row.add(cx::stack({ .modifier = row.weight(1), .hit_self = false },
