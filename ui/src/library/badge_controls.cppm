@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:library.badge_controls;
+import :presentation.error_text;
 import :library.badge_settings;
 import :icons.slots;
 import :l10n.library;
@@ -273,7 +274,7 @@ auto rule_form(const BadgeControls &controls) -> cx::Element {
     const auto error = cx::snapshot(controls.error);
     if (!error.value().is_empty())
         children.push(mat::text({
-            .value = error.value().clone(),
+            .value = error_text(error.value().as_str()),
             .role = mat::TypographyRole::BodySmall,
             .color = Some(vui::Color(theme.colors.error)),
             .wrap = Some(vui::TextWrap::Word),

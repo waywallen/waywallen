@@ -48,8 +48,5 @@
   "info_unit_mib": "МиБ",
   "info_unit_gib": "ГиБ",
   "info_unit_tib": "ТиБ",
-  "info_decimal_separator": ",",
-  "control_timed_out": "Демон не ответил вовремя; изменения могли уже примениться",
-  "control_closed": "Соединение с демоном прервано",
-  "control_queue_full": "Слишком много запросов ждут ответа демона"
+  "info_decimal_separator": ","
 }
