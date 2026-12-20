@@ -5,7 +5,7 @@
   "canvas_name": "Название холста",
   "canvas_delete_question": "Удалить холст?",
   "canvas_delete_hint": "Компоновка холста будет удалена. Его дисплеи снова станут независимыми.",
-  "canvas_confirm_delete": "OK",
+  "canvas_confirm_delete": "ОК",
   "original_size": "Исходный размер {size}",
   "width": "Ширина",
   "height": "Высота",

@@ -53,5 +53,8 @@
   "info_unit_mib": "MiB",
   "info_unit_gib": "GiB",
   "info_unit_tib": "TiB",
-  "info_decimal_separator": "."
+  "info_decimal_separator": ".",
+  "control_timed_out": "Request timed out; changes may already have been applied",
+  "control_closed": "Daemon connection closed",
+  "control_queue_full": "Too many pending requests"
 }

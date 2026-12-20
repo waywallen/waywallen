@@ -264,6 +264,19 @@ auto copyable_error_notice(ref<str> error) -> mat::SnackbarRequest {
     return notice;
 }
 
+auto control_failure_text(const l10n::remote::Messages &words, ControlErrorKind kind, ref<str> fallback) -> String {
+    switch (kind) {
+    case ControlErrorKind::TimedOut:
+        return words.control_timed_out();
+    case ControlErrorKind::Closed:
+        return words.control_closed();
+    case ControlErrorKind::QueueFull:
+        return words.control_queue_full();
+    default:
+        return String::make(fallback);
+    }
+}
+
 auto acquisition_notice(AcquisitionNotice notice, const PluginTranslations &translations, ref<str> locale)
     -> Option<mat::SnackbarRequest> {
     auto detail = translations.translate(notice.localized, locale);
@@ -274,9 +287,11 @@ auto acquisition_notice(AcquisitionNotice notice, const PluginTranslations &tran
     if (notice.source)
         detail = (*notice.source)->display_hint(translations, locale);
     return Some(
-        mat::SnackbarRequest { .message_content = [kind = notice.kind, detail = rstd::move(detail)](
-                                                      const cx::LocaleContext &context) {
+        mat::SnackbarRequest { .message_content = [kind = notice.kind,
+                                                   failure = notice.source ? Option<ControlErrorKind>() : notice.failure,
+                                                   raw = rstd::move(detail)](const cx::LocaleContext &context) {
             const auto words = l10n::remote::messages(context.message_locale.as_str());
+            const auto detail = failure ? control_failure_text(words, *failure, raw.as_str()) : raw.clone();
             switch (kind) {
             case AcquisitionNoticeKind::DownloadRejected:
                 return words.acquire_rejected_notice(detail.as_str());
