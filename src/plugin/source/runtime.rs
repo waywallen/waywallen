@@ -87,6 +87,20 @@ pub(super) struct PluginCapabilities {
     lifecycle: bool,
 }
 
+impl PluginCapabilities {
+    pub(super) fn item_removal(&self) -> Option<ItemRemoval> {
+        if !self.source_item_remove {
+            return None;
+        }
+        match self.discover.as_ref().and_then(|discover| discover.remote) {
+            Some(RemoteCapability::Download) => Some(ItemRemoval::Download),
+            Some(RemoteCapability::Subscription) => None,
+            None if self.source.is_some() => Some(ItemRemoval::Trash),
+            None => Some(ItemRemoval::Plugin),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct PluginStateMigration {
     schema_id: String,
@@ -2647,6 +2661,20 @@ impl LuaPluginRuntime {
         self.entries.iter().find(|e| e.item_id.to_string() == id)
     }
 
+    async fn wallpaper_libraries(&self, plugin_name: &str) -> Result<Vec<String>> {
+        let Some(db) = &self.db else {
+            return Ok(Vec::new());
+        };
+        let Some(plugin) = repo::find_plugin_by_name(db, plugin_name).await? else {
+            return Ok(Vec::new());
+        };
+        Ok(repo::list_libraries_by_plugin(db, plugin.id)
+            .await?
+            .into_iter()
+            .map(|library| library.path)
+            .collect())
+    }
+
     /// Resolve renderer resources and authored property defaults for `entry`.
     pub async fn call_apply(
         &mut self,
@@ -2664,6 +2692,7 @@ impl LuaPluginRuntime {
             log::warn!("source plugin '{plugin_name}' has no wallpaper.apply capability");
             return Ok(WallpaperApply::default());
         }
+        let libraries = self.wallpaper_libraries(plugin_name).await?;
         let body = async {
             let apply_fn: LuaFunction = self.lua.registry_value(
                 callbacks
@@ -2674,10 +2703,8 @@ impl LuaPluginRuntime {
             let entry_tbl = self
                 .wallpaper_entry_table(entry)
                 .map_err(mlua::Error::external)?;
-            // Build the same ctx scan(ctx) sees; apply runs per item, so
-            // the libraries list is intentionally empty.
             let ctx = self
-                .build_ctx(Some(plugin_name), &[])
+                .build_ctx(Some(plugin_name), &libraries)
                 .map_err(mlua::Error::external)?;
             let result: LuaTable = self
                 .call_plugin_callback_async(plugin_name, &apply_fn, (entry_tbl, ctx))
@@ -2726,7 +2753,8 @@ impl LuaPluginRuntime {
                     Error::Internal(anyhow!("module.wallpaper.properties required"))
                 })?)?;
         let entry_tbl = self.wallpaper_entry_table(entry)?;
-        let ctx = self.build_ctx(Some(plugin_name), &[])?;
+        let libraries = self.wallpaper_libraries(plugin_name).await?;
+        let ctx = self.build_ctx(Some(plugin_name), &libraries)?;
         let result: mlua::Value = self
             .call_plugin_callback_async(plugin_name, &props_fn, (entry_tbl, ctx))
             .await
@@ -4204,8 +4232,7 @@ impl LuaPluginRuntime {
     pub fn supports_item_remove(&self, plugin_name: &str) -> bool {
         self.plugin_infos
             .get(plugin_name)
-            .map(|info| info.capabilities.source_item_remove)
-            .unwrap_or(false)
+            .is_some_and(|info| info.capabilities.item_removal().is_some())
     }
 
     pub async fn remove_item(
@@ -4214,16 +4241,35 @@ impl LuaPluginRuntime {
         entry: &WallpaperEntry,
         libraries: &[String],
     ) -> Result<SourceRemoval> {
+        self.remove_item_with_trash(
+            plugin_name,
+            entry,
+            libraries,
+            crate::system::trash::trash_file,
+        )
+        .await
+    }
+
+    pub(super) async fn remove_item_with_trash<F, Fut>(
+        &mut self,
+        plugin_name: &str,
+        entry: &WallpaperEntry,
+        libraries: &[String],
+        trash: F,
+    ) -> Result<SourceRemoval>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: std::future::Future<Output = anyhow::Result<()>>,
+    {
         let callbacks = self
             .callbacks
             .get(plugin_name)
             .ok_or_else(|| Error::SourcePluginNotFound(plugin_name.to_string()))?;
-        let Some(info) = self.plugin_infos.get(plugin_name) else {
-            return Err(Error::SourcePluginNotFound(plugin_name.to_string()));
-        };
-        if !info.capabilities.source_item_remove {
-            return Err(Error::SourceItemRemoveUnsupported(plugin_name.to_string()));
-        }
+        let kind = self
+            .plugin_infos
+            .get(plugin_name)
+            .and_then(|info| info.capabilities.item_removal())
+            .ok_or_else(|| Error::SourceItemRemoveUnsupported(plugin_name.to_string()))?;
 
         let remove_fn: LuaFunction = self.lua.registry_value(
             callbacks
@@ -4233,6 +4279,43 @@ impl LuaPluginRuntime {
         )?;
         let ctx = self.build_ctx(Some(plugin_name), libraries)?;
         let entry_tbl = self.wallpaper_entry_table(entry)?;
+        if kind == ItemRemoval::Trash {
+            let requested = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let pending = requested.clone();
+            let selected = entry.resource.clone();
+            let request = self.lua.create_function(move |_, path: String| {
+                if path != selected || pending.swap(true, Ordering::Relaxed) {
+                    return Err(mlua::Error::external(
+                        "only the selected file may be trashed once",
+                    ));
+                }
+                Ok(true)
+            })?;
+            // Older scanning sources call remove_file. Neither spelling may unlink a local original.
+            ctx.set("trash_file", request.clone())?;
+            ctx.set("remove_file", request.clone())?;
+            ctx.get::<LuaTable>("fs")?.set("remove_file", request)?;
+            self.call_plugin_callback_async::<()>(plugin_name, &remove_fn, (ctx, entry_tbl))
+                .await
+                .map_err(|e| Error::SourceItemRemoveFailed {
+                    plugin: plugin_name.to_owned(),
+                    message: redact_secrets(&e.to_string()),
+                })?;
+            if !requested.load(Ordering::Relaxed) {
+                return Err(Error::SourceItemRemoveFailed {
+                    plugin: plugin_name.to_owned(),
+                    message: "The source did not select a file to trash".into(),
+                });
+            }
+            self.persist_state(plugin_name)?;
+            trash(entry.resource.clone())
+                .await
+                .map_err(|err| Error::SourceItemRemoveFailed {
+                    plugin: plugin_name.to_owned(),
+                    message: redact_secrets(&format!("{err:#}")),
+                })?;
+            return Ok(SourceRemoval { _artifact: None });
+        }
         let artifact = Arc::new(StdMutex::new(None::<crate::remote_asset::Removal>));
         let retained = artifact.clone();
         let source_id = plugin_name.to_owned();

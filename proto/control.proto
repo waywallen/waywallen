@@ -111,7 +111,11 @@ message Request {
     LibraryRelocateRequest      library_relocate = 94;
     BrowserLoginCancelRequest   browser_login_cancel = 98;
     AudioOutputListRequest      audio_output_list = 99;
-    SystemWallpaperSnapshotsRequest system_wallpaper_snapshots = 100;
+    WallpaperPresetRequest      wallpaper_preset = 100;
+    RemoteWallpaperLookupRequest remote_wallpaper_lookup = 101;
+    PlaybackStreamListRequest playback_stream_list = 102;
+    PlaybackStepRequest playback_step = 103;
+    SystemWallpaperSnapshotsRequest system_wallpaper_snapshots = 104;
   }
 }
 
@@ -210,7 +214,11 @@ message Response {
     Empty                        library_relocate = 94;
     BrowserLoginCancelResponse   browser_login_cancel = 98;
     AudioOutputListResponse      audio_output_list = 99;
-    SystemWallpaperSnapshotsResponse system_wallpaper_snapshots = 100;
+    WallpaperPresetResponse      wallpaper_preset = 100;
+    RemoteWallpaperLookupResponse remote_wallpaper_lookup = 101;
+    PlaybackStreamListResponse playback_stream_list = 102;
+    Empty                      playback_step = 103;
+    SystemWallpaperSnapshotsResponse system_wallpaper_snapshots = 104;
   }
 }
 
@@ -415,10 +423,43 @@ message RendererInstance {
   repeated RuntimeCondition conditions = 10;
   repeated RendererRuntimeTag runtime_tags = 11;
   RendererState state = 17;
+  // Frame-interval statistics measured by the daemon on arrival. Absent when
+  // the renderer has not delivered a frame yet.
+  FramePacing frame_pacing = 18;
+}
+
+// Rolling frame-interval statistics for one renderer. The daemon timestamps
+// each delivered frame on arrival, so these numbers describe the cadence seen
+// by the daemon without any tracing or extra IPC traffic.
+//
+// `window_frames` is the validity flag: when it is 0 the window holds no
+// interval (the renderer just started, or every gap so far was a
+// discontinuity) and the percentiles below are meaningless zeros. Gaps longer
+// than two seconds are discontinuities, not cadence: they are counted in
+// `dropped_intervals` and never enter the window.
+message FramePacing {
+  // Every frame recorded since the last reset, including the first one.
+  uint64 frames = 1;
+  // Intervals currently in the window.
+  uint32 window_frames = 2;
+  double mean_ms = 3;
+  double p50_ms = 4;
+  double p95_ms = 5;
+  double p99_ms = 6;
+  double max_ms = 7;
+  // Sum of the intervals in the window, in seconds. Divide this by
+  // `window_frames` for the window's mean rate.
+  double window_secs = 8;
+  // Gaps discarded as discontinuities since the last reset.
+  uint64 dropped_intervals = 9;
 }
 
 message RendererPlayRequest  { string renderer_id = 1; }
 message RendererPauseRequest { string renderer_id = 1; }
+// Step all active playlists, falling back to the global queue when none are active.
+message PlaybackStepRequest {
+  int32 delta = 1; // -1 for previous, 1 for next.
+}
 message GlobalPauseToggleRequest {}
 message GlobalPauseToggleResponse { bool paused = 1; }
 message GlobalPauseSetRequest { bool paused = 1; }
@@ -522,6 +563,13 @@ enum WallpaperSubType {
   WALLPAPER_SUB_TYPE_TIMELINE = 1;
 }
 
+enum WallpaperRemoval {
+  WALLPAPER_REMOVAL_NONE = 0;
+  WALLPAPER_REMOVAL_TRASH = 1;
+  WALLPAPER_REMOVAL_DOWNLOAD = 2;
+  WALLPAPER_REMOVAL_PLUGIN = 3;
+}
+
 message WallpaperEntry {
   string id = 1;
   string name = 2;
@@ -572,11 +620,16 @@ message WallpaperEntry {
   bool hidden = 21;
   bool update_available = 22;
   WallpaperSubType sub_type = 23;
+  WallpaperRemoval removal = 24;
 }
 
 message WallpaperLibraryVisibility {
   // Empty hides no libraries, including remotely managed libraries.
   repeated int64 hidden_library_ids = 1;
+}
+
+message WallpaperOrientationExclusions {
+  repeated WallpaperOrientation values = 1;
 }
 
 message WallpaperListRequest {
@@ -607,6 +660,7 @@ message WallpaperListRequest {
   reserved 13;
   reserved "library_selection";
   WallpaperLibraryVisibility library_visibility = 14;
+  WallpaperOrientationExclusions orientation_exclusions = 15;
 }
 
 // Library-browser filter for the per-item `hidden` flag.
@@ -634,6 +688,18 @@ message WallpaperLookupResponse {
   repeated WallpaperEntry wallpapers = 1;
 }
 
+// Resolve an installed item by the exact source and external ID, without
+// calling the source plugin or exposing remotely managed libraries.
+message RemoteWallpaperLookupRequest {
+  string source_id = 1;
+  string external_id = 2;
+}
+message RemoteWallpaperLookupResponse {
+  WallpaperEntry wallpaper = 1;
+  // Multiple rows matched. No wallpaper is returned in this case.
+  bool ambiguous = 2;
+}
+
 // Fetch the freshest view of a single wallpaper (snapshot entry +
 // DB media-meta + tags). Used by the UI's detail panel so it can
 // show data that may have been written after the initial list page.
@@ -658,6 +724,34 @@ message WallpaperPropertySetRequest {
 }
 message WallpaperPropertySetResponse {}
 
+message WallpaperPresetRequest {
+  string wallpaper_id = 1;
+  oneof operation {
+    Empty list = 2;
+    string save_name = 3;
+    int64 update_id = 4;
+    WallpaperPresetRename rename = 5;
+    int64 delete_id = 6;
+    int64 apply_id = 7;
+  }
+  bool protect_unsaved_values = 8;
+}
+message WallpaperPresetRename {
+  int64 preset_id = 1;
+  string name = 2;
+}
+message WallpaperPreset {
+  int64 id = 1;
+  string name = 2;
+}
+message WallpaperPresetResponse {
+  repeated WallpaperPreset presets = 1;
+  // The DB change succeeded, but a live renderer could not be updated.
+  bool renderer_update_failed = 2;
+  // The requested apply would overwrite values not saved in a preset.
+  bool confirmation_required = 3;
+}
+
 // Commit or clear the per-wallpaper display layout override. Unlike
 // `WallpaperPropertySetRequest`, this is daemon-owned data and is
 // persisted outside renderer user-property overrides.
@@ -676,6 +770,9 @@ message WallpaperRemoveRequest {
 }
 message WallpaperRemoveResponse {
   uint32 removed_count = 1;
+  // A partial batch keeps the successful removals and reports the first failure.
+  uint32 failed_count = 2;
+  string error = 3;
 }
 
 message WallpaperUnsubscribeRequest {
@@ -734,7 +831,13 @@ message SourcePluginInfo {
 }
 
 message WallpaperApplyRequest {
-  string wallpaper_id = 1;
+  oneof wallpaper {
+    string wallpaper_id = 1;
+    // Exact source ID. Must identify a single entry in the library.
+    string external_id = 7;
+    // Absolute resource path of a library entry, not an import request.
+    string file_path = 8;
+  }
   // Empty means every Canvas once plus every independent live display.
   repeated PresentationTarget targets = 5;
   // Optional renderer plugin name. Empty (default) lets the daemon pick
@@ -1072,7 +1175,9 @@ message DisplayRenameResponse {
   DisplayInfo display = 1;
 }
 
-message RemoteAvailabilityRequest {}
+message RemoteAvailabilityRequest {
+  bool refresh_browser_helpers = 1;
+}
 
 message RemoteSortOption {
   string key = 1;
@@ -1247,6 +1352,7 @@ message PluginActionRequest {
   string plugin_id = 1;
   string action_id = 2;
   map<string, string> values = 3;
+  string browser_helper_id = 4;
 }
 message PluginActionResponse {
   bool accepted = 1;
@@ -1257,6 +1363,17 @@ message PluginActionResponse {
 message RemoteAvailabilityResponse {
   repeated RemoteSourceInfo sources = 1;
   string default_source_id = 2;
+  repeated BrowserHelperInfo browser_helpers = 3;
+  string default_browser_helper_id = 4;
+}
+
+message BrowserHelperInfo {
+  string id = 1;
+  string label = 2;
+  string plugin_id = 3;
+  bool available = 4;
+  string error = 5;
+  PluginMessage label_text = 6;
 }
 
 message RemoteItem {
@@ -1547,6 +1664,7 @@ message LibraryEditRequest {
   int64 id = 1;
   map<string, string> settings = 2;
   string name = 3;
+  optional string path = 4;
 }
 
 message LibraryRenameRequest {
@@ -1834,6 +1952,9 @@ message GlobalSettings {
   // survives restarts.
   repeated string wallpaper_skip_types = 13;
 
+  // Omit to preserve the saved selection. An empty message shows all orientations.
+  WallpaperOrientationExclusions wallpaper_orientation_exclusions = 33;
+
   // Quick tag filter (independent of the rules): show only wallpapers
   // having any of these tags. Empty = all. Persisted across restarts.
   repeated string wallpaper_filter_tags = 14;
@@ -1870,6 +1991,9 @@ message GlobalSettings {
   // stream is visible through PulseAudio/PipeWire-Pulse.
   optional bool mute_when_other_audio = 21;
 
+  // Only affects automatic muting. Omit to preserve rules, send empty to clear.
+  PlaybackExclusions playback_exclusions = 32;
+
   // Allow audio-response wallpapers to capture the system output spectrum.
   bool audio_capture_enabled = 22;
 
@@ -1891,10 +2015,10 @@ message GlobalSettings {
   TransitionConfig transition = 28;
 
   // Absent preserves the current value for clients predating this setting.
-  optional bool system_wallpaper_enabled = 32;
+  optional bool system_wallpaper_enabled = 34;
   // True follows the display integration's safe default, overriding the bool above.
   // Responses include the effective bool and whether this automatic mode is active.
-  bool system_wallpaper_auto = 33;
+  bool system_wallpaper_auto = 35;
 }
 
 enum AutoAction {
@@ -2083,6 +2207,7 @@ message PlaylistSummary {
   int64 revision = 8;
   bool synchronized_selection = 9;
   PlaylistSource source = 10;
+  bool advance_on_video_end = 11;
 }
 
 message PlaylistListRequest {}
@@ -2110,6 +2235,8 @@ message PlaylistUpdateRequest {
   repeated string entry_ids = 6;
   bool synchronized_selection = 7;
   PlaylistSource source = 8;
+  // Omission preserves the current value for older editors.
+  optional bool advance_on_video_end = 9;
 }
 
 message PlaylistCreateRequest {
@@ -2119,6 +2246,7 @@ message PlaylistCreateRequest {
   repeated string entry_ids = 4;
   bool synchronized_selection = 5;
   PlaylistSource source = 6;
+  bool advance_on_video_end = 7;
 }
 message PlaylistCreateResponse {
   int64 id = 1;
@@ -2166,11 +2294,13 @@ message PlaylistDisplayStatus {
   PlaylistMode mode = 3;
   uint32 interval_secs = 4;
   string current_id = 5;
-  uint32 position = 6;
+  uint32 position = 6; // Zero-based index in the playlist, including in shuffle mode.
   uint32 count = 7;
-  uint32 remaining_secs = 8;
+  uint32 remaining_secs = 8; // Remaining interval, rounded up to the next second.
   bool waiting = 9;
   string error = 10;
+  bool waiting_for_video_end = 11;
+  string playlist_name = 12;
 }
 
 message PlaylistStatusRequest {}
@@ -2234,6 +2364,42 @@ message AudioOutputListResponse {
   repeated AudioOutput outputs = 1;
   // False when no sound server could be reached; `outputs` is then empty and
   // `error` says why.
+  bool available = 2;
+  string error = 3;
+}
+
+enum PlaybackField {
+  PLAYBACK_FIELD_UNSPECIFIED = 0;
+  PLAYBACK_FIELD_APPLICATION_ID = 1;
+  PLAYBACK_FIELD_APPLICATION_NAME = 2;
+  PLAYBACK_FIELD_PROCESS_BINARY = 3;
+  PLAYBACK_FIELD_NODE_NAME = 4;
+  PLAYBACK_FIELD_MEDIA_NAME = 5;
+}
+
+message PlaybackExclusion {
+  PlaybackField field = 1;
+  string value = 2;
+  // A literal match unless enabled. Patterns recognize only '*' and '?'.
+  bool pattern = 3;
+}
+
+message PlaybackExclusions {
+  repeated PlaybackExclusion rules = 1;
+}
+
+// A snapshot for selecting an exact rule. Missing properties are empty.
+message PlaybackStream {
+  string application_id = 1;
+  string application_name = 2;
+  string process_binary = 3;
+  string node_name = 4;
+  string media_name = 5;
+}
+
+message PlaybackStreamListRequest {}
+message PlaybackStreamListResponse {
+  repeated PlaybackStream streams = 1;
   bool available = 2;
   string error = 3;
 }
@@ -2336,6 +2502,7 @@ message PluginInfo {
   string update = 7;
   PluginUpdateInfo update_info = 8;
   PluginCompat compat = 9;
+  PluginMessage name_text = 10;
 }
 
 message PluginListRequest {}

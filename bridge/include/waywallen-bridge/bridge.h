@@ -26,8 +26,10 @@
 #include <waywallen-bridge/drm_fourcc.h>
 #include <waywallen-bridge/protocol_bits.h>
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -50,6 +52,33 @@ int ww_bridge_connect(const char* socket_path);
 
 /* Close a bridge socket. Equivalent to close(fd). */
 void ww_bridge_close(int sock);
+
+/* Query the daemon's capabilities before freeing Init. Only daemons without
+ * a capability list use the legacy playback flag. */
+#define WW_BRIDGE_HAS_CAPS 1
+static inline bool ww_bridge_has_cap(const waywallen_renderer_init_t* init, const char* name) {
+    if (! init || ! name || ! *name || ! init->settings.data) return false;
+
+    const char* legacy_playback = NULL;
+    for (uint32_t i = 0; i < init->settings.count; ++i) {
+        const ww_kv_t* entry = &init->settings.data[i];
+        if (! entry->key) continue;
+        if (strcmp(entry->key, "waywallen.playback_events") == 0) legacy_playback = entry->value;
+        if (strcmp(entry->key, "waywallen.caps") != 0) continue;
+
+        const size_t len = strlen(name);
+        const char*  p   = entry->value;
+        while (p && *p) {
+            size_t n = strcspn(p, ",");
+            if (n == len && memcmp(p, name, len) == 0) return true;
+            p += n;
+            if (*p) ++p;
+        }
+        return false;
+    }
+    return legacy_playback && strcmp(legacy_playback, "1") == 0 &&
+           strcmp(name, "playback-events") == 0;
+}
 
 /* -----------------------------------------------------------------------
  * Logging
@@ -117,6 +146,17 @@ int ww_bridge_recv_frame(int sock, uint16_t* opcode_out, uint8_t** body_out, siz
  * daemon then conservatively assumes cross-GPU and forces HOST_VISIBLE
  * placement on every subsequent buffer negotiation. */
 int ww_bridge_send_ready(int sock, const waywallen_drm_node_t* drm_node);
+
+/* After Ready, advertise once if ww_bridge_has_cap(init, "playback-events").
+ * Number completed playthroughs from 1 per connection. terminal is 0 on loop,
+ * 1 at non-looping EOF. */
+int ww_bridge_send_playback_capabilities(int sock);
+int ww_bridge_send_playback_finished(int sock, uint64_t sequence, uint32_t terminal);
+
+/* Only if ww_bridge_has_cap(init, "media-control").
+ * Success means the request was sent, not that playback changed. */
+#define WW_BRIDGE_HAS_MEDIA_CONTROL 1
+int ww_bridge_request_media_control(int sock, waywallen_media_control_t action);
 
 /* Emit `BindBuffers` carrying one DMA-BUF fd per flattened buffer plane.
  * `fds` must have exactly `pool->count * pool->format.plane_count` entries. */

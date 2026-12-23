@@ -1,0 +1,71 @@
+{
+  "@@locale": "en",
+  "title": "Manage {first}",
+  "@title": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      }
+    }
+  },
+  "account_login": "Login",
+  "general": "General",
+  "saving": "Saving…",
+  "empty": "This remote has no login or settings to manage.",
+  "save_failed": "Couldn't save remote settings",
+  "action_failed": "Login action failed",
+  "manage": "Manage",
+  "log_in": "Log in",
+  "log_in_to": "Log in to {first}",
+  "@log_in_to": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      }
+    }
+  },
+  "log_in_hint": "Log in to start browsing.",
+  "continue_action": "Continue",
+  "opening": "Opening the sign-in window…",
+  "verifying": "Verifying sign-in…",
+  "complete_in_browser": "Complete sign-in in the browser window.",
+  "sign_in": "Sign in",
+  "signed_in_as": "Signed in as {first}",
+  "@signed_in_as": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      }
+    }
+  },
+  "signed_in": "Signed in",
+  "sign_in_expired": "Sign-in expired",
+  "sign_in_failed": "Sign-in failed",
+  "cancel": "Cancel",
+  "close": "Close",
+  "browser_tip": "Browser: {first}",
+  "@browser_tip": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      }
+    }
+  },
+  "browser_unavailable": "This browser is unavailable.",
+  "refresh_browsers": "Refresh browsers",
+  "browser_error": "{first}: {second}",
+  "@browser_error": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "load_failed": "Couldn't load remote settings",
+  "starting_sign_in": "Starting sign-in…",
+  "scan_qr_code": "Scan the QR code to continue",
+  "waiting_for_confirmation": "Waiting for confirmation…"
+}

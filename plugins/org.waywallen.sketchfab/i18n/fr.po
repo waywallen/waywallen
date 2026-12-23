@@ -1,0 +1,254 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.sketchfab 0.1.0\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage-Team: French\nLast-Translator: Waywallen contributors\nPO-Revision-Date: 2026-12-07 00:00+0000\n"
+
+#: main.lua:44
+msgid "API Token"
+msgstr "Jeton d'API"
+
+#: sketchfab/session.lua:79
+msgid "API Token expired"
+msgstr "Jeton d'API expiré"
+
+#: sketchfab/session.lua:61
+msgid "API Token not verified"
+msgstr "Jeton d'API non vérifié"
+
+#: sketchfab/session.lua:85
+msgid "API Token verification failed"
+msgstr "Échec de la vérification du jeton d'API"
+
+#: sketchfab/api.lua:12
+msgid "Animals & Pets"
+msgstr "Animaux et animaux de compagnie"
+
+#: sketchfab/api.lua:58 sketchfab/api.lua:60
+msgid "Animated only"
+msgstr "Animés uniquement"
+
+#: sketchfab/map.lua:209
+msgid "Animations"
+msgstr "Animations"
+
+#: sketchfab/api.lua:13
+msgid "Architecture"
+msgstr "Architecture"
+
+#: sketchfab/api.lua:14
+msgid "Art & Abstract"
+msgstr "Art et abstrait"
+
+#: sketchfab/api.lua:37
+msgid "CC Attribution"
+msgstr "CC Attribution"
+
+#: sketchfab/api.lua:39
+msgid "CC Attribution-NoDerivs"
+msgstr "CC Attribution - Pas de modification"
+
+#: sketchfab/api.lua:40
+msgid "CC Attribution-NonCommercial"
+msgstr "CC Attribution - Pas d'utilisation commerciale"
+
+#: sketchfab/api.lua:42
+msgid "CC Attribution-NonCommercial-NoDerivs"
+msgstr "CC Attribution - Pas d'utilisation commerciale - Pas de modification"
+
+#: sketchfab/api.lua:41
+msgid "CC Attribution-NonCommercial-ShareAlike"
+msgstr "CC Attribution - Pas d'utilisation commerciale - Partage dans les mêmes conditions"
+
+#: sketchfab/api.lua:38
+msgid "CC Attribution-ShareAlike"
+msgstr "CC Attribution - Partage dans les mêmes conditions"
+
+#: sketchfab/api.lua:43
+msgid "CC0 Public Domain"
+msgstr "CC0 Domaine public"
+
+#: sketchfab/api.lua:15
+msgid "Cars & Vehicles"
+msgstr "Voitures et véhicules"
+
+#: sketchfab/map.lua:205
+msgid "Categories"
+msgstr "Catégories"
+
+#: sketchfab/api.lua:9
+msgid "Category"
+msgstr "Catégorie"
+
+#: sketchfab/api.lua:16
+msgid "Characters & Creatures"
+msgstr "Personnages et créatures"
+
+#: main.lua:45
+msgid "Copy the API Token from Sketchfab Settings → Password & API."
+msgstr "Copiez le jeton d'API depuis les paramètres de Sketchfab → Password & API."
+
+#: sketchfab/session.lua:86
+msgid "Could not verify the Sketchfab API Token. Try again later."
+msgstr "Impossible de vérifier le jeton d'API Sketchfab. Réessayez plus tard."
+
+#: sketchfab/api.lua:17
+msgid "Cultural Heritage & History"
+msgstr "Patrimoine culturel et histoire"
+
+#: sketchfab/map.lua:210
+msgid "Downloadable"
+msgstr "Téléchargeable"
+
+#: sketchfab/api.lua:18
+msgid "Electronics & Gadgets"
+msgstr "Électronique et gadgets"
+
+#: sketchfab/map.lua:208
+msgid "Faces"
+msgstr "Faces"
+
+#: sketchfab/api.lua:19
+msgid "Fashion & Style"
+msgstr "Mode et style"
+
+#: sketchfab/api.lua:20
+msgid "Food & Drink"
+msgstr "Nourriture et boissons"
+
+#: sketchfab/api.lua:21
+msgid "Furniture & Home"
+msgstr "Mobilier et maison"
+
+#: sketchfab/map.lua:212
+msgid "GLB archive"
+msgstr "Archive GLB"
+
+#: sketchfab/session.lua:132 sketchfab/session.lua:59 sketchfab/session.lua:9
+msgid "Guest mode"
+msgstr "Mode invité"
+
+#: sketchfab/api.lua:53
+msgid "Last 31 days"
+msgstr "31 derniers jours"
+
+#: sketchfab/api.lua:52
+msgid "Last 7 days"
+msgstr "7 derniers jours"
+
+#: sketchfab/api.lua:51
+msgid "Last day"
+msgstr "Dernières 24 heures"
+
+#: sketchfab/api.lua:34 sketchfab/map.lua:202
+msgid "License"
+msgstr "Licence"
+
+#: sketchfab/map.lua:203
+msgid "License requirements"
+msgstr "Conditions de la licence"
+
+#: main.lua:35
+msgid "Log in to Sketchfab"
+msgstr "Se connecter à Sketchfab"
+
+#: main.lua:14
+msgid "Log in with a Sketchfab API Token to download models."
+msgstr "Connectez-vous avec un jeton d'API Sketchfab pour télécharger des modèles."
+
+#: main.lua:13
+msgid "Login required"
+msgstr "Connexion requise"
+
+#: main.lua:73
+msgid "Most liked"
+msgstr "Les plus aimés"
+
+#: main.lua:74
+msgid "Most viewed"
+msgstr "Les plus vus"
+
+#: sketchfab/api.lua:22
+msgid "Music"
+msgstr "Musique"
+
+#: sketchfab/api.lua:23
+msgid "Nature & Plants"
+msgstr "Nature et plantes"
+
+#: sketchfab/api.lua:24
+msgid "News & Politics"
+msgstr "Actualités et politique"
+
+#: sketchfab/api.lua:25
+msgid "People"
+msgstr "Personnes"
+
+#: sketchfab/api.lua:26
+msgid "Places & Travel"
+msgstr "Lieux et voyages"
+
+#: sketchfab/api.lua:48
+msgid "Publication date"
+msgstr "Date de publication"
+
+#: main.lua:72
+msgid "Recently published"
+msgstr "Publiés récemment"
+
+#: main.lua:71
+msgid "Relevance"
+msgstr "Pertinence"
+
+#: main.lua:55
+msgid "Remove API Token"
+msgstr "Supprimer le jeton d'API"
+
+#: sketchfab/api.lua:27
+msgid "Science & Technology"
+msgstr "Science et technologie"
+
+#: sketchfab/api.lua:70 sketchfab/api.lua:72
+msgid "Show restricted content"
+msgstr "Afficher le contenu restreint"
+
+#: sketchfab/session.lua:127 sketchfab/session.lua:90
+msgid "Signed in as %1"
+msgstr "Connecté en tant que %1"
+
+#: main.lua:46
+msgid "Sketchfab API Token"
+msgstr "Jeton d'API Sketchfab"
+
+#: main.lua:8
+msgid "Sketchfab account"
+msgstr "Compte Sketchfab"
+
+#: sketchfab/api.lua:28
+msgid "Sports & Fitness"
+msgstr "Sport et fitness"
+
+#: sketchfab/api.lua:64 sketchfab/api.lua:66
+msgid "Staff picks only"
+msgstr "Sélection de l'équipe uniquement"
+
+#: main.lua:25
+msgid "Status"
+msgstr "État"
+
+#: sketchfab/map.lua:214
+msgid "USDZ archive"
+msgstr "Archive USDZ"
+
+#: main.lua:36
+msgid "Use your Sketchfab API Token from https://sketchfab.com/settings/password. Do not enter your password or Epic Games token."
+msgstr "Utilisez votre jeton d'API Sketchfab depuis https://sketchfab.com/settings/password. Ne saisissez pas votre mot de passe ni votre jeton Epic Games."
+
+#: sketchfab/map.lua:207
+msgid "Vertices"
+msgstr "Sommets"
+
+#: sketchfab/api.lua:29
+msgid "Weapons & Military"
+msgstr "Armes et armée"
+
+#: sketchfab/map.lua:213
+msgid "glTF archive"
+msgstr "Archive glTF"

@@ -14,6 +14,8 @@ mod m20261024_000001_item_can_remove;
 mod m20261107_000001_item_sub_type;
 mod m20261107_000002_library_settings;
 mod m20261107_000003_native_probe;
+mod m20261124_000001_wallpaper_property_preset;
+mod m20261213_000001_playlist_advance_on_video_end;
 
 pub struct Migrator;
 
@@ -35,6 +37,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261107_000001_item_sub_type::Migration),
             Box::new(m20261107_000002_library_settings::Migration),
             Box::new(m20261107_000003_native_probe::Migration),
+            Box::new(m20261124_000001_wallpaper_property_preset::Migration),
+            Box::new(m20261213_000001_playlist_advance_on_video_end::Migration),
         ]
     }
 }
@@ -193,6 +197,26 @@ mod tests {
         db.execute(stmt)
             .await
             .unwrap_or_else(|e| panic!("item.web_url missing: {e}"));
+    }
+
+    #[tokio::test]
+    async fn playlist_advance_on_video_end_defaults_off_for_existing_rows() {
+        let db = crate::model::connect_url("sqlite::memory:").await.unwrap();
+        downgrade_before(
+            &db,
+            m20261213_000001_playlist_advance_on_video_end::Migration,
+        )
+        .await;
+        db.execute_unprepared("INSERT INTO playlist (id,name,interval_secs) VALUES (1,'old',42)")
+            .await
+            .unwrap();
+        Migrator::up(&db, None).await.unwrap();
+        let playlist = crate::model::repo::playlists::get(&db, 1)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!playlist.advance_on_video_end);
+        assert_eq!(playlist.interval_secs, 42);
     }
 
     #[tokio::test]

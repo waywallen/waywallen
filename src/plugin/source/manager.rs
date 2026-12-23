@@ -978,12 +978,22 @@ impl LuaPluginRegistry {
                 .read()
                 .expect("plugin info lock poisoned")
                 .capabilities
-                .source_item_remove
+                .item_removal()
+                .is_some()
         })
     }
 
+    pub fn entry_removal(&self, entry: &WallpaperEntry) -> Option<ItemRemoval> {
+        if entry.can_remove == Some(false) {
+            return None;
+        }
+        let handle = self.handle(&entry.plugin_name).ok()?;
+        let info = handle.info.read().expect("plugin info lock poisoned");
+        info.capabilities.item_removal()
+    }
+
     pub fn supports_entry_remove(&self, entry: &WallpaperEntry) -> bool {
-        entry.can_remove != Some(false) && self.supports_item_remove(&entry.plugin_name)
+        self.entry_removal(entry).is_some()
     }
 
     pub fn supports_item_unsubscribe(&self, entry: &WallpaperEntry) -> bool {

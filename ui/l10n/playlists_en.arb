@@ -1,0 +1,50 @@
+{
+  "@@locale": "en",
+  "title": "Playlists",
+  "hidden": "Hidden wallpapers",
+  "create": "Create playlist",
+  "create_smart": "Create smart playlist",
+  "smart": "Smart playlist",
+  "empty": "No playlists found",
+  "all_tip": "Includes displays connected later",
+  "untitled": "Untitled",
+  "no_targets": "No displays",
+  "play": "Play playlist",
+  "pause": "Pause playlist",
+  "edit": "Edit playlist",
+  "edit_wallpapers": "Edit wallpapers",
+  "remove": "Delete playlist",
+  "all": "All",
+  "canvas_members": "{first} of {second} members online",
+  "@canvas_members": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "waiting": "Waiting for matching wallpapers",
+  "new_playlist": "New playlist",
+  "created": "Playlist created",
+  "create_failed": "Playlist creation failed",
+  "deleted": "Playlist deleted",
+  "delete_failed": "Playlist update failed",
+  "playback_failed": "Playlist playback failed",
+  "refresh": "Refresh",
+  "unhide": "Unhide",
+  "unhidden": "Unhidden",
+  "unhide_failed": "Unhide failed",
+  "hidden_empty": "No hidden wallpapers",
+  "hidden_load_failed": "Failed to load hidden wallpapers",
+  "wallpaper_count": "{count, plural, other {# wallpaper(s)}}",
+  "@wallpaper_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

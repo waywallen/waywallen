@@ -1,0 +1,23 @@
+{
+  "@@locale": "it",
+  "new_playlist": "Nuova playlist",
+  "add_playlist": "Aggiungi alla playlist",
+  "name": "Nome",
+  "create": "Crea",
+  "untitled": "Senza titolo",
+  "no_manual": "Nessuna playlist manuale trovata",
+  "apply": "Applica",
+  "created": "Playlist creata",
+  "added": "Aggiunto alla playlist",
+  "playlist_updated": "Playlist aggiornata",
+  "hide_failed": "Impossibile nascondere",
+  "remove_failed": "Rimozione non riuscita",
+  "create_failed": "Creazione della playlist non riuscita",
+  "playlist_update_failed": "Aggiornamento della playlist non riuscito",
+  "playlist_unavailable": "Playlist non disponibile",
+  "trash_action": "Sposta nel cestino",
+  "download_action": "Rimuovi download",
+  "confirm_removal": "Conferma rimozione",
+  "cancel": "Annulla",
+  "confirm": "Conferma"
+}

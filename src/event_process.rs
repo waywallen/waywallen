@@ -17,34 +17,23 @@ struct RecallKey {
     canvas_id: Option<String>,
 }
 
-/// Spawn the dispatcher. `restore_last` mirrors `cli.restore_last` —
-/// when false the wallpaper-recall watcher is never started even
+/// Start the notification dispatcher and optional per-display recall.
 pub fn spawn(state: Arc<DaemonContext>, restore_last: bool) {
     // Subscribe before submitting the task so publishers cannot win the
     // scheduler race and lose a transient event during startup.
     let mut bus = state.events.subscribe();
+    if restore_last {
+        spawn_wallpaper_recall(state.clone());
+    }
     let tasks_h = state.tasks.clone();
     tasks_h.spawn_async(
         tasks::TaskKind::Service,
         "service/event-process",
         async move {
-            let mut recall_started = !restore_last;
             let mut shutdown = state.shutdown_subscribe();
-
-            if !recall_started && state.events.is_sources_ready() {
-                spawn_wallpaper_recall(state.clone());
-                recall_started = true;
-            }
-
             loop {
                 tokio::select! {
                     event = bus.recv() => match event {
-                        Ok(GlobalEvent::SourcesReady) => {
-                            if !recall_started {
-                                spawn_wallpaper_recall(state.clone());
-                                recall_started = true;
-                            }
-                        }
                         Ok(GlobalEvent::DisplayConnectionFailed {
                             client_name,
                             reason,
@@ -61,12 +50,12 @@ pub fn spawn(state: Arc<DaemonContext>, restore_last: bool) {
                                 log::warn!("display connection notification failed: {e}");
                             }
                         }
+                        Ok(GlobalEvent::PlaylistChanged | GlobalEvent::SettingsChanged) => {
+                            crate::system::tray::dbusmenu::notify_menu_changed(&state).await;
+                        }
                         Ok(_) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            if !recall_started && state.events.is_sources_ready() {
-                                spawn_wallpaper_recall(state.clone());
-                                recall_started = true;
-                            }
+                            crate::system::tray::dbusmenu::notify_menu_changed(&state).await;
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => return Ok(()),
                     },
@@ -89,8 +78,7 @@ fn display_connection_notification_body(client_name: &str, reason: &str) -> Stri
     }
 }
 
-/// Long-lived watcher: re-apply each display's persisted wallpaper as
-/// it becomes visible. Spawned by the dispatcher when `SourcesReady`
+/// Re-apply each display's persisted wallpaper once its entry is available.
 fn spawn_wallpaper_recall(state: Arc<DaemonContext>) {
     let tasks_h = state.tasks.clone();
     tasks_h.spawn_async(
@@ -104,11 +92,16 @@ fn spawn_wallpaper_recall(state: Arc<DaemonContext>) {
             // select loop has a real deadline to wait on without an
             const IDLE_PARK: Duration = Duration::from_secs(3600);
 
+            let mut shutdown = state.shutdown_subscribe();
+            let ready = state.events.watch_wallpaper_recall();
+            if !crate::events::wait_until_ready(ready, &mut shutdown).await {
+                return Ok(());
+            }
+
             let mut seen: HashSet<scheduler::DisplayId> = HashSet::new();
             let mut pending: HashMap<RecallKey, (tokio::time::Instant, Vec<scheduler::DisplayId>)> =
                 HashMap::new();
             let mut events_rx = state.router.subscribe_events();
-            let mut shutdown = state.shutdown_subscribe();
 
             // Initial sweep of already-registered displays.
             for snap in state.router.snapshot_displays().await {
@@ -161,6 +154,30 @@ fn spawn_wallpaper_recall(state: Arc<DaemonContext>) {
                                     tasks::TaskKind::Apply,
                                     task_name,
                                     async move {
+                                        // A wake can register the same monitor more
+                                        // than once: the superseded registration is
+                                        // already gone by the time this fires, and
+                                        // applying to its id aborts the whole recall
+                                        // (leaving every other display untouched).
+                                        // Keep only displays that are still live.
+                                        let ids = if canvas_id.is_some() {
+                                            ids
+                                        } else {
+                                            let live: HashSet<scheduler::DisplayId> = state2
+                                                .router
+                                                .snapshot_displays()
+                                                .await
+                                                .into_iter()
+                                                .map(|d| d.id)
+                                                .collect();
+                                            retain_registered(ids, &live)
+                                        };
+                                        if canvas_id.is_none() && ids.is_empty() {
+                                            log::info!(
+                                                "wallpaper recall: {wp_id} has no registered display left; skipping"
+                                            );
+                                            return Ok(());
+                                        }
                                         log::info!(
                                             "wallpaper recall: applying {wp_id} to {} display(s)",
                                             ids.len()
@@ -200,6 +217,20 @@ fn spawn_wallpaper_recall(state: Arc<DaemonContext>) {
     );
 }
 
+/// Keep only display ids that are still registered.
+///
+/// A monitor that re-registers while waking (the plugin reports it once at the
+/// right extent and once with the other output's extent) leaves both ids in the
+/// pending recall. The superseded id is unregistered before the task fires, and
+/// applying to it fails the whole recall — so the surviving monitor keeps
+/// whatever renderer it had.
+fn retain_registered(
+    ids: Vec<scheduler::DisplayId>,
+    live: &HashSet<scheduler::DisplayId>,
+) -> Vec<scheduler::DisplayId> {
+    ids.into_iter().filter(|id| live.contains(id)).collect()
+}
+
 fn record(
     state: &Arc<DaemonContext>,
     pending: &mut HashMap<RecallKey, (tokio::time::Instant, Vec<scheduler::DisplayId>)>,
@@ -232,4 +263,29 @@ fn record(
         })
         .or_insert_with(|| (tokio::time::Instant::now() + settle, Vec::new()));
     entry.1.push(snap.id);
+}
+
+#[cfg(test)]
+mod recall_targets {
+    use super::*;
+
+    fn live(ids: &[scheduler::DisplayId]) -> HashSet<scheduler::DisplayId> {
+        ids.iter().copied().collect()
+    }
+
+    #[test]
+    fn drops_ids_that_were_superseded_by_a_re_registration() {
+        // 12 was the same monitor's first registration; it is gone by fire time.
+        assert_eq!(retain_registered(vec![12, 13], &live(&[13, 14])), vec![13]);
+    }
+
+    #[test]
+    fn keeps_everything_when_all_targets_are_registered() {
+        assert_eq!(retain_registered(vec![3, 7], &live(&[3, 7])), vec![3, 7]);
+    }
+
+    #[test]
+    fn returns_empty_when_no_target_survived() {
+        assert!(retain_registered(vec![9], &live(&[1, 2])).is_empty());
+    }
 }

@@ -2,9 +2,101 @@
 #include <waywallen-bridge/resolution.h>
 
 #include <assert.h>
+#include <errno.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static void test_init_caps(void) {
+    waywallen_renderer_init_t init = { 0 };
+    assert(! ww_bridge_has_cap(NULL, "media-control"));
+    assert(! ww_bridge_has_cap(&init, "playback-events"));
+
+    ww_kv_t settings[] = {
+        { "waywallen.playback_events", "0" },
+        { "waywallen.caps", "playback-events,unknown,media-control,mpris-v2" },
+    };
+    init.settings = (ww_kv_list_t) { .count = 2, .data = settings };
+    assert(ww_bridge_has_cap(&init, "playback-events"));
+    assert(ww_bridge_has_cap(&init, "media-control"));
+    assert(ww_bridge_has_cap(&init, "mpris-v2"));
+    assert(! ww_bridge_has_cap(&init, NULL));
+    assert(! ww_bridge_has_cap(&init, ""));
+    assert(! ww_bridge_has_cap(&init, "mpris"));
+    assert(! ww_bridge_has_cap(&init, "control"));
+    assert(! ww_bridge_has_cap(&init, "Media-Control"));
+    assert(! ww_bridge_has_cap(&init, "media-control,mpris-v2"));
+
+    settings[0].value = "1";
+    settings[1].value = ",,media-control-v2,playback-events-extra,";
+    assert(! ww_bridge_has_cap(&init, "media-control"));
+    assert(! ww_bridge_has_cap(&init, "playback-events"));
+    settings[1].value = "";
+    assert(! ww_bridge_has_cap(&init, "playback-events"));
+
+    init.settings.count = 1;
+    assert(ww_bridge_has_cap(&init, "playback-events"));
+    assert(! ww_bridge_has_cap(&init, "media-control"));
+    settings[0].value = "10";
+    assert(! ww_bridge_has_cap(&init, "playback-events"));
+    settings[0].value = "0";
+    assert(! ww_bridge_has_cap(&init, "playback-events"));
+}
+
+static void test_media_control(void) {
+    int sockets[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    assert(ww_bridge_request_media_control(sockets[0], 0) == -EINVAL);
+    assert(ww_bridge_request_media_control(sockets[0], 4) == -EINVAL);
+    for (unsigned action = 1; action <= 3; ++action) {
+        uint16_t opcode;
+        uint8_t* body;
+        size_t   len, n_fds;
+        assert(ww_bridge_request_media_control(sockets[0], action) == 0);
+        assert(ww_bridge_recv_frame(sockets[1], &opcode, &body, &len, NULL, 0, &n_fds) == 0);
+        assert(opcode == WW_EVT_MEDIA_CONTROL && len == 4 && n_fds == 0);
+        ww_evt_media_control_t event;
+        assert(ww_evt_media_control_decode(body, len, &event) == 0);
+        assert(event.action == action);
+        ww_evt_media_control_free(&event);
+        free(body);
+    }
+    close(sockets[0]);
+    close(sockets[1]);
+}
+
+static void test_playback_events(void) {
+    int sockets[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    assert(ww_bridge_send_playback_capabilities(sockets[0]) == 0);
+    uint16_t opcode;
+    uint8_t* body;
+    size_t   len, n_fds;
+    assert(ww_bridge_recv_frame(sockets[1], &opcode, &body, &len, NULL, 0, &n_fds) == 0);
+    assert(opcode == WW_EVT_PLAYBACK_CAPABILITIES && len == 0 && n_fds == 0);
+    ww_evt_playback_capabilities_t caps;
+    assert(ww_evt_playback_capabilities_decode(body, len, &caps) == 0);
+    ww_evt_playback_capabilities_free(&caps);
+    free(body);
+
+    assert(ww_bridge_send_playback_finished(sockets[0], 0, 1) == -EINVAL);
+    assert(ww_bridge_send_playback_finished(sockets[0], 1, 2) == -EINVAL);
+    for (uint32_t terminal = 0; terminal <= 1; ++terminal) {
+        const uint64_t sequence = (UINT64_C(1) << 32) + terminal;
+        assert(ww_bridge_send_playback_finished(sockets[0], sequence, terminal) == 0);
+        assert(ww_bridge_recv_frame(sockets[1], &opcode, &body, &len, NULL, 0, &n_fds) == 0);
+        assert(opcode == WW_EVT_PLAYBACK_FINISHED && n_fds == 0);
+        ww_evt_playback_finished_t event;
+        assert(ww_evt_playback_finished_decode(body, len, &event) == 0);
+        assert(event.sequence == sequence && event.terminal == terminal);
+        ww_evt_playback_finished_free(&event);
+        free(body);
+    }
+    close(sockets[0]);
+    close(sockets[1]);
+}
 
 static void test_subscription_codec(void) {
     char* kinds[] = { "audio", "pointer" };
@@ -238,6 +330,9 @@ static void test_render_target_limits(void) {
 }
 
 int main(void) {
+    test_init_caps();
+    test_media_control();
+    test_playback_events();
     test_render_target_limits();
     test_render_target_tagged_codec();
     test_subscription_codec();

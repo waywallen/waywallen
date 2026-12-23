@@ -325,6 +325,26 @@ int ww_bridge_send_ready(int sock, const waywallen_drm_node_t* drm_node) {
     WW_SEND_EVENT(sock, WW_EVT_READY, ww_evt_ready_encode, &m, NULL, 0);
 }
 
+int ww_bridge_request_media_control(int sock, waywallen_media_control_t action) {
+    if (action != WAYWALLEN_MEDIA_CONTROL_PLAY_PAUSE &&
+        action != WAYWALLEN_MEDIA_CONTROL_PREVIOUS && action != WAYWALLEN_MEDIA_CONTROL_NEXT)
+        return -EINVAL;
+    ww_evt_media_control_t m = { .action = action };
+    WW_SEND_EVENT(sock, WW_EVT_MEDIA_CONTROL, ww_evt_media_control_encode, &m, NULL, 0);
+}
+
+int ww_bridge_send_playback_capabilities(int sock) {
+    ww_evt_playback_capabilities_t m = { 0 };
+    WW_SEND_EVENT(
+        sock, WW_EVT_PLAYBACK_CAPABILITIES, ww_evt_playback_capabilities_encode, &m, NULL, 0);
+}
+
+int ww_bridge_send_playback_finished(int sock, uint64_t sequence, uint32_t terminal) {
+    if (! sequence || terminal > 1) return -EINVAL;
+    ww_evt_playback_finished_t m = { .sequence = sequence, .terminal = terminal };
+    WW_SEND_EVENT(sock, WW_EVT_PLAYBACK_FINISHED, ww_evt_playback_finished_encode, &m, NULL, 0);
+}
+
 int ww_bridge_send_bind_buffers(int sock, const waywallen_buffer_pool_t* pool, const int* fds) {
     if (! pool || ! fds) return -EINVAL;
     ww_evt_bind_buffers_t m     = { .pool = *pool };

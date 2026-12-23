@@ -3,7 +3,6 @@
 #include <pulse/pulseaudio.h>
 
 #include <dlfcn.h>
-#include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -60,9 +59,7 @@ typedef struct control {
     size_t           sink_capacity;
     size_t           sink_total;
 
-    ww_pulse_playback_stream_t* streams;
-    size_t                      stream_capacity;
-    size_t                      stream_total;
+    ww_pulse_playback_list_t* streams;
 
     size_t moved;
 } control_t;
@@ -288,17 +285,6 @@ static void on_sink_info(pa_context* context, const pa_sink_info* info, int eol,
     self->sink_total++;
 }
 
-static int32_t stream_process_id(control_t* self, const pa_sink_input_info* info) {
-    if (! info->proplist) return 0;
-    const char* value = self->api.proplist_gets(info->proplist, PA_PROP_APPLICATION_PROCESS_ID);
-    if (! value || ! *value) return 0;
-    errno                   = 0;
-    char*               end = NULL;
-    const unsigned long pid = strtoul(value, &end, 10);
-    if (errno != 0 || end == value || *end != '\0' || pid == 0 || pid > INT32_MAX) return 0;
-    return (int32_t)pid;
-}
-
 static void on_stream_info(pa_context* context, const pa_sink_input_info* info, int eol,
                            void* userdata) {
     (void)context;
@@ -308,20 +294,10 @@ static void on_stream_info(pa_context* context, const pa_sink_input_info* info, 
         operation_done(self);
         return;
     }
-    if (! info) return;
-    if (self->stream_total < self->stream_capacity && self->streams) {
-        int has_volume = 0;
-        for (uint8_t channel = 0; channel < info->volume.channels; ++channel) {
-            if (info->volume.values[channel] > PA_VOLUME_MUTED) has_volume = 1;
-        }
-        ww_pulse_playback_stream_t* stream = &self->streams[self->stream_total];
-        stream->index                      = info->index;
-        stream->process_id                 = stream_process_id(self, info);
-        stream->corked                     = info->corked != 0;
-        stream->muted                      = info->mute != 0;
-        stream->has_nonzero_volume         = has_volume;
+    if (info && ! self->failed &&
+        ww_pulse_playback_list_append(self->streams, info, self->api.proplist_gets) < 0) {
+        self->failed = WW_PULSE_OUT_OF_MEMORY;
     }
-    self->stream_total++;
 }
 
 static void on_move_done(pa_context* context, int success, void* userdata) {
@@ -379,16 +355,12 @@ int ww_pulse_list_sinks(ww_pulse_sink_t* sinks, size_t capacity, size_t* total, 
     return rc;
 }
 
-int ww_pulse_list_playback_streams(ww_pulse_playback_stream_t* streams, size_t capacity,
-                                   size_t* total, int* error_code, char* error,
+int ww_pulse_list_playback_streams(ww_pulse_playback_list_t* streams, int* error_code, char* error,
                                    size_t error_capacity) {
     if (error_code) *error_code = WW_PULSE_OK;
     copy_error(error, error_capacity, "");
-    if (total) *total = 0;
 
-    control_t self       = { 0 };
-    self.streams         = streams;
-    self.stream_capacity = streams ? capacity : 0;
+    control_t self = { .streams = streams };
     if (control_open(&self, error_code, error, error_capacity) < 0) return -1;
 
     int rc       = 0;
@@ -399,10 +371,13 @@ int ww_pulse_list_playback_streams(ww_pulse_playback_stream_t* streams, size_t c
         rc = connection_error(
             &self, error_code, error, error_capacity, "failed to query PulseAudio streams");
     } else if (control_wait(&self) < 0 || self.failed) {
-        rc = connection_error(
-            &self, error_code, error, error_capacity, "failed to enumerate PulseAudio streams");
+        if (self.failed == WW_PULSE_OUT_OF_MEMORY) {
+            rc = fail_with(error_code, error, error_capacity, self.failed, "out of memory");
+        } else {
+            rc = connection_error(
+                &self, error_code, error, error_capacity, "failed to enumerate PulseAudio streams");
+        }
     }
-    if (rc == 0 && total) *total = self.stream_total;
     control_close(&self);
     return rc;
 }

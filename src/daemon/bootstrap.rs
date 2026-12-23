@@ -88,12 +88,24 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
         Some((pick, fallbacks))
     };
 
+    let probe = Arc::new(match cli.probe_path {
+        Some(path) => ProbeService::with_tool(Some(path)),
+        None => ProbeService::new(),
+    });
+
     // Single-instance gate.
-    let handoff_ui = if cli.no_ui { None } else { ui_bin.as_deref() };
+    let handoff_ui = ui_bin
+        .as_deref()
+        .filter(|_| !cli.no_ui)
+        .map(|ui| super::runtime::ui_command(ui, &probe));
     let dbus_conn = system::dbus::acquire_or_handoff(handoff_ui).await;
     log::info!("DBus name acquired: {}", system::dbus::BUS_NAME);
 
     let display_sock_path = display::endpoint::default_socket_path();
+    // Held for the whole run: a daemon on another session bus must not
+    // replace (and later delete) this daemon's socket.
+    let _instance_lock =
+        super::instance::InstanceLock::acquire(&display_sock_path.with_file_name("daemon.lock"))?;
     let display_listener = display::endpoint::bind_socket(&display_sock_path).await?;
 
     let mut plugin_roots = plugin::renderer_registry::standard_plugin_roots("plugins");
@@ -121,11 +133,6 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
     for def in &plugin_scan.renderers {
         registry.register(def.clone());
     }
-
-    let probe = Arc::new(match cli.probe_path {
-        Some(path) => ProbeService::with_tool(Some(path)),
-        None => ProbeService::new(),
-    });
 
     // Create an empty source manager now; Lua loading and source scans
     // run later in a background task.
@@ -216,7 +223,10 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
         source_mgr.clone(),
         events.sender(),
         shutdown_tx.subscribe(),
-        web_helper_bin,
+        plugin::web_helper_registry::WebHelperRegistry::new(
+            web_helper_bin,
+            plugin_scan.web_helpers,
+        ),
     );
 
     let (rotation_handle, rotation_rx) = playback::rotation::make_handle();
@@ -265,6 +275,7 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
         settings: settings_store,
         system_info,
         db: db.clone(),
+        wallpaper_property_mutation: tokio::sync::Mutex::new(()),
         queue: tokio::sync::Mutex::new(playback::QueueState::default()),
         rotation: rotation_handle,
         events,
@@ -505,12 +516,11 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
                     .unwrap_or(false);
                 if skip_refresh {
                     log::debug!("no libraries configured; skipping initial source refresh");
-                } else if let Err(e) = application::refresh_sources(&state_for_task).await {
+                } else if let Err(e) = application::refresh_initial_sources(&state_for_task).await {
                     log::warn!("initial source refresh failed: {e:#}");
                 }
 
-                // Sources and initial DB sync are done; publish the latched
-                // marker for external observers.
+                // Smart playlists need the probe results, including dimensions.
                 state_for_task
                     .events
                     .publish(events::GlobalEvent::SourcesReady);
@@ -650,9 +660,10 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
         None => log::info!("waywallen-ui not found, running headless"),
     }
 
-    // Publish the Daemon1 interface on the connection we already own.
+    // Keep the original connection alive until after the instance lock is
+    // released, so a waiting Flatpak can claim both without racing cleanup.
     let dbus_conn = system::dbus::serve(
-        dbus_conn,
+        dbus_conn.clone(),
         state.clone(),
         display_sock_path.to_string_lossy().into_owned(),
     )

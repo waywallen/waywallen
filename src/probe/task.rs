@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::input_check::cache_hit;
 pub use super::input_check::inputs_changed;
 use super::media::{PreparedPrograms, ProbeJob, ProbeService};
-use super::stat::{self, Dependency};
+use super::stat;
 use crate::error::{Error, Result};
 use crate::model::{entities::item, repo};
 use sea_orm::{ActiveModelTrait, EntityTrait, Set, TransactionTrait};
@@ -82,16 +83,7 @@ pub async fn run_sources(
         let Some(state) = state else {
             continue;
         };
-        let mut dependencies: Vec<Dependency> =
-            serde_json::from_str(&state.dependencies).unwrap_or_default();
-        if dependencies.is_empty() {
-            dependencies.push(root);
-        }
-        let current = tokio::task::spawn_blocking(move || stat::current(&dependencies))
-            .await
-            .map_err(|e| Error::Internal(e.into()))?;
-        let signature = stat::signature(&kind, &current);
-        if state.signature.as_deref() == Some(signature.as_str()) && state.input_kind == kind {
+        if cache_hit(&state, &kind, &root).await? {
             cached.push((entry.item_id, entry.plugin_name, state));
             continue;
         }

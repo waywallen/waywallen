@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::{broadcast, broadcast::error::RecvError, mpsc, Mutex as TokioMutex, Notify};
+use tokio::sync::{
+    broadcast, broadcast::error::RecvError, mpsc, watch, Mutex as TokioMutex, Notify,
+};
 use tokio::task::JoinHandle;
 
 /// Grace period an orphan renderer keeps running before it is killed.
@@ -334,6 +336,15 @@ pub struct WallpaperPresentationInfo {
     pub state: WallpaperPresentationState,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoPlayback {
+    pub wallpaper_id: String,
+    /// The most recent completion observed since this display joined the renderer.
+    pub finished_at: Option<Instant>,
+    /// A stopped video can be reused by a new display after its last completion.
+    pub terminal: bool,
+}
+
 /// Read-only view of a registered library.
 #[derive(Debug, Clone)]
 pub struct LibrarySnapshot {
@@ -389,6 +400,9 @@ pub struct RendererSnapshot {
     pub texture_height: u32,
     pub runtime_tags: Vec<RendererRuntimeTag>,
     pub conditions: Vec<RuntimeCondition>,
+    /// Arrival cadence of the frames this renderer delivered. Zeroed until the
+    /// first frame arrives.
+    pub frame_pacing: crate::wallframe::renderer_manager::FramePacingSnapshot,
 }
 
 /// Read-only view of a registered display. Returned from
@@ -705,6 +719,7 @@ pub struct Router {
     /// Fan-out channel for `RouterEvent`s. Always present; `send` errors
     /// when there are no subscribers are logged at debug and ignored.
     events_tx: broadcast::Sender<RouterEvent>,
+    playback_tx: watch::Sender<()>,
     /// Settings store used to resolve per-display fillmode/align when
     /// computing composition config. Set once at startup.
     settings: std::sync::OnceLock<Arc<SettingsStore>>,
@@ -752,10 +767,11 @@ impl Router {
 
     pub fn new(mgr: Arc<RendererManager>) -> Arc<Self> {
         let (events_tx, _) = broadcast::channel(128);
+        let (playback_tx, _) = watch::channel(());
         let (deadlines, mut deadline_events) = deadline::DeadlineScheduler::start();
         let router = Arc::new(Self {
             inner: TokioMutex::new(Inner {
-                table: RoutingTable::new(),
+                table: RoutingTable::with_binding_changes(playback_tx.clone()),
                 renderer_slots: HashMap::new(),
                 displays: HashMap::new(),
                 disconnected_assignments: HashMap::new(),
@@ -794,6 +810,7 @@ impl Router {
             lifecycle_lock: TokioMutex::new(()),
             mgr,
             events_tx,
+            playback_tx,
             settings: std::sync::OnceLock::new(),
             unbind_ack_notify: Notify::new(),
             deadlines,
@@ -1478,6 +1495,9 @@ impl Router {
                                             )
                                             .await;
                                     }
+                                    EventMsg::PlaybackCapabilities | EventMsg::PlaybackFinished { .. } => {
+                                        router.playback_tx.send_replace(());
+                                    }
                                     _ => {}
                                 },
                                 Err(RecvError::Closed) => {
@@ -1486,6 +1506,7 @@ impl Router {
                                 }
                                 Err(RecvError::Lagged(n)) => {
                                     log::warn!("router: renderer {rid} lagged {n} events");
+                                    router.playback_tx.send_replace(());
                                 }
                             }
                             router.refresh_runtime_health().await;
@@ -2998,6 +3019,46 @@ impl Router {
         }
     }
 
+    pub fn subscribe_playback(&self) -> watch::Receiver<()> {
+        self.playback_tx.subscribe()
+    }
+
+    pub async fn video_playback(
+        &self,
+        displays: &[DisplayId],
+    ) -> HashMap<DisplayId, VideoPlayback> {
+        let inner = self.inner.lock().await;
+        let mut snapshots = HashMap::new();
+        let mut result = HashMap::new();
+        for &display_id in displays {
+            let Some(link) = inner.table.active_link_for_display(display_id) else {
+                continue;
+            };
+            let snapshot = snapshots.entry(&link.renderer_id).or_insert_with(|| {
+                let slot = inner.renderer_slots.get(&link.renderer_id)?;
+                let handle = inner.table.get_renderer(&link.renderer_id)?;
+                if !matches!(
+                    slot.state,
+                    RendererLifecycleState::Running { generation, .. }
+                        if generation == handle.process_generation
+                ) {
+                    return None;
+                }
+                let playback = handle.video_playback()?;
+                Some(VideoPlayback {
+                    wallpaper_id: slot.wallpaper_id.clone()?,
+                    finished_at: playback.finished_at,
+                    terminal: playback.terminal,
+                })
+            });
+            if let Some(mut playback) = snapshot.clone() {
+                playback.finished_at = playback.finished_at.filter(|time| *time > link.bound_at);
+                result.insert(display_id, playback);
+            }
+        }
+        result
+    }
+
     pub async fn snapshot_wallpaper_presentations(
         self: &Arc<Self>,
     ) -> Vec<WallpaperPresentationInfo> {
@@ -3165,6 +3226,10 @@ impl Router {
                 .get(id)
                 .cloned()
                 .unwrap_or_default(),
+            frame_pacing: handle
+                .as_ref()
+                .map(|handle| handle.frame_pacing())
+                .unwrap_or_default(),
         })
     }
 
@@ -3200,6 +3265,10 @@ impl Router {
                         .renderer_conditions
                         .get(&id)
                         .cloned()
+                        .unwrap_or_default(),
+                    frame_pacing: handle
+                        .as_ref()
+                        .map(|handle| handle.frame_pacing())
                         .unwrap_or_default(),
                 })
             })
@@ -4276,6 +4345,105 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn video_playback_tracks_current_bindings_and_process() {
+        let mgr = Arc::new(RendererManager::new_default());
+        let router = Router::new(mgr.clone());
+        let (video, _peer) = RendererHandle::test_stub_with_peer("r1", "video");
+        mgr.register_test_handle(video.clone()).await;
+        router.register_renderer(video.clone()).await;
+        let first = router.register_display(reg("DP-1", 1920, 1080)).await.id;
+        let second = router.register_display(reg("DP-2", 1920, 1080)).await.id;
+        let displays = [first, second];
+        {
+            let mut inner = router.inner.lock().await;
+            let slot = inner.renderer_slots.get_mut("r1").unwrap();
+            slot.wallpaper_id = Some("10".into());
+            slot.state = RendererLifecycleState::Running {
+                generation: video.process_generation,
+                activity: RendererActivity::Paused,
+            };
+        }
+        let mut changes = router.subscribe_playback();
+        assert!(router.video_playback(&displays).await.is_empty());
+        video.test_playback_event(EventMsg::PlaybackCapabilities);
+        tokio::time::timeout(Duration::from_secs(1), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let snapshots = router.video_playback(&displays).await;
+        assert_eq!(snapshots[&first].wallpaper_id, "10");
+        assert!(snapshots[&first].finished_at.is_none());
+
+        video.test_playback_event(EventMsg::PlaybackFinished {
+            sequence: 1,
+            terminal: 0,
+        });
+        tokio::time::timeout(Duration::from_secs(1), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let snapshots = router.video_playback(&displays).await;
+        assert!(snapshots[&first].finished_at.is_some());
+        assert_eq!(snapshots[&first], snapshots[&second]);
+
+        let rebound = router
+            .inner
+            .lock()
+            .await
+            .table
+            .add_link("r1".into(), second);
+        assert!(changes.has_changed().unwrap());
+        let snapshots = router.video_playback(&displays).await;
+        assert!(snapshots[&first].finished_at.is_some());
+        assert!(snapshots[&second].finished_at.is_none());
+        router
+            .inner
+            .lock()
+            .await
+            .table
+            .set_link_enabled(rebound, false);
+        assert!(!router.video_playback(&displays).await.contains_key(&second));
+
+        let mut next = RendererHandle::test_stub("r1", "video");
+        Arc::get_mut(&mut next).unwrap().process_generation = video.process_generation + 1;
+        next.test_playback_event(EventMsg::PlaybackCapabilities);
+        changes.borrow_and_update();
+        router.inner.lock().await.table.add_renderer(next.clone());
+        assert!(changes.has_changed().unwrap());
+        assert!(router.video_playback(&displays).await.is_empty());
+        {
+            let mut inner = router.inner.lock().await;
+            let slot = inner.renderer_slots.get_mut("r1").unwrap();
+            slot.state = RendererLifecycleState::Running {
+                generation: next.process_generation,
+                activity: RendererActivity::Playing,
+            };
+        }
+        video.test_playback_event(EventMsg::PlaybackFinished {
+            sequence: 2,
+            terminal: 1,
+        });
+        let current = router.video_playback(&displays).await;
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[&first].finished_at, None);
+        assert!(!current[&first].terminal);
+        next.test_playback_event(EventMsg::PlaybackFinished {
+            sequence: 1,
+            terminal: 1,
+        });
+        router
+            .inner
+            .lock()
+            .await
+            .table
+            .set_link_enabled(rebound, true);
+        let current = router.video_playback(&displays).await;
+        assert!(current[&first].finished_at.is_some());
+        assert!(current[&second].finished_at.is_none());
+        assert!(current[&second].terminal);
+    }
+
+    #[tokio::test]
     async fn wallpaper_presentations_group_targets_and_keep_inactive_assignments() {
         let router = Router::new(Arc::new(RendererManager::new_default()));
         let first = router.register_display(reg("DP-1", 1920, 1080)).await.id;
@@ -4926,10 +5094,16 @@ mod tests {
         let router = Router::new(Arc::new(RendererManager::new_default()));
         router.attach_settings(settings.clone());
         let left = router
-            .register_display(reg_iid("Left", "display-left"))
+            .register_display(DisplayRegistration {
+                instance_id: Some("display-left".into()),
+                ..reg("Left", 100, 100)
+            })
             .await;
         let right = router
-            .register_display(reg_iid("Right", "display-right"))
+            .register_display(DisplayRegistration {
+                instance_id: Some("display-right".into()),
+                ..reg("Right", 200, 100)
+            })
             .await;
         let left = router.snapshot_display(left.id).await.unwrap();
         let right = router.snapshot_display(right.id).await.unwrap();
@@ -5053,65 +5227,57 @@ mod tests {
         router.sync_display(right.id).await;
         let _ = last_composition_config(&mut left.rx);
         let _ = last_composition_config(&mut right.rx);
+        let saved = settings.canvas(&receipt.canvas_id).unwrap();
 
-        router
-            .set_display_metrics(
-                right.id,
-                DisplayMetrics {
-                    width: 2560,
-                    height: 1600,
-                    refresh_mhz: 60_000,
-                },
-            )
-            .await;
+        for (width, height, effective_width, effective_height) in
+            [(2560, 1600, 2560, 1600), (1280, 800, 1920, 1200)]
+        {
+            router
+                .set_display_metrics(
+                    right.id,
+                    DisplayMetrics {
+                        width,
+                        height,
+                        refresh_mhz: 60_000,
+                    },
+                )
+                .await;
 
-        assert!(last_composition_config(&mut left.rx).is_some());
-        assert!(last_composition_config(&mut right.rx).is_some());
-        let canvas = settings.canvas(&receipt.canvas_id).unwrap();
-        assert_eq!(canvas.members["display-right"].rect.x, 1920);
-        assert_eq!(canvas.members["display-right"].rect.y, 0);
-        assert_eq!(canvas.members["display-right"].rect.width, 2560);
-        assert_eq!(canvas.members["display-right"].rect.height, 1600);
-        assert_eq!(settings.canvas_revision(), receipt.revision);
-        assert_eq!(
-            router.snapshot_canvases().await.canvases[0].extent,
-            Some(CanvasRect {
-                x: 0,
-                y: 0,
-                width: 4480,
-                height: 1600,
-            })
-        );
+            assert!(last_composition_config(&mut left.rx).is_some());
+            assert!(last_composition_config(&mut right.rx).is_some());
+            assert_eq!(settings.canvas(&receipt.canvas_id).unwrap(), saved);
+            assert_eq!(settings.canvas_revision(), receipt.revision);
 
-        router
-            .set_display_metrics(
-                right.id,
-                DisplayMetrics {
-                    width: 1280,
-                    height: 800,
-                    refresh_mhz: 60_000,
-                },
-            )
-            .await;
-
-        assert!(last_composition_config(&mut left.rx).is_none());
-        assert!(last_composition_config(&mut right.rx).is_some());
-        let canvas = settings.canvas(&receipt.canvas_id).unwrap();
-        assert_eq!(canvas.members["display-right"].rect.width, 2560);
-        assert_eq!(canvas.members["display-right"].rect.height, 1600);
-        let snapshot = router.snapshot_canvases().await;
-        let right_member = snapshot.canvases[0]
-            .members
-            .iter()
-            .find(|member| member.settings_key == "display-right")
-            .unwrap();
-        assert_eq!(
-            right_member.minimum_scale_to,
-            Some(CanvasSize {
-                width: 1280,
-                height: 800,
-            })
-        );
+            let snapshot = router.snapshot_canvases().await;
+            let right_member = snapshot.canvases[0]
+                .members
+                .iter()
+                .find(|member| member.settings_key == "display-right")
+                .unwrap();
+            assert_eq!(right_member.rect, saved.members["display-right"].rect);
+            assert_eq!(
+                right_member.minimum_scale_to,
+                Some(CanvasSize { width, height })
+            );
+            assert_eq!(
+                right_member.effective_rect,
+                CanvasRect {
+                    x: 1920,
+                    y: 0,
+                    width: effective_width,
+                    height: effective_height,
+                }
+            );
+            assert_eq!(
+                snapshot.canvases[0].extent,
+                Some(CanvasRect {
+                    x: 0,
+                    y: 0,
+                    width: 1920 + effective_width,
+                    height: effective_height,
+                })
+            );
+        }
 
         router
             .set_canvas_layout(
@@ -5557,30 +5723,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reusable_renderer_is_selected_by_slot_identity() {
+    async fn shared_resource_renderers_are_isolated_by_wallpaper_id() {
         let mgr = Arc::new(RendererManager::new_default());
         let router = Router::new(mgr.clone());
-        add_stub_renderer(&mgr, &router, "r2").await;
         add_stub_renderer(&mgr, &router, "r1").await;
-        let request = crate::wallframe::renderer_manager::SpawnRequest {
-            wp_type: "scene".into(),
-            ..Default::default()
+        let display = router.register_display(reg("DP-1", 1920, 1080)).await;
+        let spawn_request = {
+            let mut inner = router.inner.lock().await;
+            let slot = inner.renderer_slots.get_mut("r1").unwrap();
+            slot.wallpaper_id = Some("1".into());
+            slot.spawn_request
+                .extras
+                .insert("path".into(), "/base.pkg".into());
+            slot.spawn_request.clone()
+        };
+        let mut assignment = ApplyAssignment {
+            wallpaper_id: "1".into(),
+            spawn_request,
+            targets: assignment_targets(vec![display.id]),
+            duplicate_renderers: false,
+            wallpaper_layout_override: WallpaperLayoutOverride::default(),
+            preempt_pending_start: true,
         };
 
-        assert_eq!(
-            router
-                .reusable_renderer_for_target(&request, &[], false)
-                .await
-                .as_deref(),
-            Some("r1")
-        );
+        let same = router.apply_assignment(assignment.clone()).await.unwrap();
+        assert_eq!(same.renderer_id, "r1");
+        assert_eq!(router.renderer_ids_by_wallpaper("1").await, ["r1"]);
+        assert!(router.renderer_ids_by_wallpaper("2").await.is_empty());
 
-        let mut different = request;
-        different.extras.insert("path".into(), "/other".into());
-        assert!(router
-            .reusable_renderer_for_target(&different, &[], false)
-            .await
-            .is_none());
+        assignment.wallpaper_id = "2".into();
+        // The new assignment needs a new process; the stub has no spawnable renderer.
+        assert!(router.apply_assignment(assignment).await.is_err());
+        let preset_ids = router.renderer_ids_by_wallpaper("2").await;
+        assert_eq!(preset_ids.len(), 1);
+        assert_ne!(preset_ids[0], "r1");
     }
 
     #[tokio::test(start_paused = true)]
@@ -6242,6 +6418,7 @@ mod tests {
             renderer_id: rid.to_string(),
             display_id: did,
             enabled: true,
+            bound_at: Instant::now(),
             projection: LinkProjection::Independent,
             src_rect: super::super::table::FULL_SRC,
             dst_rect: super::super::table::FULL_DST,
@@ -9091,18 +9268,20 @@ mod tests {
             .await,
         );
 
-        let r1 = RendererHandle::test_stub("r1", "scene");
-        r1.test_publish_pool(fake_published_pool(1, 1920, 1080));
+        let (r1, _peer1, _records1) =
+            RendererHandle::test_stub_with_peer_and_frame_records("r1", "scene");
         mgr.register_test_handle(r1.clone()).await;
         router.register_renderer(r1.clone()).await;
-        let r2 = RendererHandle::test_stub("r2", "scene");
-        r2.test_publish_pool(fake_published_pool(1, 1920, 1080));
+        let (r2, _peer2, _records2) =
+            RendererHandle::test_stub_with_peer_and_frame_records("r2", "scene");
         mgr.register_test_handle(r2.clone()).await;
         router.register_renderer(r2.clone()).await;
 
-        let a = router.register_display(reg("HDMI-A-1", 1920, 1080)).await;
-        let b = router.register_display(reg("DP-1", 1920, 1080)).await;
+        let mut a = router.register_display(reg("HDMI-A-1", 1920, 1080)).await;
+        let mut b = router.register_display(reg("DP-1", 1920, 1080)).await;
         router.relink_displays_to(&[b.id], "r2").await;
+        publish_initial_test_frame(&router, &r1, &mut a).await;
+        publish_initial_test_frame(&router, &r2, &mut b).await;
         assert!(!router.is_paused("r2").await);
 
         router
@@ -9112,6 +9291,10 @@ mod tests {
         assert!(!router.is_paused("r2").await);
 
         router.relink_displays_to(&[a.id], "r2").await;
+        router.on_renderer_frame("r2", 1, 0, 2, 2).await;
+        assert!(drain_display_events(&mut a.rx)
+            .iter()
+            .any(|event| matches!(event, DisplayOutEvent::Frame { seq: 2, .. })));
 
         assert!(!router.is_paused("r2").await);
         assert!(
@@ -9130,39 +9313,40 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn auto_replay_resume_waits_for_configured_delay() {
+    async fn playing_scene_with_fullscreen_pause(
+        resume_delay_ms: u32,
+    ) -> (Arc<Router>, DisplayHandle, std::os::unix::net::UnixStream) {
         let mgr = Arc::new(RendererManager::new_default());
         let router = Router::new(mgr.clone());
         let mut policy = auto_replay(&[(AutoCondition::Fullscreen, AutoAction::Pause)]);
-        policy.resume_delay_ms = 250;
+        policy.resume_delay_ms = resume_delay_ms;
         router.attach_settings(settings_with_auto_replay(policy).await);
-        let (r, _peer) = RendererHandle::test_stub_with_peer("r1", "scene");
-        mgr.register_test_handle(r.clone()).await;
-        router.register_renderer(r.clone()).await;
-        let h = router.register_display(reg("HDMI-A-1", 1920, 1080)).await;
+        let (renderer, peer, _records) =
+            RendererHandle::test_stub_with_peer_and_frame_records("r1", "scene");
+        mgr.register_test_handle(renderer.clone()).await;
+        router.register_renderer(renderer.clone()).await;
+        let mut display = router.register_display(reg("HDMI-A-1", 1920, 1080)).await;
+        publish_initial_test_frame(&router, &renderer, &mut display).await;
+        (router, display, peer)
+    }
 
-        // Pause.
-        router
-            .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED | ar::FLAG_FULLSCREEN)
-            .await;
+    async fn expect_delayed_resume(router: &Arc<Router>, display: DisplayId, delay_ms: u64) {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(delay_ms);
+        assert_eq!(
+            router.inner.lock().await.displays[&display]
+                .auto_replay
+                .next_deadline(),
+            Some(deadline)
+        );
+        tokio::time::advance(Duration::from_millis(delay_ms - 1)).await;
         assert!(router.is_paused("r1").await);
 
-        // Clearing the condition keeps the renderer paused until the
-        // compositor animation grace period expires.
-        router
-            .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED)
-            .await;
-        assert!(router.is_paused("r1").await);
-
-        tokio::time::advance(Duration::from_millis(249)).await;
-        tokio::task::yield_now().await;
-        assert!(router.is_paused("r1").await);
-
+        let mut events = router.subscribe_events();
         tokio::time::advance(Duration::from_millis(1)).await;
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-            if !router.is_paused("r1").await {
+        while let Some(event) = recv_event(&mut events).await {
+            if matches!(event, RouterEvent::RendererUpsert(snap)
+                if snap.id == "r1" && snap.state.activity() == Some(RendererActivity::Playing))
+            {
                 return;
             }
         }
@@ -9170,17 +9354,23 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn auto_replay_resume_is_cancelled_when_condition_returns() {
-        let mgr = Arc::new(RendererManager::new_default());
-        let router = Router::new(mgr.clone());
-        let mut policy = auto_replay(&[(AutoCondition::Fullscreen, AutoAction::Pause)]);
-        policy.resume_delay_ms = 250;
-        router.attach_settings(settings_with_auto_replay(policy).await);
-        let (r, _peer) = RendererHandle::test_stub_with_peer("r1", "scene");
-        mgr.register_test_handle(r.clone()).await;
-        router.register_renderer(r.clone()).await;
-        let h = router.register_display(reg("HDMI-A-1", 1920, 1080)).await;
+    async fn auto_replay_resume_waits_for_configured_delay() {
+        let (router, h, _peer) = playing_scene_with_fullscreen_pause(250).await;
+        router
+            .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED | ar::FLAG_FULLSCREEN)
+            .await;
+        assert!(router.is_paused("r1").await);
 
+        router
+            .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED)
+            .await;
+        assert!(router.is_paused("r1").await);
+        expect_delayed_resume(&router, h.id, 250).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn auto_replay_resume_is_cancelled_when_condition_returns() {
+        let (router, h, _peer) = playing_scene_with_fullscreen_pause(250).await;
         router
             .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED | ar::FLAG_FULLSCREEN)
             .await;
@@ -9191,43 +9381,23 @@ mod tests {
         router
             .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED | ar::FLAG_FULLSCREEN)
             .await;
+        assert!(router.inner.lock().await.displays[&h.id]
+            .auto_replay
+            .next_deadline()
+            .is_none());
 
         tokio::time::advance(Duration::from_millis(250)).await;
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
         assert!(router.is_paused("r1").await);
 
         router
             .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED)
             .await;
-        tokio::time::advance(Duration::from_millis(250)).await;
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-            if !router.is_paused("r1").await {
-                return;
-            }
-        }
-        assert!(!router.is_paused("r1").await);
+        expect_delayed_resume(&router, h.id, 250).await;
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn auto_replay_pause_reapplies_after_immediate_resume() {
-        let mgr = Arc::new(RendererManager::new_default());
-        let router = Router::new(mgr.clone());
-        router.attach_settings(
-            settings_with_auto_replay(auto_replay(&[(
-                AutoCondition::Fullscreen,
-                AutoAction::Pause,
-            )]))
-            .await,
-        );
-        let (r, _peer, _records) =
-            RendererHandle::test_stub_with_peer_and_frame_records("r1", "scene");
-        mgr.register_test_handle(r.clone()).await;
-        router.register_renderer(r.clone()).await;
-        let mut h = router.register_display(reg("HDMI-A-1", 1920, 1080)).await;
-        publish_initial_test_frame(&router, &r, &mut h).await;
+        let (router, h, _peer) = playing_scene_with_fullscreen_pause(0).await;
 
         // Pause, resume, then immediately re-enter fullscreen.
         router
@@ -9253,80 +9423,61 @@ mod tests {
         assert_eq!(resume_retry_delay(32), RESUME_RETRY_MAX);
     }
 
+    async fn resume_failures(router: &Router) -> Option<u32> {
+        router
+            .inner
+            .lock()
+            .await
+            .resume_retries
+            .get("r1")
+            .map(|retry| retry.failures)
+    }
+
+    async fn expect_first_resume_retry(router: &Router, expected: Option<u32>) {
+        assert_eq!(resume_failures(router).await, Some(1));
+        tokio::time::sleep(RESUME_RETRY_INITIAL).await;
+        // The socket write runs on a blocking thread even when Tokio time is paused.
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while resume_failures(router).await != expected {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("first resume retry did not reach the expected state");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn renderer_resume_failures_increase_retry_count() {
-        let mgr = Arc::new(RendererManager::new_default());
-        let router = Router::new(mgr.clone());
-        router.attach_settings(
-            settings_with_auto_replay(auto_replay(&[(
-                AutoCondition::Fullscreen,
-                AutoAction::Pause,
-            )]))
-            .await,
-        );
-        let r = RendererHandle::test_stub("r1", "scene");
-        mgr.register_test_handle(r.clone()).await;
-        router.register_renderer(r).await;
-        let h = router.register_display(reg("HDMI-A-1", 1920, 1080)).await;
-
+        let (router, h, peer) = playing_scene_with_fullscreen_pause(0).await;
         router
             .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED | ar::FLAG_FULLSCREEN)
             .await;
+        assert!(router.is_paused("r1").await);
+        assert_eq!(resume_failures(&router).await, None);
+        drop(peer);
         router
             .update_display_window_state(h.id, ar::FLAG_NON_MINIMIZED)
             .await;
-        assert_eq!(
-            router
-                .inner
-                .lock()
-                .await
-                .resume_retries
-                .get("r1")
-                .map(|retry| retry.failures),
-            Some(1)
-        );
-
-        tokio::task::yield_now().await;
-        tokio::time::advance(RESUME_RETRY_INITIAL).await;
-        for _ in 0..50 {
-            tokio::task::yield_now().await;
-            if router
-                .inner
-                .lock()
-                .await
-                .resume_retries
-                .get("r1")
-                .is_some_and(|retry| retry.failures == 2)
-            {
-                return;
-            }
-        }
-        panic!("second resume failure was not recorded");
+        expect_first_resume_retry(&router, Some(2)).await;
     }
 
     #[tokio::test(start_paused = true)]
     async fn renderer_resume_retry_clears_after_success() {
-        let mgr = Arc::new(RendererManager::new_default());
-        let router = Router::new(mgr.clone());
-        let (r, _peer) = RendererHandle::test_stub_with_peer("r1", "scene");
-        mgr.register_test_handle(r.clone()).await;
-        router.register_renderer(r).await;
-        let _display = router.register_display(reg("HDMI-A-1", 1920, 1080)).await;
-
+        let (router, _display, peer) = playing_scene_with_fullscreen_pause(0).await;
+        // Distinguish the retry from the Play sent when the display registered.
+        let fade_ms = 123;
         router
-            .schedule_resume_retry("r1", ResumeControl::Play { fade_ms: 0 })
+            .schedule_resume_retry("r1", ResumeControl::Play { fade_ms })
             .await;
-        assert!(router.inner.lock().await.resume_retries.contains_key("r1"));
-
-        tokio::task::yield_now().await;
-        tokio::time::advance(RESUME_RETRY_INITIAL).await;
-        for _ in 0..50 {
-            tokio::task::yield_now().await;
-            if !router.inner.lock().await.resume_retries.contains_key("r1") {
-                return;
+        expect_first_resume_retry(&router, None).await;
+        peer.set_nonblocking(true).unwrap();
+        loop {
+            let (message, _) = crate::wallframe::ipc::uds::recv_control(&peer)
+                .expect("missing retried Play command");
+            if matches!(message, ControlMsg::Play { transition } if transition.fade_ms == fade_ms) {
+                break;
             }
         }
-        panic!("successful resume retry did not clear backoff state");
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,6 +1,67 @@
 use super::*;
 
 #[test]
+fn playback_exclusions_roundtrip_and_match_only_present_properties() {
+    use PlaybackField::*;
+    let mut settings: Settings = toml::from_str("[global]\nmute_when_other_audio = true").unwrap();
+    assert!(settings.global.playback_exclusions.is_empty());
+    let rule = |field, value: &str, pattern| PlaybackExclusion {
+        field,
+        value: value.into(),
+        pattern,
+    };
+    settings.global.playback_exclusions = PlaybackExclusions::new(vec![
+        rule(MediaName, "song*?", false),
+        rule(NodeName, "effect_output.*", true),
+        rule(ProcessBinary, "?", true),
+        rule(NodeName, "effect_output.*", true),
+        rule(ApplicationId, "", false),
+        rule(ApplicationName, "*", true),
+    ])
+    .unwrap();
+    let saved = toml::to_string(&settings).unwrap();
+    let restored: Settings = toml::from_str(&saved).unwrap();
+    let rules = restored.global.playback_exclusions;
+    assert_eq!(rules, settings.global.playback_exclusions);
+    assert_eq!(rules.rules().count(), 4);
+    assert!(rules.matches(NodeName, "effect_output.virtual-surround-manager"));
+    assert!(!rules.matches(NodeName, "Effect_output.vsm"));
+    assert!(!rules.matches(ApplicationId, "effect_output.vsm"));
+    assert!(rules.matches(ProcessBinary, "猫"));
+    assert!(!rules.matches(ProcessBinary, "猫咪"));
+    assert!(rules.matches(MediaName, "song*?"));
+    assert!(!rules.matches(MediaName, "song 1"));
+    assert!(!rules.matches(ApplicationName, ""));
+}
+
+#[test]
+fn playback_exclusions_share_limits_across_exact_and_pattern_rules() {
+    let rule = |value: String| PlaybackExclusion {
+        field: PlaybackField::ApplicationName,
+        pattern: false,
+        value,
+    };
+    let mut rules: Vec<_> = (0..64).map(|i| rule(i.to_string())).collect();
+    rules.push(PlaybackExclusion {
+        field: PlaybackField::MediaName,
+        ..rule("音".repeat(85))
+    });
+    assert!(PlaybackExclusions::new(rules.clone()).is_ok());
+    rules.push(PlaybackExclusion {
+        pattern: true,
+        ..rule("app*".into())
+    });
+    assert!(PlaybackExclusions::new(rules).is_err());
+    assert!(PlaybackExclusions::new(vec![rule("音".repeat(86))]).is_err());
+    assert!(PlaybackExclusions::new(vec![rule("ab\0cd".into())]).is_err());
+    let invalid = format!(
+        "[[global.playback_exclusions]]\nfield='node_name'\nvalue='{}'",
+        "x".repeat(257)
+    );
+    assert!(toml::from_str::<Settings>(&invalid).is_err());
+}
+
+#[test]
 fn library_visibility_settings_default_and_roundtrip() {
     let mut settings: Settings = toml::from_str("").unwrap();
     assert!(settings.global.wallpaper_hidden_library_ids.is_empty());
@@ -1043,6 +1104,7 @@ fn registry_with_video() -> RendererRegistry {
         plugin_version: "0.0.0".to_string(),
         plugin_system: false,
         bin: PathBuf::from("/dev/null"),
+        args: Vec::new(),
         types: vec!["video".into()],
         type_labels: Default::default(),
         priority: 100,
@@ -1265,6 +1327,50 @@ fn audio_output_validation_rejects_unusable_names() {
     assert!(validate_audio_output("two\nlines").is_err());
 }
 
+fn assert_filter_state_round_trip(state: &WallpaperFilterState) {
+    let (filters, logics) = state.to_catalog();
+    assert_eq!(
+        WallpaperFilterState::from_catalog(&filters, &logics),
+        *state
+    );
+}
+
+#[test]
+fn wallpaper_ratio_settings_round_trip_with_legacy_rules() {
+    let settings: Settings = toml::from_str(
+        r#"[global]
+        wallpaper_filter_json = '''{"filters":[
+            {"type":5,"group":1,"int_filter":{"value":1920,"condition":6}},
+            {"type":10,"group":1,"orientation_filter":{"value":4,"exclude":true}},
+            {"type":11,"group":2,"aspect_ratio_filter":{"width":21,"height":9,"condition":1}}
+        ],"filter_logics":[{"op":2,"group_a":1,"group_b":2}]}'''"#,
+    )
+    .unwrap();
+    let state = &settings.global.wallpaper_filter;
+    assert_eq!(state.filters.len(), 3);
+    assert_eq!(state.filter_logics.len(), 1);
+    assert_filter_state_round_trip(state);
+    let restored: Settings = toml::from_str(&toml::to_string(&settings).unwrap()).unwrap();
+    assert_eq!(restored.global.wallpaper_filter, *state);
+}
+
+#[test]
+fn wallpaper_ratio_invalid_saved_rules_do_not_replace_valid_ones() {
+    let settings: Settings = toml::from_str(
+        r#"[global]
+        wallpaper_filter_json = '''{"filters":[
+            {"type":10,"orientation_filter":{"value":99}},
+            {"type":11,"aspect_ratio_filter":{"width":16,"height":0,"condition":1}},
+            {"type":11,"aspect_ratio_filter":{"width":16,"height":9,"condition":0}},
+            {"type":5,"group":3,"int_filter":{"value":1920,"condition":6}}
+        ]}'''"#,
+    )
+    .unwrap();
+    let (rules, _) = settings.global.wallpaper_queue_filter();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].group, 3);
+}
+
 #[test]
 fn persisted_catalog_query_round_trips_through_domain_types() {
     let state = WallpaperFilterState {
@@ -1283,8 +1389,7 @@ fn persisted_catalog_query_round_trips_through_domain_types() {
             group_b: 3,
         }],
     };
-    let (filters, logics) = state.to_catalog();
-    assert_eq!(WallpaperFilterState::from_catalog(&filters, &logics), state);
+    assert_filter_state_round_trip(&state);
 
     let sorts = vec![WallpaperSortRuleState {
         key: 4,

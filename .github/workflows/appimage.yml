@@ -38,8 +38,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             curl ca-certificates git bzip2 file xz-utils \
             build-essential pkg-config glslang-tools \
-            libfuse2 libxkbcommon0 libgl1 libegl1 libegl-dev libpulse-dev \
-            libglib2.0-0 libgles-dev libgbm-dev libfreetype-dev libxml2-dev \
+            libfuse2 libxkbcommon0 libgl1 libegl1 libpulse-dev \
+            libglib2.0-0 libgles-dev libgbm-dev libfreetype-dev libfontconfig-dev libexpat1-dev \
             libpipewire-0.3-dev libarchive-tools zsync
 
       - uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            build/release/dependencies/cargo
+            build/appimage/dependencies/cargo
           key: cargo-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'lito.lock') }}
 
       - name: Build AppImage
@@ -80,7 +80,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: waywallen-appimage-${{ matrix.arch }}
-          path: waywallen-*-${{ matrix.arch }}.AppImage*
+          path: |
+            waywallen-*-${{ matrix.arch }}.AppImage
+            waywallen-*-${{ matrix.arch }}.AppImage.zsync
+            waywallen-*-${{ matrix.arch }}.debug.tar.zst
+            waywallen-*-${{ matrix.arch }}.conda-explicit.txt
 
   release:
     name: Release
@@ -116,7 +120,7 @@ jobs:
         uses: ncipollo/release-action@v1
         with:
           tag: ${{ steps.rel.outputs.tag }}
-          artifacts: release-artifacts/*.AppImage*
+          artifacts: release-artifacts/*.AppImage*,release-artifacts/*.debug.tar.zst,release-artifacts/*.conda-explicit.txt
           bodyFile: ${{ steps.release-notes.outputs.path }}
           immutableCreate: true
           skipIfReleaseExists: true

@@ -12,6 +12,8 @@ build
 /install/
 /*.AppImage
 /*.zsync
+/*.debug.tar.zst
+/*.conda-explicit.txt
 CMakeUserPresets.json
 /waywallen-test*.md
 /.cargo

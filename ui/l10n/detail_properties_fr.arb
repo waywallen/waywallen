@@ -1,0 +1,15 @@
+{
+  "@@locale": "fr",
+  "properties": "Propriétés",
+  "user_properties": "Propriétés utilisateur",
+  "reset_to_defaults": "Rétablir les valeurs par défaut",
+  "expanded": "Expanded",
+  "collapsed": "Collapsed",
+  "scheme_color": "Couleur du schéma",
+  "enable_audio": "Activer l’audio",
+  "playback_speed": "Vitesse de lecture",
+  "mouse_parallax": "Parallaxe à la souris",
+  "apply": "Appliquer",
+  "unsupported": "({value} — pas encore pris en charge)",
+  "property_update_failed": "Property update failed"
+}

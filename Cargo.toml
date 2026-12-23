@@ -7,7 +7,7 @@ strip = "symbols"
 
 [package]
 name = "waywallen"
-version = "0.6.1"
+version = "0.7.2"
 edition = "2021"
 build = "build.rs"
 
@@ -43,11 +43,13 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 uuid = { version = "1.0", features = ["v4"] }
 nix = { version = "0.29", features = ["fs", "ioctl", "socket", "uio"] }
 libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
 # waywallen-renderer subprocess: ash for raw Vulkan control over
 # DMA-BUF export + semaphore sync_fd export.
 ash = "0.38"
 toml = "0.8"
 glob = "0.3"
+wildmatch = "2.6.1"
 zip = { version = "2", default-features = false, features = ["deflate", "zstd"] }
 base64 = "0.22"
 tempfile = "3"

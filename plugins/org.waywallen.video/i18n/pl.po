@@ -1,0 +1,70 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.video 0.6.2\nLanguage: pl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: main.lua:15
+msgid "A directory containing video files. Subdirectories up to two levels deep are also scanned. Supported formats: MP4, MKV, WebM, MOV, AVI, and other common containers."
+msgstr "Katalog z plikami wideo. Skanowane są również podkatalogi do dwóch poziomów w głąb. Obsługiwane formaty: MP4, MKV, WebM, MOV, AVI i inne popularne kontenery."
+
+#: plugin.toml
+msgid "Audio"
+msgstr "Dźwięk"
+
+#: plugin.toml
+msgid "Custom resolution"
+msgstr "Własna rozdzielczość"
+
+#: plugin.toml
+msgid "Decoding"
+msgstr "Dekodowanie"
+
+#: plugin.toml video/wallpaper.lua:11
+msgid "Enable audio"
+msgstr "Włącz dźwięk"
+
+#: plugin.toml
+msgid "Frame rate"
+msgstr "Liczba klatek na sekundę"
+
+#: plugin.toml
+msgid "Hardware decoding"
+msgstr "Dekodowanie sprzętowe"
+
+#: plugin.toml
+msgid "Loop playback"
+msgstr "Zapętl odtwarzanie"
+
+#: plugin.toml
+msgid "Playback"
+msgstr "Odtwarzanie"
+
+#: video/wallpaper.lua:16
+msgid "Playback speed"
+msgstr "Szybkość odtwarzania"
+
+#: plugin.toml
+msgid "Render node"
+msgstr "Węzeł renderowania"
+
+#: plugin.toml
+msgid "Rendering"
+msgstr "Renderowanie"
+
+#: plugin.toml
+msgid "Resolution"
+msgstr "Rozdzielczość"
+
+#: video/wallpaper.lua:6
+msgid "Scheme color"
+msgstr "Kolor schematu"
+
+#: main.lua:14
+msgid "Video Folder"
+msgstr "Katalog wideo"
+
+#: plugin.toml
+msgid "Volume"
+msgstr "Głośność"
+
+#: plugin.toml
+msgid "Video"
+msgstr "Wideo"

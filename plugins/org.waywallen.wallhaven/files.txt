@@ -1,4 +1,9 @@
 i18n/de.po
+i18n/es.po
+i18n/fr.po
+i18n/pl.po
+i18n/it.po
+i18n/pt-BR.po
 i18n/ru.po
 i18n/uk.po
 i18n/zh-CN.po

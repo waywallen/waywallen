@@ -46,6 +46,8 @@ fn publishes_after_apply(source: PlaylistApplySource, apply_failed: bool) -> boo
 }
 
 fn apply_port(app: &Arc<DaemonContext>, activation_source: ApplySource) -> ApplyPort {
+    let router = app.router.clone();
+    let events = app.clone();
     let app = app.clone();
     ApplyPort::new(move |request: ApplyRequest| {
         let app = app.clone();
@@ -106,6 +108,14 @@ fn apply_port(app: &Arc<DaemonContext>, activation_source: ApplySource) -> Apply
             Ok(())
         }
     })
+    .with_playback(
+        router.subscribe_playback(),
+        move |ids| {
+            let router = router.clone();
+            async move { router.video_playback(&ids).await }
+        },
+        move || publish_changed(&events),
+    )
 }
 
 async fn playlist_targets(
@@ -145,8 +155,10 @@ fn definition_from_detail(detail: repository::Detail) -> Definition {
     let playlist = detail.summary;
     Definition {
         id: playlist.id,
+        name: playlist.name,
         mode: playlist.mode,
         interval_secs: playlist.interval_secs,
+        advance_on_video_end: playlist.advance_on_video_end,
         synchronized_selection: playlist.synchronized_selection,
         keep_empty: playlist.source.is_smart(),
         items: detail
@@ -554,12 +566,66 @@ pub(super) async fn stop_for_wallpaper_override(
     Ok(stopped)
 }
 
-pub async fn set_interval_for_playlist(
+// Callers serialize edits with playlist_mutation, including any active-target check.
+pub async fn update_playlist(
     app: &Arc<DaemonContext>,
-    playlist_id: i64,
-    interval_secs: u32,
-) {
-    app.playlists.set_interval(playlist_id, interval_secs).await;
+    id: i64,
+    edit: repository::Edit<'_>,
+    expected_revision: Option<i64>,
+) -> Result<()> {
+    let changes = repository::update_with_source(
+        &app.db,
+        id,
+        edit,
+        expected_revision,
+        crate::tasks::now_ms(),
+    )
+    .await?;
+    if changes == repository::UpdateChanges::default() {
+        return Ok(());
+    }
+    if changes.mode_changed
+        || changes.items_changed
+        || changes.synchronized_selection_changed
+        || changes.advance_on_video_end_changed
+    {
+        rebuild_for_playlist(app, id).await;
+    } else {
+        app.playlists
+            .update_metadata(
+                id,
+                changes.name_changed.then_some(edit.name),
+                changes.interval_changed.then_some(edit.interval_secs),
+            )
+            .await;
+    }
+    publish_changed(app);
+    Ok(())
+}
+
+pub async fn rename_playlist(app: &Arc<DaemonContext>, id: i64, name: &str) -> Result<()> {
+    repository::rename(&app.db, id, name, crate::tasks::now_ms()).await?;
+    app.playlists.update_metadata(id, Some(name), None).await;
+    publish_changed(app);
+    Ok(())
+}
+
+pub async fn set_playlist_mode(
+    app: &Arc<DaemonContext>,
+    id: i64,
+    mode: crate::playback::Mode,
+) -> Result<()> {
+    repository::set_mode(&app.db, id, mode, crate::tasks::now_ms()).await?;
+    rebuild_for_playlist(app, id).await;
+    publish_changed(app);
+    Ok(())
+}
+
+pub async fn set_playlist_interval(app: &Arc<DaemonContext>, id: i64, secs: u32) -> Result<()> {
+    repository::set_interval(&app.db, id, secs, crate::tasks::now_ms()).await?;
+    app.playlists.set_interval(id, secs).await;
+    publish_changed(app);
+    Ok(())
 }
 
 #[cfg(test)]

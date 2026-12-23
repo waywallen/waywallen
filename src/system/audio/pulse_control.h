@@ -30,10 +30,8 @@ typedef struct ww_pulse_sink {
 int ww_pulse_list_sinks(ww_pulse_sink_t* sinks, size_t capacity, size_t* total, int* error_code,
                         char* error, size_t error_capacity);
 
-/* Lists playback streams (sink inputs). Up to `capacity` records are copied
- * and `*total` receives the real count. */
-int ww_pulse_list_playback_streams(ww_pulse_playback_stream_t* streams, size_t capacity,
-                                   size_t* total, int* error_code, char* error,
+/* Appends sink inputs to the caller's list. Clear the list even on failure. */
+int ww_pulse_list_playback_streams(ww_pulse_playback_list_t* streams, int* error_code, char* error,
                                    size_t error_capacity);
 
 /* Moves the playback streams with the given indices to `sink_name`. A NULL or

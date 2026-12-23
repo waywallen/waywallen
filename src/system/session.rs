@@ -40,6 +40,10 @@ trait Login1Session {
     /// `true` when this session is the currently active VT session.
     #[zbus(property)]
     fn active(&self) -> zbus::Result<bool>;
+
+    /// Session type, such as `wayland`, `x11` or `tty`.
+    #[zbus(property, name = "Type")]
+    fn kind(&self) -> zbus::Result<String>;
 }
 
 #[proxy(
@@ -335,13 +339,13 @@ async fn monitor_screen_saver(conn: zbus::Connection, tx: mpsc::Sender<SessionEv
 // Login session sub-task
 
 async fn monitor_login_session(conn: zbus::Connection, tx: mpsc::Sender<SessionEvent>) {
-    let session_id = match std::env::var("XDG_SESSION_ID") {
-        Ok(id) if !id.is_empty() => id,
-        _ => {
-            log::warn!("session_monitor: $XDG_SESSION_ID not set; login-session monitor disabled");
-            return;
-        }
-    };
+    // Desktops can start us under the systemd user manager, outside the login
+    // session and without $XDG_SESSION_ID. logind's "auto" then names the user's
+    // display session.
+    let env_id = std::env::var("XDG_SESSION_ID")
+        .ok()
+        .filter(|id| !id.is_empty());
+    let requested_id = env_id.as_deref().unwrap_or("auto");
 
     let manager = match Login1ManagerProxy::new(&conn).await {
         Ok(proxy) => proxy,
@@ -357,10 +361,10 @@ async fn monitor_login_session(conn: zbus::Connection, tx: mpsc::Sender<SessionE
             return;
         }
     };
-    let session_path = match manager.get_session(&session_id).await {
+    let session_path = match manager.get_session(requested_id).await {
         Ok(path) => path,
         Err(error) => {
-            log::warn!("session_monitor: login1 GetSession({session_id}) failed: {error}");
+            log::warn!("session_monitor: login1 GetSession({requested_id}) failed: {error}");
             return;
         }
     };
@@ -380,6 +384,24 @@ async fn monitor_login_session(conn: zbus::Connection, tx: mpsc::Sender<SessionE
             return;
         }
     };
+
+    if env_id.is_none() {
+        // Without a graphical session, "auto" can be an SSH or console login,
+        // and its end must not stop the daemon.
+        match session.kind().await {
+            Ok(kind) if session_kind_is_graphical(&kind) => {}
+            Ok(kind) => {
+                log::warn!(
+                    "session_monitor: login1 session type is {kind}; login-session monitor disabled"
+                );
+                return;
+            }
+            Err(error) => {
+                log::warn!("session_monitor: Session.Type read failed: {error}");
+                return;
+            }
+        }
+    }
 
     // Seed initial state.
     match session.active().await {
@@ -413,12 +435,7 @@ async fn monitor_login_session(conn: zbus::Connection, tx: mpsc::Sender<SessionE
             Some(signal) = removed.next() => {
                 match signal.args() {
                     Ok(args)
-                        if session_removed_matches(
-                            &session_id,
-                            &session_path,
-                            args.session_id,
-                            &args.object_path,
-                        ) =>
+                        if session_removed_matches(&session_path, &args.object_path) =>
                     {
                         let _ = tx.send(SessionEvent::LoginSessionRemoved).await;
                         return;
@@ -436,13 +453,13 @@ async fn monitor_login_session(conn: zbus::Connection, tx: mpsc::Sender<SessionE
     log::warn!("session_monitor: login1 session streams ended");
 }
 
-fn session_removed_matches(
-    current_id: &str,
-    current_path: &OwnedObjectPath,
-    removed_id: &str,
-    removed_path: &OwnedObjectPath,
-) -> bool {
-    current_id == removed_id && current_path == removed_path
+fn session_kind_is_graphical(kind: &str) -> bool {
+    matches!(kind, "wayland" | "x11" | "mir")
+}
+
+// The object path encodes the session id, which is unknown for "auto".
+fn session_removed_matches(current_path: &OwnedObjectPath, removed_path: &OwnedObjectPath) -> bool {
+    current_path == removed_path
 }
 
 #[cfg(test)]
@@ -499,27 +516,21 @@ mod tests {
     }
 
     #[test]
+    fn only_graphical_sessions_are_detected_automatically() {
+        for kind in ["wayland", "x11"] {
+            assert!(session_kind_is_graphical(kind));
+        }
+        for kind in ["tty", "unspecified", "web", ""] {
+            assert!(!session_kind_is_graphical(kind));
+        }
+    }
+
+    #[test]
     fn session_removed_only_matches_current_session() {
         let current_path = OwnedObjectPath::try_from("/org/freedesktop/login1/session/3").unwrap();
         let other_path = OwnedObjectPath::try_from("/org/freedesktop/login1/session/4").unwrap();
 
-        assert!(session_removed_matches(
-            "3",
-            &current_path,
-            "3",
-            &current_path
-        ));
-        assert!(!session_removed_matches(
-            "3",
-            &current_path,
-            "3",
-            &other_path
-        ));
-        assert!(!session_removed_matches(
-            "3",
-            &current_path,
-            "4",
-            &other_path
-        ));
+        assert!(session_removed_matches(&current_path, &current_path));
+        assert!(!session_removed_matches(&current_path, &other_path));
     }
 }

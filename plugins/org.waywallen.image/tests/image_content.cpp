@@ -64,6 +64,41 @@ TEST(ImageContent, GnomeXmlKeepsPairsAndNodesInOneDefinition) {
     ASSERT_EQ(definition->preview().len().to_primitive(), rstd::size_t(2));
 }
 
+TEST(ImageContent, GnomeXmlPreservesSizeVariantsAndSplitText) {
+    Package package;
+    package.write("pair.xml"_str, R"(<wallpapers>
+        <wallpaper deleted="true"><filename>ignored.png</filename></wallpaper>
+        <wallpaper><filename>
+            <size width="800" height="600"> day &amp; <![CDATA[夜]]>.png </size>
+            <size width="1920" height="1080">large.png</size>
+        </filename><filename>ignored.png</filename></wallpaper>
+    </wallpapers>)"_str);
+    String reason;
+    auto   definition = ww_image::ImageDefinition::open(
+        package.path("pair.xml"_str).as_path().to_str().unwrap(), reason);
+    ASSERT_TRUE(bool(definition));
+    ASSERT_EQ(definition->frames.len(), usize(1));
+    const auto& light = definition->frames[usize()].light;
+    ASSERT_EQ(light.len(), usize(2));
+    ASSERT_EQ(light[usize()].width, 800u);
+    ASSERT_EQ(light[usize()].height, 600u);
+    ASSERT_EQ(light[usize()].path, package.path("day & 夜.png"_str).as_path().to_string_lossy());
+    ASSERT_EQ(light[usize(1)].path, package.path("large.png"_str).as_path().to_string_lossy());
+}
+
+TEST(ImageContent, GnomeXmlRejectsIncompleteDocumentsAndEntityDeclarations) {
+    Package package;
+    String  reason;
+    auto    path = package.path("pair.xml"_str);
+    package.write("pair.xml"_str, R"(<wallpapers>
+        <wallpaper><filename>image.png</filename></wallpaper>)"_str);
+    ASSERT_TRUE(! ww_image::ImageDefinition::open(path.as_path().to_str().unwrap(), reason));
+    package.write("pair.xml"_str,
+                  R"(<!DOCTYPE wallpapers [<!ENTITY file SYSTEM "file:///image.png">]>
+        <wallpapers><wallpaper><filename>&file;</filename></wallpaper></wallpapers>)"_str);
+    ASSERT_TRUE(! ww_image::ImageDefinition::open(path.as_path().to_str().unwrap(), reason));
+}
+
 TEST(ImageContent, GnomeTimelineUsesParsedDurations) {
     Package package;
     package.write("timed.xml"_str, R"(<background>

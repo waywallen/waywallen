@@ -23,6 +23,29 @@ fn system_wallpaper_setting_preserves_presence_and_disabled_value() {
 }
 
 #[test]
+fn playback_step_only_accepts_previous_and_next() {
+    use prost::Message;
+    for delta in [i32::MIN, -2, -1, 0, 1, 2, i32::MAX] {
+        let request = pb::Request {
+            request_id: 42,
+            payload: Some(pb::request::Payload::PlaybackStep(
+                pb::PlaybackStepRequest { delta },
+            )),
+        };
+        let decoded = pb::Request::decode(request.encode_to_vec().as_slice()).unwrap();
+        let Some(pb::request::Payload::PlaybackStep(step)) = decoded.payload else {
+            panic!("expected playback step");
+        };
+        let result = playback_step_from_pb(step);
+        if matches!(delta, -1 | 1) {
+            assert_eq!(result.unwrap(), delta);
+        } else {
+            assert!(matches!(result, Err(Error::InvalidArgument(_))));
+        }
+    }
+}
+
+#[test]
 fn timeline_preview_remains_an_optional_path_on_the_wire() {
     use prost::Message;
     for preview in ["", "/wallpapers/metadata.json", "/backgrounds/entry.xml"] {
@@ -45,6 +68,7 @@ fn library_edit_protocol_round_trip() {
     let edit = pb::LibraryEditRequest {
         id: 17,
         name: "Desktop wallpapers".into(),
+        path: Some("/mnt/wallpapers".into()),
         settings: std::collections::HashMap::from([("scan_mode".into(), "wallpapers".into())]),
     };
     let request = pb::Request {
@@ -443,6 +467,121 @@ fn library_filter_rules_round_trip_and_reject_invalid() {
     assert!(filter_rule_from_pb(&legacy).is_none());
 }
 
+fn orientation_rule(value: i32, exclude: bool) -> pb::WallpaperFilterRule {
+    use pb::wallpaper_filter_rule::Payload;
+    pb::WallpaperFilterRule {
+        r#type: pb::WallpaperFilterType::Orientation as i32,
+        group: 1,
+        payload: Some(Payload::OrientationFilter(pb::WallpaperOrientationFilter {
+            value,
+            exclude,
+        })),
+    }
+}
+
+fn ratio_rule(width: u32, height: u32, condition: i32) -> pb::WallpaperFilterRule {
+    use pb::wallpaper_filter_rule::Payload;
+    pb::WallpaperFilterRule {
+        r#type: pb::WallpaperFilterType::AspectRatio as i32,
+        group: 2,
+        payload: Some(Payload::AspectRatioFilter(pb::WallpaperAspectRatioFilter {
+            width,
+            height,
+            condition,
+        })),
+    }
+}
+
+#[test]
+fn quick_orientation_settings_and_list_use_the_same_exclusions() {
+    let mut settings = crate::settings::GlobalSettings::default();
+    assert!(settings.wallpaper_skip_orientations.is_empty());
+    let portrait = pb::WallpaperOrientation::Portrait as i32;
+    let square = pb::WallpaperOrientation::Square as i32;
+    let exclusions = pb::WallpaperOrientationExclusions {
+        values: vec![portrait, square, portrait],
+    };
+    settings.wallpaper_skip_orientations = orientation_exclusions_from_pb(&exclusions).unwrap();
+    let saved = toml::to_string(&settings).unwrap();
+    let loaded = toml::from_str::<crate::settings::GlobalSettings>(&saved).unwrap();
+    let wire = global_to_pb(&loaded);
+    assert!(wire.wallpaper_filters.is_empty());
+    let mut request = pb::WallpaperListRequest {
+        orientation_exclusions: wire.wallpaper_orientation_exclusions,
+        ..Default::default()
+    };
+    assert_eq!(
+        request.orientation_exclusions.as_ref().unwrap().values,
+        [portrait, square]
+    );
+    let selection = selection_from_request(&request).unwrap();
+    assert_eq!(
+        (selection.filters, selection.logics),
+        loaded.wallpaper_queue_filter()
+    );
+    request.orientation_exclusions.as_mut().unwrap().values = vec![0];
+    assert!(selection_from_request(&request).is_err());
+}
+
+#[test]
+fn wallpaper_ratio_smart_selection_round_trip() {
+    use crate::model::playlist_source::PlaylistSource;
+    use pb::WallpaperOrientation as Orientation;
+    use prost::Message;
+
+    for orientation in [
+        Orientation::Landscape,
+        Orientation::Portrait,
+        Orientation::Square,
+        Orientation::Unknown,
+    ] {
+        let selection = pb::WallpaperSelection {
+            filters: vec![
+                orientation_rule(orientation as i32, orientation == Orientation::Unknown),
+                ratio_rule(43, 18, pb::IntCondition::GreaterEqual as i32),
+            ],
+            filter_logics: vec![pb::FilterLogic {
+                op: pb::LogicOp::And as i32,
+                group_a: 1,
+                group_b: 2,
+            }],
+            ..Default::default()
+        };
+        let wire = pb::PlaylistSource {
+            kind: Some(pb::playlist_source::Kind::Smart(selection)),
+        };
+        let decoded = pb::PlaylistSource::decode(wire.encode_to_vec().as_slice()).unwrap();
+        let source = playlist_source_from_pb(Some(&decoded), &[]).unwrap();
+        let persisted = source.encode_selection().unwrap().unwrap();
+        let restored = PlaylistSource::decode_selection(&persisted).unwrap();
+        assert_eq!(playlist_source_to_pb(&restored), wire);
+    }
+}
+
+#[test]
+fn wallpaper_ratio_rejects_invalid_values_and_mismatched_payloads() {
+    let equal = pb::IntCondition::Equal as i32;
+    let valid = orientation_rule(pb::WallpaperOrientation::Portrait as i32, false);
+    for rule in [
+        orientation_rule(pb::WallpaperOrientation::Unspecified as i32, false),
+        orientation_rule(99, true),
+        ratio_rule(0, 9, equal),
+        ratio_rule(16, 0, equal),
+        ratio_rule(16, 9, pb::IntCondition::Unspecified as i32),
+        ratio_rule(16, 9, 99),
+        pb::WallpaperFilterRule {
+            r#type: pb::WallpaperFilterType::Orientation as i32,
+            ..ratio_rule(16, 9, equal)
+        },
+        pb::WallpaperFilterRule {
+            r#type: pb::WallpaperFilterType::AspectRatio as i32,
+            ..valid.clone()
+        },
+    ] {
+        assert!(filter_rules_from_pb(&[valid.clone(), rule]).is_err());
+    }
+}
+
 fn health_response(request_id: u64) -> pb::Response {
     ok_response(
         request_id,
@@ -579,6 +718,21 @@ async fn response_task_cancels_pending_dispatch() {
     ));
     while requests.join_next().await.is_some() {}
 }
+
+#[test]
+fn playlist_update_distinguishes_omitted_advance_on_video_end_from_false() {
+    use prost::Message;
+    for advance_on_video_end in [None, Some(false), Some(true)] {
+        let update = pb::PlaylistUpdateRequest {
+            id: 1,
+            advance_on_video_end,
+            ..Default::default()
+        };
+        let decoded = pb::PlaylistUpdateRequest::decode(update.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded.advance_on_video_end, advance_on_video_end);
+    }
+}
+
 #[test]
 fn smart_playlist_source_validation_and_roundtrip() {
     use crate::catalog::query::{HiddenFilter, WallpaperSelection};

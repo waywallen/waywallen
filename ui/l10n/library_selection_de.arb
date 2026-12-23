@@ -1,0 +1,122 @@
+{
+  "@@locale": "de",
+  "hide": "{count} ausblenden",
+  "@hide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhide": "{count} einblenden",
+  "@unhide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remove": "{count} entfernen",
+  "@remove": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hidden": "{count} ausgeblendet",
+  "@hidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhidden": "{count} eingeblendet",
+  "@unhidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removed": "{count} entfernt",
+  "@removed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "new_playlist": "Neue Wiedergabeliste",
+  "add_playlist": "Zur Wiedergabeliste hinzufügen",
+  "name": "Name",
+  "create": "Erstellen",
+  "untitled": "Unbenannt",
+  "no_manual": "Keine normalen Wiedergabelisten gefunden",
+  "apply": "Anwenden",
+  "created": "Wiedergabeliste erstellt",
+  "added": "Zur Wiedergabeliste hinzugefügt",
+  "playlist_updated": "Wiedergabeliste aktualisiert",
+  "hide_failed": "Ausblenden fehlgeschlagen",
+  "remove_failed": "Entfernen fehlgeschlagen",
+  "create_failed": "Erstellen der Wiedergabeliste fehlgeschlagen",
+  "playlist_update_failed": "Aktualisierung der Wiedergabeliste fehlgeschlagen",
+  "playlist_unavailable": "Wiedergabeliste nicht verfügbar",
+  "trash_action": "In den Papierkorb",
+  "download_action": "Download entfernen",
+  "trash_count": "In den Papierkorb ({count})",
+  "@trash_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_count": "Downloads entfernen ({count})",
+  "@download_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirm_removal": "Entfernen bestätigen",
+  "trash_files": "Originaldateien in den Papierkorb verschieben ({count})",
+  "@trash_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_files": "Heruntergeladene Dateien endgültig löschen ({count})",
+  "@download_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugin_files": "Über das Quell-Plugin entfernen ({count}). Dateien können endgültig gelöscht werden.",
+  "@plugin_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancel": "Abbrechen",
+  "confirm": "Bestätigen",
+  "partly_removed": "{removed} entfernt, {failed} fehlgeschlagen",
+  "@partly_removed": {
+    "placeholders": {
+      "removed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  }
+}

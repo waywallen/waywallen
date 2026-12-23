@@ -1,0 +1,50 @@
+{
+  "@@locale": "fr",
+  "title": "Listes de lecture",
+  "hidden": "Fonds d'écran masqués",
+  "create": "Créer une liste de lecture",
+  "create_smart": "Créer une liste intelligente",
+  "smart": "Liste de lecture intelligente",
+  "empty": "Aucune liste de lecture",
+  "all_tip": "Inclut les écrans connectés plus tard",
+  "untitled": "Sans titre",
+  "no_targets": "Aucun écran",
+  "play": "Lire la liste de lecture",
+  "pause": "Mettre la liste en pause",
+  "edit": "Modifier la liste de lecture",
+  "edit_wallpapers": "Modifier les fonds d'écran",
+  "remove": "Supprimer la liste de lecture",
+  "all": "Tout",
+  "canvas_members": "{first} membres en ligne sur {second}",
+  "@canvas_members": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "waiting": "En attente de fonds d'écran correspondants",
+  "new_playlist": "Nouvelle liste de lecture",
+  "created": "Liste de lecture créée",
+  "create_failed": "Échec de la création de la liste de lecture",
+  "deleted": "Liste de lecture supprimée",
+  "delete_failed": "Échec de la mise à jour de la liste de lecture",
+  "playback_failed": "Échec de la lecture de la liste de lecture",
+  "refresh": "Actualiser",
+  "unhide": "Réafficher",
+  "unhidden": "Réaffiché",
+  "unhide_failed": "Échec de la réaffichage",
+  "hidden_empty": "Aucun fond d'écran masqué",
+  "hidden_load_failed": "Échec du chargement des fonds d'écran masqués",
+  "wallpaper_count": "{count, plural, one {# fond d'écran} other {# fonds d'écran}}",
+  "@wallpaper_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "@@locale": "ru",
+  "title": "Плейлисты",
+  "hidden": "Скрытые обои",
+  "create": "Создать плейлист",
+  "create_smart": "Создать умный плейлист",
+  "smart": "Умный плейлист",
+  "empty": "Плейлисты не найдены",
+  "all_tip": "Включая мониторы, подключённые позже",
+  "untitled": "Без названия",
+  "no_targets": "Нет мониторов",
+  "play": "Воспроизвести плейлист",
+  "pause": "Приостановить плейлист",
+  "edit": "Редактировать плейлист",
+  "edit_wallpapers": "Изменить обои",
+  "remove": "Удалить плейлист",
+  "all": "Ко всем",
+  "canvas_members": "Участников в сети: {first} из {second}",
+  "@canvas_members": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "waiting": "Ожидание подходящих обоев",
+  "new_playlist": "Новый плейлист",
+  "created": "Плейлист создан",
+  "create_failed": "Не удалось создать плейлист",
+  "deleted": "Плейлист удалён",
+  "delete_failed": "Не удалось обновить плейлист",
+  "playback_failed": "Не удалось запустить плейлист",
+  "refresh": "Обновить",
+  "unhide": "Показать",
+  "unhidden": "Снова показано",
+  "unhide_failed": "Не удалось показать",
+  "hidden_empty": "Скрытых обоев нет",
+  "hidden_load_failed": "Не удалось загрузить скрытые обои",
+  "wallpaper_count": "{count, plural, one {Обоев: #} few {Обоев: #} many {Обоев: #} other {Обоев: #}}",
+  "@wallpaper_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

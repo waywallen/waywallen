@@ -1,12 +1,9 @@
-//! The shell renders daemon-owned tray labels, so `build.rs` extracts the UI's
-//! `TrayMenu` translations into a Rust catalog to avoid a Qt runtime dependency.
-
 use std::sync::{OnceLock, RwLock};
 
-/// One language's messages as `(msgid, msgstr)` pairs, sorted by `msgid`.
-type Catalog = &'static [(&'static str, &'static str)];
+use super::translations::TRANSLATIONS;
 
-include!(concat!(env!("OUT_DIR"), "/tray_i18n_generated.rs"));
+/// One language's messages, sorted by the English label.
+pub(super) type TranslationTable = &'static [(&'static str, &'static str)];
 
 fn normalize_language_tag(language: &str) -> String {
     language
@@ -17,23 +14,24 @@ fn normalize_language_tag(language: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn catalog_for(language: &str) -> Option<Catalog> {
+fn translations_for(language: &str) -> Option<TranslationTable> {
     let mut normalized = normalize_language_tag(language);
     if normalized.is_empty() {
         return None;
     }
 
-    // Qt shortens the default Simplified Chinese locale to `zh` in BCP 47 tags.
-    if normalized == "zh" {
-        normalized = "zh_cn".to_string();
+    match normalized.as_str() {
+        "zh" | "zh_hans" | "zh_hans_cn" => normalized = "zh_cn".to_string(),
+        "pt" => normalized = "pt_br".to_string(),
+        _ => {}
     }
 
     loop {
-        if let Some(catalog) = GENERATED_CATALOGS
+        if let Some(table) = TRANSLATIONS
             .iter()
-            .find_map(|&(tag, catalog)| (tag == normalized.as_str()).then_some(catalog))
+            .find_map(|&(tag, table)| (tag == normalized.as_str()).then_some(table))
         {
-            return Some(catalog);
+            return Some(table);
         }
         let end = normalized.rfind('_')?;
         normalized.truncate(end);
@@ -85,21 +83,21 @@ pub fn set_language(language: &str) -> bool {
     true
 }
 
-fn active_catalog() -> Option<Catalog> {
+fn active_translations() -> Option<TranslationTable> {
     let selected = language_override().read().unwrap().clone();
     match selected {
-        Some(language) => catalog_for(&language),
-        None => locale_language().as_deref().and_then(catalog_for),
+        Some(language) => translations_for(&language),
+        None => locale_language().as_deref().and_then(translations_for),
     }
 }
 
 /// Translate a tray label, falling back to the English source string.
 pub fn tr(msgid: &'static str) -> &'static str {
-    let Some(catalog) = active_catalog() else {
+    let Some(table) = active_translations() else {
         return msgid;
     };
-    match catalog.binary_search_by_key(&msgid, |(id, _)| *id) {
-        Ok(index) => catalog[index].1,
+    match table.binary_search_by_key(&msgid, |(id, _)| *id) {
+        Ok(index) => table[index].1,
         Err(_) => msgid,
     }
 }
@@ -109,38 +107,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generated_catalogs_are_sorted() {
-        for &(locale, catalog) in GENERATED_CATALOGS {
+    fn translation_tables_are_sorted() {
+        for &(locale, table) in TRANSLATIONS {
             assert!(
-                catalog.windows(2).all(|w| w[0].0 < w[1].0),
-                "{locale} catalog entries must be sorted by msgid for binary_search"
+                table.windows(2).all(|w| w[0].0 < w[1].0),
+                "{locale} labels must be sorted for binary_search"
             );
-            assert!(catalog.iter().all(|(_, text)| !text.is_empty()));
+            assert!(table.iter().all(|(_, text)| !text.is_empty()));
         }
     }
 
     #[test]
-    fn catalog_selection_accepts_bcp47_and_locale_tags() {
-        assert!(catalog_for("de-DE").is_some());
-        assert!(catalog_for("ru_RU.UTF-8").is_some());
-        assert!(catalog_for("zh-CN").is_some());
-        assert!(catalog_for("en-US").is_none());
+    fn translation_selection_accepts_bcp47_and_locale_tags() {
+        assert!(translations_for("de-DE").is_some());
+        assert!(translations_for("ru_RU.UTF-8").is_some());
+        assert_eq!(translations_for("it_IT.UTF-8"), translations_for("it"));
+        assert!(translations_for("it-CH").is_some());
+        assert!(translations_for("zh-CN").is_some());
+        assert_eq!(translations_for("zh-Hans"), translations_for("zh-CN"));
+        assert!(translations_for("en-US").is_none());
     }
 
     #[test]
-    fn catalog_selection_does_not_fall_back_to_another_region() {
-        assert_eq!(catalog_for("zh"), catalog_for("zh-CN"));
-        assert!(catalog_for("zh").is_some());
-        for language in ["zh-TW", "zh-HK", "zh-SG", "zh-Hant-TW"] {
-            assert!(catalog_for(language).is_none(), "{language}");
+    fn translation_selection_does_not_fall_back_to_another_region() {
+        assert_eq!(translations_for("zh"), translations_for("zh-CN"));
+        assert!(translations_for("zh").is_some());
+        assert_eq!(translations_for("pt"), translations_for("pt-BR"));
+        assert!(translations_for("pt").is_some());
+        for language in ["zh-TW", "zh-HK", "zh-SG", "zh-Hant-TW", "pt-PT"] {
+            assert!(translations_for(language).is_none(), "{language}");
         }
-        assert_eq!(catalog_for("de-AT"), catalog_for("de"));
-        assert_eq!(catalog_for("ru-BY"), catalog_for("ru"));
+        assert_eq!(translations_for("de-AT"), translations_for("de"));
+        assert_eq!(translations_for("ru-BY"), translations_for("ru"));
     }
 
     #[test]
     fn missing_message_falls_back_to_source() {
-        let ru = catalog_for("ru").unwrap();
+        let ru = translations_for("ru").unwrap();
         assert!(ru
             .binary_search_by_key(&"not a tray label", |(id, _)| *id)
             .is_err());

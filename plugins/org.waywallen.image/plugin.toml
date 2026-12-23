@@ -2,8 +2,8 @@
 
 [plugin]
 id = "org.waywallen.image"
-name = "Image"
-version = "0.6.1"
+name = { msgid = "Image" }
+version = "0.7.2"
 entry = "main.lua"
 entry_version = 4
 

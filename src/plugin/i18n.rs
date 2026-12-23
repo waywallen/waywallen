@@ -101,6 +101,30 @@ impl LocalizedTextDef {
     }
 }
 
+/// A manifest string that may also be written as `{ msgid = "..." }`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum ManifestText {
+    Raw(String),
+    Message(LocalizedTextDef),
+}
+
+impl ManifestText {
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Raw(value) => value,
+            Self::Message(value) => &value.msgid,
+        }
+    }
+
+    pub fn resolve(&self, plugin_id: &str) -> LocalizedText {
+        match self {
+            Self::Raw(value) => LocalizedText::raw(value.clone()),
+            Self::Message(value) => value.resolve(plugin_id),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginTranslationMeta {

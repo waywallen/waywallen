@@ -1,0 +1,122 @@
+{
+  "@@locale": "zh-Hans",
+  "hide": "隐藏 {count}",
+  "@hide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhide": "取消隐藏 {count}",
+  "@unhide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remove": "移除 {count}",
+  "@remove": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hidden": "已隐藏 {count}",
+  "@hidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhidden": "已取消隐藏 {count}",
+  "@unhidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removed": "已移除 {count}",
+  "@removed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "new_playlist": "新建播放列表",
+  "add_playlist": "添加到播放列表",
+  "name": "名称",
+  "create": "创建",
+  "untitled": "未命名",
+  "no_manual": "没有可手动添加壁纸的播放列表",
+  "apply": "应用",
+  "created": "已创建播放列表",
+  "added": "已添加到播放列表",
+  "playlist_updated": "已更新播放列表",
+  "hide_failed": "隐藏失败",
+  "remove_failed": "移除失败",
+  "create_failed": "创建播放列表失败",
+  "playlist_update_failed": "播放列表更新失败",
+  "playlist_unavailable": "播放列表不可用",
+  "trash_action": "移至回收站",
+  "download_action": "移除下载",
+  "trash_count": "移至回收站（{count}）",
+  "@trash_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_count": "移除下载（{count}）",
+  "@download_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirm_removal": "确认移除",
+  "trash_files": "将 {count} 个原文件移至系统回收站",
+  "@trash_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_files": "永久删除 {count} 项下载内容",
+  "@download_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugin_files": "由来源插件移除 {count} 项内容，文件可能会被永久删除。",
+  "@plugin_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancel": "取消",
+  "confirm": "确认",
+  "partly_removed": "已移除 {removed} 项，{failed} 项失败",
+  "@partly_removed": {
+    "placeholders": {
+      "removed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  }
+}

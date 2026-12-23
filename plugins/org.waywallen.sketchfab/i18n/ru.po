@@ -1,0 +1,254 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.sketchfab 0.1.0\nLanguage: ru\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage-Team: Russian\nLast-Translator: Waywallen contributors\nPO-Revision-Date: 2026-12-07 00:00+0000\n"
+
+#: main.lua:44
+msgid "API Token"
+msgstr "API-токен"
+
+#: sketchfab/session.lua:79
+msgid "API Token expired"
+msgstr "Срок действия API-токена истёк"
+
+#: sketchfab/session.lua:61
+msgid "API Token not verified"
+msgstr "API-токен не проверен"
+
+#: sketchfab/session.lua:85
+msgid "API Token verification failed"
+msgstr "Не удалось проверить API-токен"
+
+#: sketchfab/api.lua:12
+msgid "Animals & Pets"
+msgstr "Животные и питомцы"
+
+#: sketchfab/api.lua:58 sketchfab/api.lua:60
+msgid "Animated only"
+msgstr "Только анимированные"
+
+#: sketchfab/map.lua:209
+msgid "Animations"
+msgstr "Анимации"
+
+#: sketchfab/api.lua:13
+msgid "Architecture"
+msgstr "Архитектура"
+
+#: sketchfab/api.lua:14
+msgid "Art & Abstract"
+msgstr "Искусство и абстракция"
+
+#: sketchfab/api.lua:37
+msgid "CC Attribution"
+msgstr "CC Атрибуция"
+
+#: sketchfab/api.lua:39
+msgid "CC Attribution-NoDerivs"
+msgstr "CC Атрибуция-БезПроизводных"
+
+#: sketchfab/api.lua:40
+msgid "CC Attribution-NonCommercial"
+msgstr "CC Атрибуция-НеКоммерческое"
+
+#: sketchfab/api.lua:42
+msgid "CC Attribution-NonCommercial-NoDerivs"
+msgstr "CC Атрибуция-НеКоммерческое-БезПроизводных"
+
+#: sketchfab/api.lua:41
+msgid "CC Attribution-NonCommercial-ShareAlike"
+msgstr "CC Атрибуция-НеКоммерческое-СохранениеУсловий"
+
+#: sketchfab/api.lua:38
+msgid "CC Attribution-ShareAlike"
+msgstr "CC Атрибуция-СохранениеУсловий"
+
+#: sketchfab/api.lua:43
+msgid "CC0 Public Domain"
+msgstr "CC0 Общественное достояние"
+
+#: sketchfab/api.lua:15
+msgid "Cars & Vehicles"
+msgstr "Автомобили и транспорт"
+
+#: sketchfab/map.lua:205
+msgid "Categories"
+msgstr "Категории"
+
+#: sketchfab/api.lua:9
+msgid "Category"
+msgstr "Категория"
+
+#: sketchfab/api.lua:16
+msgid "Characters & Creatures"
+msgstr "Персонажи и существа"
+
+#: main.lua:45
+msgid "Copy the API Token from Sketchfab Settings → Password & API."
+msgstr "Скопируйте API-токен в настройках Sketchfab → Password & API."
+
+#: sketchfab/session.lua:86
+msgid "Could not verify the Sketchfab API Token. Try again later."
+msgstr "Не удалось проверить API-токен Sketchfab. Повторите попытку позже."
+
+#: sketchfab/api.lua:17
+msgid "Cultural Heritage & History"
+msgstr "Культурное наследие и история"
+
+#: sketchfab/map.lua:210
+msgid "Downloadable"
+msgstr "Можно скачать"
+
+#: sketchfab/api.lua:18
+msgid "Electronics & Gadgets"
+msgstr "Электроника и гаджеты"
+
+#: sketchfab/map.lua:208
+msgid "Faces"
+msgstr "Грани"
+
+#: sketchfab/api.lua:19
+msgid "Fashion & Style"
+msgstr "Мода и стиль"
+
+#: sketchfab/api.lua:20
+msgid "Food & Drink"
+msgstr "Еда и напитки"
+
+#: sketchfab/api.lua:21
+msgid "Furniture & Home"
+msgstr "Мебель и дом"
+
+#: sketchfab/map.lua:212
+msgid "GLB archive"
+msgstr "Архив GLB"
+
+#: sketchfab/session.lua:132 sketchfab/session.lua:59 sketchfab/session.lua:9
+msgid "Guest mode"
+msgstr "Гостевой режим"
+
+#: sketchfab/api.lua:53
+msgid "Last 31 days"
+msgstr "За последние 31 день"
+
+#: sketchfab/api.lua:52
+msgid "Last 7 days"
+msgstr "За последние 7 дней"
+
+#: sketchfab/api.lua:51
+msgid "Last day"
+msgstr "За последние сутки"
+
+#: sketchfab/api.lua:34 sketchfab/map.lua:202
+msgid "License"
+msgstr "Лицензия"
+
+#: sketchfab/map.lua:203
+msgid "License requirements"
+msgstr "Условия лицензии"
+
+#: main.lua:35
+msgid "Log in to Sketchfab"
+msgstr "Войти в Sketchfab"
+
+#: main.lua:14
+msgid "Log in with a Sketchfab API Token to download models."
+msgstr "Чтобы загружать модели, войдите с API-токеном Sketchfab."
+
+#: main.lua:13
+msgid "Login required"
+msgstr "Требуется вход"
+
+#: main.lua:73
+msgid "Most liked"
+msgstr "Больше всего лайков"
+
+#: main.lua:74
+msgid "Most viewed"
+msgstr "Больше всего просмотров"
+
+#: sketchfab/api.lua:22
+msgid "Music"
+msgstr "Музыка"
+
+#: sketchfab/api.lua:23
+msgid "Nature & Plants"
+msgstr "Природа и растения"
+
+#: sketchfab/api.lua:24
+msgid "News & Politics"
+msgstr "Новости и политика"
+
+#: sketchfab/api.lua:25
+msgid "People"
+msgstr "Люди"
+
+#: sketchfab/api.lua:26
+msgid "Places & Travel"
+msgstr "Места и путешествия"
+
+#: sketchfab/api.lua:48
+msgid "Publication date"
+msgstr "Дата публикации"
+
+#: main.lua:72
+msgid "Recently published"
+msgstr "Недавно опубликованные"
+
+#: main.lua:71
+msgid "Relevance"
+msgstr "По релевантности"
+
+#: main.lua:55
+msgid "Remove API Token"
+msgstr "Удалить API-токен"
+
+#: sketchfab/api.lua:27
+msgid "Science & Technology"
+msgstr "Наука и технологии"
+
+#: sketchfab/api.lua:70 sketchfab/api.lua:72
+msgid "Show restricted content"
+msgstr "Показывать контент для взрослых"
+
+#: sketchfab/session.lua:127 sketchfab/session.lua:90
+msgid "Signed in as %1"
+msgstr "Выполнен вход как %1"
+
+#: main.lua:46
+msgid "Sketchfab API Token"
+msgstr "API-токен Sketchfab"
+
+#: main.lua:8
+msgid "Sketchfab account"
+msgstr "Учётная запись Sketchfab"
+
+#: sketchfab/api.lua:28
+msgid "Sports & Fitness"
+msgstr "Спорт и фитнес"
+
+#: sketchfab/api.lua:64 sketchfab/api.lua:66
+msgid "Staff picks only"
+msgstr "Только выбор редакции"
+
+#: main.lua:25
+msgid "Status"
+msgstr "Статус"
+
+#: sketchfab/map.lua:214
+msgid "USDZ archive"
+msgstr "Архив USDZ"
+
+#: main.lua:36
+msgid "Use your Sketchfab API Token from https://sketchfab.com/settings/password. Do not enter your password or Epic Games token."
+msgstr "Используйте API-токен Sketchfab со страницы https://sketchfab.com/settings/password. Не вводите пароль или токен Epic Games."
+
+#: sketchfab/map.lua:207
+msgid "Vertices"
+msgstr "Вершины"
+
+#: sketchfab/api.lua:29
+msgid "Weapons & Military"
+msgstr "Оружие и армия"
+
+#: sketchfab/map.lua:213
+msgid "glTF archive"
+msgstr "Архив glTF"

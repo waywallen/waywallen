@@ -41,6 +41,7 @@ pub struct Model {
     pub mode: PlaylistMode,
     pub interval_secs: i64,
     pub synchronized_selection: bool,
+    pub advance_on_video_end: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }

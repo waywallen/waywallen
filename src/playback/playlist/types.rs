@@ -7,4 +7,5 @@ pub struct Playlist {
     pub mode: Mode,
     pub interval_secs: u32,
     pub synchronized_selection: bool,
+    pub advance_on_video_end: bool,
 }

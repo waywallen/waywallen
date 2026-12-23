@@ -123,6 +123,36 @@ pub fn remote_capability(
         .ok_or_else(|| anyhow!("remote source '{source_id}' not found"))
 }
 
+pub enum InstalledRemoteWallpaper {
+    Missing,
+    Ambiguous,
+    Found(Box<WallpaperEntry>),
+}
+
+pub async fn lookup_installed_remote_wallpaper(
+    db: &DatabaseConnection,
+    source_id: &str,
+    external_id: &str,
+) -> Result<InstalledRemoteWallpaper> {
+    let rows = repo::list_items_by_plugin_external_id(db, source_id, external_id).await?;
+    let [(item, _)] = rows.as_slice() else {
+        return Ok(if rows.is_empty() {
+            InstalledRemoteWallpaper::Missing
+        } else {
+            InstalledRemoteWallpaper::Ambiguous
+        });
+    };
+    Ok(match repo::get_entry(db, item.id).await? {
+        Some(entry)
+            if entry.plugin_name == source_id
+                && entry.external_id.as_deref() == Some(external_id) =>
+        {
+            InstalledRemoteWallpaper::Found(Box::new(entry))
+        }
+        _ => InstalledRemoteWallpaper::Missing,
+    })
+}
+
 async fn ensure_remote_library(
     db: &DatabaseConnection,
     source_id: &str,

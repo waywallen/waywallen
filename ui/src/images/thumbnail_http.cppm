@@ -1,0 +1,44 @@
+export module waywallen.vui_ui:images.thumbnail_http;
+import :images.thumbnail_types;
+import ncrequest;
+import lifetchto;
+import rstd;
+import vui;
+
+using namespace rstd::prelude;
+using namespace rstd::literals;
+using rstd::async::coro;
+using rstd::async::RuntimeHandle;
+using rstd::sync::Arc;
+using rstd::time::Duration;
+using vui::ImageHttpCacheMode;
+
+export namespace waywallen::vui_ui {
+using ThumbnailHttpResponse = vui::ImageHttpResponse;
+
+auto make_thumbnail_http(RuntimeHandle runtime, Option<Arc<rstd::dyn<lifetchto::http::CacheStore>>> store = {})
+    -> Option<Arc<ncrequest::Session>> {
+    ncrequest::SessionOptions options;
+    options.http.total_timeout = Some(Duration::from_secs(u64(12)));
+    options.buffer_allocator = vui::image_allocator(vui::ImageMemoryKind::Encoded);
+    if (store) {
+        options.http.persistent_cache_scope = Some("waywallen-vui-thumbnails"_Str);
+        options.http.cache = Some(lifetchto::http::CacheBinding::Store(
+            lifetchto::http::StoreBinding::Shared(rstd::move(store).unwrap())));
+    }
+    auto session = ncrequest::Session::make(rstd::move(runtime), {}, options);
+    if (session.is_err())
+        return None();
+    return Some(rstd::move(session).unwrap());
+}
+
+auto fetch_thumbnail_http(Arc<ncrequest::Session> session, String url,
+                          Vec<ThumbnailHttpHeader> headers, Arc<ncrequest::RequestControl> control,
+                          bool cache_enabled, bool bypass_cache)
+    -> coro<Option<ThumbnailHttpResponse>> {
+    const auto mode = bypass_cache    ? ImageHttpCacheMode::Bypass
+                      : cache_enabled ? ImageHttpCacheMode::Default
+                                      : ImageHttpCacheMode::Disabled;
+    return vui::fetch_image_http(rstd::move(session), rstd::move(url), rstd::move(headers), rstd::move(control), { .cache_mode = mode });
+}
+} // namespace waywallen::vui_ui

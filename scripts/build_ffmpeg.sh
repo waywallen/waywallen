@@ -11,7 +11,7 @@
 # build script's checksum match the installed stamps. Set FORCE=1 to rebuild.
 #
 # Tunables (env vars):
-#   FFMPEG_VERSION      git tag to check out, default n7.1.5
+#   FFMPEG_VERSION      git tag to check out, default n7.1.6
 #   FFMPEG_REPOSITORY   git repository, default the official GitHub mirror
 #   FORCE               set to 1 to rebuild even if the stamps match
 
@@ -22,7 +22,7 @@ set -euo pipefail
     exit 1
 }
 
-FFMPEG_VERSION="${FFMPEG_VERSION:-n7.1.5}"
+FFMPEG_VERSION="${FFMPEG_VERSION:-n7.1.6}"
 FFMPEG_REPOSITORY="${FFMPEG_REPOSITORY:-https://github.com/FFmpeg/FFmpeg.git}"
 FFMPEG_SRC="$CONDA_PREFIX/.ffmpeg-src"
 PKG_STAMP="$CONDA_PREFIX/lib/pkgconfig/libavcodec.pc"
@@ -47,8 +47,9 @@ step "Building FFmpeg $FFMPEG_VERSION into $CONDA_PREFIX"
 
 if [[ -d "$FFMPEG_SRC/.git" ]]; then
     git -C "$FFMPEG_SRC" remote set-url origin "$FFMPEG_REPOSITORY"
-    git -C "$FFMPEG_SRC" fetch --depth 1 origin "refs/tags/$FFMPEG_VERSION"
-    git -C "$FFMPEG_SRC" checkout --detach FETCH_HEAD
+    # FFmpeg derives its version string from the local tag.
+    git -C "$FFMPEG_SRC" fetch --depth 1 origin tag "$FFMPEG_VERSION"
+    git -C "$FFMPEG_SRC" checkout --detach "refs/tags/$FFMPEG_VERSION"
 else
     rm -rf "$FFMPEG_SRC"
     git clone --depth 1 --branch "$FFMPEG_VERSION" \
@@ -64,14 +65,16 @@ DECODERS=(
     # also enable `libdav1d` for the sw fallback. The decoder pick happens
     # in video_decoder.cpp: hw paths use native `av1`, sw uses libdav1d.
     h264 hevc av1 libdav1d vp8 vp9 mpeg4 mjpeg
+    # Windows Media video, found in older Wallpaper Engine Workshop items
+    wmv1 wmv2 wmv3 vc1
     # image (also used for image-sequence demuxing)
     png apng webp gif bmp tiff pam pbm pgm ppm libjxl
     # audio (probe-only)
-    aac mp3 opus vorbis flac pcm_s16le pcm_s16be
+    aac mp3 opus vorbis flac pcm_s16le pcm_s16be wmav1 wmav2 wmapro
 )
 ENCODERS=(png)
 DEMUXERS=(
-    mov matroska
+    mov matroska asf
     # wavsen.image uses custom AVIO, including image2 -> image2pipe fallback.
     # Configure names for the *_pipe formats have an image_ prefix.
     image2 image2pipe gif apng ico
@@ -80,7 +83,7 @@ DEMUXERS=(
     aac mp3 ogg flac wav
 )
 PARSERS=(
-    h264 hevc av1 vp8 vp9 mjpeg
+    h264 hevc av1 vp8 vp9 mjpeg vc1
     aac mpegaudio opus vorbis flac
     png webp bmp gif pnm jpegxl
 )
@@ -98,6 +101,7 @@ PROTOCOLS=(file pipe)
 # Intel/AMD via libva (mesa); Vulkan covers VK_KHR_video_decode on radv/anv.
 HWACCELS=(
     h264_vaapi hevc_vaapi av1_vaapi vp8_vaapi vp9_vaapi mpeg4_vaapi mjpeg_vaapi
+    vc1_vaapi wmv3_vaapi
     h264_vulkan hevc_vulkan av1_vulkan
 )
 

@@ -2,6 +2,16 @@ use super::*;
 
 pub(crate) fn build_init_msg(req: &SpawnRequest, def: &RendererDef) -> ControlMsg {
     let mut settings_kv: HashMap<String, String> = req.settings.clone();
+    let mut caps = Vec::new();
+    const LEGACY_PLAYBACK_EVENTS: &str = "waywallen.playback_events";
+    if req.wp_type == "video" {
+        caps.push("playback-events");
+        settings_kv.insert(LEGACY_PLAYBACK_EVENTS.into(), "1".into());
+    } else {
+        settings_kv.remove(LEGACY_PLAYBACK_EVENTS);
+    }
+    caps.extend(["media-control", RendererEventKind::MprisV2.as_str()]);
+    settings_kv.insert("waywallen.caps".into(), caps.join(","));
 
     if def.settings.contains_key("test_pattern") && req.test_pattern {
         settings_kv.insert("test_pattern".to_string(), "1".to_string());

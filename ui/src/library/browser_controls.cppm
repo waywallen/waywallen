@@ -1,0 +1,378 @@
+export module waywallen.vui_ui:library.browser_controls;
+import :library.badge_controls;
+import :library.filter_settings;
+import :icons.slots;
+import :library.view_options;
+import :l10n.library;
+import :ui.text;
+import rstd;
+import vui;
+import vui.material3;
+
+using namespace rstd::prelude;
+using namespace rstd::literals;
+using vui::Alignment;
+using vui::Scalar;
+
+namespace cx = vui::compose;
+namespace mat = vui::material3;
+
+namespace waywallen::vui_ui {
+export enum class WallpaperToolbarIcon { Playlists,
+                                         Tweak,
+                                         Filter,
+                                         Manage,
+                                         Refresh,
+                                         ManageAccounts };
+
+export struct TweakControlsInputs {
+    vui::state::Value<LibraryViewOptions> view;
+    vui::state::Value<String> view_error;
+    cx::Action<void(LibraryViewOptions)> save_view;
+};
+
+export struct LibraryControlsInputs {
+    vui::state::Value<BrowserFilterSnapshot::Ptr> browser;
+    cx::Action<void(BrowserSort)> sort;
+    TweakControlsInputs tweak;
+};
+
+namespace {
+namespace words = l10n::library;
+constexpr Scalar toolbar_button_size = 48;
+
+auto toolbar_icon(WallpaperToolbarIcon action) -> mat::VectorIcon {
+    switch (action) {
+    case WallpaperToolbarIcon::Playlists:
+        return icons::playlist_play();
+    case WallpaperToolbarIcon::Tweak:
+        return icons::tune();
+    case WallpaperToolbarIcon::Filter:
+        return icons::filter_alt();
+    case WallpaperToolbarIcon::Manage:
+        return icons::hard_drive();
+    case WallpaperToolbarIcon::Refresh:
+        return icons::refresh();
+    case WallpaperToolbarIcon::ManageAccounts:
+        return icons::manage_accounts();
+    }
+    return icons::tune();
+}
+
+[[vui::compose]] auto sort_name(BrowserSortKey key) -> String {
+    switch (key) {
+    case BrowserSortKey::Name:
+        return words::browse_name();
+    case BrowserSortKey::Size:
+        return words::browse_size();
+    case BrowserSortKey::LastModified:
+        return words::browse_modified();
+    }
+    return words::browse_sort();
+}
+
+auto sort_arrow(bool ascending) -> mat::VectorIcon { return ascending ? icons::arrow_downward() : icons::arrow_upward(); }
+
+template <class T>
+struct Choice {
+    T value;
+    String (*name)(const words::Messages &);
+};
+
+constexpr Choice<LibraryGridSizing> sizing_choices[] {
+    { LibraryGridSizing::Fill, [](const words::Messages &words) {
+         return words.browse_fill();
+     } },
+    { LibraryGridSizing::Fixed, [](const words::Messages &words) {
+         return words.browse_fixed();
+     } },
+};
+constexpr Choice<LibraryLayout> layouts[] {
+    { LibraryLayout::Grid, [](const words::Messages &words) {
+         return words.browse_grid();
+     } },
+    { LibraryLayout::Masonry, [](const words::Messages &words) {
+         return words.browse_masonry();
+     } },
+};
+constexpr Choice<LibraryGridRatio> ratios[] {
+    { LibraryGridRatio::Square, +[](const words::Messages &) {
+         return "1:1"_Str;
+     } },
+    { LibraryGridRatio::Standard, +[](const words::Messages &) {
+         return "4:3"_Str;
+     } },
+    { LibraryGridRatio::Wide, +[](const words::Messages &) {
+         return "16:9"_Str;
+     } },
+    { LibraryGridRatio::Portrait, +[](const words::Messages &) {
+         return "9:16"_Str;
+     } },
+};
+
+template <class T>
+[[vui::compose]]
+auto view_choice(String caption, slice<Choice<T>> choices, T LibraryViewOptions::*field,
+                 const LibraryViewOptions &current, const TweakControlsInputs &inputs,
+                 const mat::Theme &theme) -> cx::Element {
+    Vec<mat::SegmentedButtonItem> items;
+    const auto messages = words::messages();
+    for (auto choice : choices)
+        items.push({ .key = cx::Key { vui::Serial(choice.value) }, .label = choice.name(messages), .selected = current.*field == choice.value });
+    return cx::column({ .gap = 8 }, {
+                                        wrapped_text(rstd::move(caption), mat::TypographyRole::LabelMedium, theme.colors.on_surface_variant),
+                                        mat::single_choice_segmented_button_row({
+                                            .items = rstd::move(items),
+                                            .on_selected = cx::Action<void(cx::Key)> { [choices, field, view = inputs.view, save = inputs.save_view](cx::Key key) {
+                                                auto previous = vui::state::read(view);
+                                                if (!previous)
+                                                    return;
+                                                for (auto choice : choices) {
+                                                    if (key != cx::Key { vui::Serial(choice.value) })
+                                                        continue;
+                                                    auto next = previous->value();
+                                                    next.*field = choice.value;
+                                                    save(next);
+                                                    break;
+                                                }
+                                            } },
+                                            .options = { .size = Some(mat::ButtonSize::ExtraSmall), .equal_widths = false },
+                                        }),
+                                    });
+}
+
+[[vui::compose]]
+auto view_slider(String caption, u32 LibraryViewOptions::*field, const LibraryViewOptions &current,
+                 const TweakControlsInputs &inputs, u32 minimum, u32 maximum,
+                 const mat::Theme &theme) -> cx::Element {
+    const auto value = current.*field;
+    const auto step = field == &LibraryViewOptions::item_size ? Scalar(8) : Scalar(1);
+    auto slider =
+        mat::slider({
+            .label = caption.clone(),
+            .value = Scalar(value.to_primitive()),
+            .on_change = mat::ValueAction { [field, view = inputs.view, save = inputs.save_view](Scalar next_value) {
+                auto previous = vui::state::read(view);
+                if (!previous)
+                    return;
+                auto next = previous->value();
+                next.*field = u32(static_cast<unsigned>(next_value + 0.5));
+                save(next);
+            } },
+            .input = { .minimum = Scalar(minimum.to_primitive()),
+                       .maximum = Scalar(maximum.to_primitive()),
+                       .step = step },
+            .style = Some(mat::slider_style(theme, mat::SliderSize::ExtraSmall)),
+            .label_visibility = mat::SliderLabelVisibility::Floating,
+        });
+    const auto messages = words::messages();
+    auto metric = mat::text({
+        .value = messages.browse_pixels(i64(maximum.to_primitive())),
+        .role = mat::TypographyRole::LabelMedium,
+        .color = Some(vui::Color { 0, 0, 0, 0 }),
+        .modifier = cx::Modifier {}.then(cx::clear_and_set_semantics()),
+        .max_lines = Some(vui::Index(1)),
+    });
+    auto number = mat::text({
+        .value = messages.browse_pixels(i64(value.to_primitive())),
+        .role = mat::TypographyRole::LabelMedium,
+        .color = Some(vui::Color(theme.colors.on_surface_variant)),
+        .max_lines = Some(vui::Index(1)),
+    });
+    auto controls = cx::row([&](cx::RowScope &row) {
+        row.add(rstd::move(slider).modifier(row.weight(1)));
+        row.add(cx::stack(
+            { .modifier = row.align(Alignment::Center).padding(vui::Insets { 2, 0, 0, 0 }), .hit_test_visible = false },
+            { rstd::move(metric), rstd::move(number).align_x(Alignment::End).align_y(Alignment::Center) }));
+    });
+    return cx::column(
+        { .modifier = cx::Modifier {}.width(256) },
+        { wrapped_text(rstd::move(caption), mat::TypographyRole::LabelMedium, theme.colors.on_surface_variant),
+          rstd::move(controls).align_x(Alignment::Stretch) });
+}
+
+[[vui::compose]]
+auto view_form(const TweakControlsInputs &inputs, const cx::Content &badges, bool show_badges,
+               const mat::Theme &theme) -> cx::Element {
+    const auto view = cx::read(inputs.view);
+    const cx::FlowRowOptions flow { .column_spacing = 16, .row_spacing = 16 };
+    auto items = cx::elements({ wrapped_text(words::browse_tweak(), mat::TypographyRole::TitleMedium, theme.colors.on_surface) });
+    if (show_badges)
+        items.push(badges.compose(cx::Key { "tweak-badges"_str }));
+    items.push(view_choice(words::browse_layout(), slice<Choice<LibraryLayout>>::from_array(layouts), &LibraryViewOptions::layout, view, inputs, theme));
+    if (view.layout == LibraryLayout::Grid) {
+        items.push(cx::flow_row(cx::elements({
+                                    view_choice(words::browse_grid_sizing(), slice<Choice<LibraryGridSizing>>::from_array(sizing_choices), &LibraryViewOptions::sizing, view, inputs, theme),
+                                    view_choice(words::browse_ratio(), slice<Choice<LibraryGridRatio>>::from_array(ratios), &LibraryViewOptions::ratio, view, inputs, theme),
+                                }),
+                                flow)
+                       .align_x(Alignment::Stretch));
+    }
+    items.push(cx::flow_row(cx::elements({
+                                view_slider(words::browse_item_size(), &LibraryViewOptions::item_size, view, inputs, u32(112), u32(260), theme),
+                                view_slider(words::browse_spacing(), &LibraryViewOptions::spacing, view, inputs, u32(0), u32(16), theme),
+                            }),
+                            flow)
+                   .align_x(Alignment::Stretch));
+    if (const auto error = cx::snapshot(inputs.view_error); !error.value().is_empty())
+        items.push(wrapped_text(error.value().clone(), mat::TypographyRole::BodyMedium, theme.colors.error));
+    items.push(cx::native(vui::LayoutKind::Leaf).hit_test_visible(false));
+    return cx::column(
+               { .modifier = cx::Modifier {}.padding(vui::Insets { 16, 0, 16, 0 }), .gap = 16 },
+               rstd::move(items))
+        .align_x(Alignment::Stretch);
+}
+} // namespace
+
+export [[vui::compose]]
+auto library_sort_chip(const BrowserFilterSnapshot::Ptr &browser, cx::NodeRef anchor,
+                       mat::ClickAction open) -> cx::Element {
+    const auto sort = browser->primary_sort();
+    const auto shown = sort ? *sort : BrowserSort {};
+    return mat::assist_chip(
+               {
+                   .label = sort_name(shown.key),
+                   .on_click = open,
+                   .enabled = browser->loaded && !browser->saving && !browser->loading,
+                   .content_padding = Some(vui::Insets { 16, 0, 8, 0 }),
+                   .spacing = Some(Scalar(4)),
+                   .trailing = Some(mat::ChipSlot {
+                       [arrow = sort_arrow(shown.ascending)](const mat::ChipContentScope &scope) {
+                           return icons::render(arrow, scope.icon_size, scope.color);
+                       } }),
+               })
+        .reference(rstd::move(anchor))
+        .modifier(cx::Modifier {}.then(cx::semantics({
+            .label = Some(words::browse_sort()),
+            .value = Some(rstd::format("{}, {}", sort_name(shown.key), shown.ascending ? words::browse_ascending() : words::browse_descending())),
+        })));
+}
+
+export [[vui::compose]]
+auto library_sort_menu(bool open, cx::NodeRef anchor, const LibraryControlsInputs &inputs,
+                       mat::ClickAction close) -> cx::Element {
+    auto entries = cx::Content { [inputs, close] [[vui::compose]] () -> cx::Element {
+        const auto browser = cx::read(inputs.browser);
+        const auto &current = *browser;
+        const auto sort = current.primary_sort();
+        const auto selected = sort ? *sort : BrowserSort {};
+        constexpr BrowserSortKey keys[] { BrowserSortKey::Name, BrowserSortKey::Size, BrowserSortKey::LastModified };
+        Vec<cx::Element> items;
+        for (vui::Index index = 0; index < 3; ++index) {
+            const auto key = keys[index];
+            const auto active = selected.key == key;
+            const BrowserSort next { key, active ? !selected.ascending : selected.ascending };
+            auto leading = mat::ButtonSlot { [active, arrow = sort_arrow(selected.ascending)](
+                                                 const mat::ButtonContentScope &scope) -> cx::Element {
+                if (active)
+                    return icons::render(arrow, scope.icon_size, scope.color);
+                return cx::native(vui::LayoutKind::Leaf).modifier(cx::Modifier {}.size(scope.icon_size, scope.icon_size)).hit_test_visible(false);
+            } };
+            items.push(mat::dropdown_menu_item({
+                .label = sort_name(key),
+                .on_click = mat::ClickAction { [apply = inputs.sort, next, close] {
+                    close();
+                    apply(next);
+                } },
+                .enabled = current.loaded && !current.saving && !current.loading,
+                .position = { index, 3 },
+                .item_height = Some(Scalar(48)),
+                .leading = Some(rstd::move(leading)),
+            }));
+        }
+        return mat::dropdown_menu_group({
+                                            .items = rstd::move(items),
+                                            .options = { .item_spacing = 2 },
+                                        })
+            .min_width(200)
+            .align_x(Alignment::Stretch);
+    } };
+    return mat::dropdown_menu({
+        .expanded = open,
+        .anchor = rstd::move(anchor),
+        .on_dismiss_request =
+            cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
+                close();
+            } },
+        .options = { .offset = { 0, -8 } },
+        .content = rstd::move(entries),
+    });
+}
+
+export auto library_toolbar_item(WallpaperToolbarIcon action, String caption, mat::ClickAction clicked,
+                                 bool selected = false, bool enabled = true) -> mat::ButtonGroupItem {
+    const auto glyph = toolbar_icon(action);
+    return mat::toolbar_action({
+        .key = cx::Key { vui::Serial(action) },
+        .label = rstd::move(caption),
+        .icon = icons::slot(glyph, selected),
+        .on_click = rstd::move(clicked),
+        .enabled = enabled,
+        .variant = selected ? mat::IconButtonVariant::FilledTonal : mat::IconButtonVariant::Standard,
+        .selected = Some(selected),
+        .menu_icon = icons::slot(glyph),
+        .tooltip = mat::label_tooltip({ .placement = mat::TooltipPlacement::Below }),
+        .dismiss_order = mat::DismissOrder::BeforeAction,
+        .preferred_width = toolbar_button_size,
+    });
+}
+
+export [[vui::compose]]
+auto library_toolbar_actions(Vec<mat::ButtonGroupItem> actions) -> cx::Element {
+    return mat::toolbar_actions({
+                                    .key = cx::Key { "wallpaper-toolbar"_str },
+                                    .actions = rstd::move(actions),
+                                    .overflow_label = Some(words::detail_more()),
+                                })
+        .align_x(Alignment::End)
+        .align_y(Alignment::Center)
+        .hit_self(false);
+}
+
+export [[vui::compose]]
+auto tweak_controls_overlay(bool open, const TweakControlsInputs &inputs, Option<cx::Content> badges,
+                            mat::ClickAction close, Option<cx::Content> overlay_content = {})
+    -> cx::Element {
+    const auto theme = mat::current_theme();
+    const bool show_badges = badges.is_some();
+    auto badge_content = badges ? rstd::move(badges).unwrap() : cx::Content { [] {
+        return cx::Element {};
+    } };
+    using Sheet = mat::BottomSheetValue;
+    return mat::modal_bottom_sheet({
+        .value = open ? Sheet::Expanded : Sheet::Hidden,
+        .on_value_change = cx::Action<void(Sheet)> { [close](Sheet value) {
+            if (value == Sheet::Hidden)
+                close();
+        } },
+        .options = { .max_width = 560,
+                     .allow_partial = false,
+                     .container_color = Some(vui::Color(theme.colors.surface)),
+                     .wide_side_margin = Some(Scalar(56)),
+                     .top_margin = 72,
+                     .scroll_content = true,
+                     .hide_motion = mat::MotionRole::DefaultSpatial },
+        .modal = { .scrim = Some(vui::Color(0, 0, 0, 0)),
+                   .overlay_content = rstd::move(overlay_content) },
+        .sheet = cx::Content { [inputs, badge_content, show_badges, theme] [[vui::compose]] {
+            return mat::tooltip_host({
+                .content =
+                    cx::Content { [inputs, badge_content, show_badges, theme] [[vui::compose]] {
+                        return view_form(inputs, badge_content, show_badges, theme);
+                    } },
+            });
+        } },
+    });
+}
+
+export [[vui::compose]]
+auto library_controls_overlay(bool open, const LibraryControlsInputs &inputs, const BadgeControls &badges,
+                              mat::ClickAction open_badges, mat::ClickAction close,
+                              Option<cx::Content> overlay_content) -> cx::Element {
+    return tweak_controls_overlay(open, inputs.tweak, Some(cx::Content { [badges, open_badges] [[vui::compose]] {
+                                      return badge_tweak_section(badges, open_badges);
+                                  } }),
+                                  rstd::move(close),
+                                  rstd::move(overlay_content));
+}
+} // namespace waywallen::vui_ui

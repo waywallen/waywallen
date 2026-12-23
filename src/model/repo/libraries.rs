@@ -152,17 +152,16 @@ pub async fn edit_library(
     name: &str,
     settings: Option<&HashMap<String, String>>,
 ) -> Result<library::Model> {
-    let name = validate_library_name(name)?;
-    let existing = find_library_by_id(db, id)
-        .await
-        .context("select library to edit")?
-        .ok_or(Error::LibraryNotFound(id))?;
-    let mut am: library::ActiveModel = existing.into();
-    am.name = Set(name.to_owned());
-    if let Some(settings) = settings {
-        am.settings = Set(serde_json::to_string(settings).context("encode library settings")?);
-    }
-    am.update(db).await.context("edit library")
+    update_library(
+        db,
+        id,
+        LibraryEdit {
+            name: Some(name),
+            settings,
+            path: None,
+        },
+    )
+    .await
 }
 
 pub async fn relocate_library(
@@ -170,19 +169,67 @@ pub async fn relocate_library(
     id: i64,
     path: &str,
 ) -> Result<library::Model> {
-    use crate::model::entities::playlist_item;
+    update_library(
+        db,
+        id,
+        LibraryEdit {
+            path: Some(path),
+            ..Default::default()
+        },
+    )
+    .await
+}
 
-    let txn = db.begin().await.context("begin library relocation")?;
+#[derive(Default)]
+pub struct LibraryEdit<'a> {
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a HashMap<String, String>>,
+    pub path: Option<&'a str>,
+}
+
+pub async fn update_library(
+    db: &DatabaseConnection,
+    id: i64,
+    edit: LibraryEdit<'_>,
+) -> Result<library::Model> {
+    let name = edit.name.map(validate_library_name).transpose()?;
+    let txn = db.begin().await.context("begin library edit")?;
     let existing = library::Entity::find_by_id(id)
         .one(&txn)
         .await
-        .context("select library to relocate")?
+        .context("select library to edit")?
         .ok_or(Error::LibraryNotFound(id))?;
+    if let Some(path) = edit.path {
+        validate_library_relocation(&txn, &existing, path).await?;
+    }
+    let mut active: library::ActiveModel = existing.into();
+    if let Some(name) = name {
+        active.name = Set(name.to_owned());
+    }
+    if let Some(settings) = edit.settings {
+        active.settings = Set(serde_json::to_string(settings).context("encode library settings")?);
+    }
+    if let Some(path) = edit.path {
+        active.path = Set(path.to_owned());
+    }
+    let library = active.update(&txn).await.context("edit library")?;
+    txn.commit().await.context("commit library edit")?;
+    Ok(library)
+}
+
+async fn validate_library_relocation(
+    txn: &DatabaseTransaction,
+    existing: &library::Model,
+    path: &str,
+) -> Result<()> {
+    use crate::model::entities::playlist_item;
+
+    let id = existing.id;
     let key = library_path_key(path);
     let libraries = library::Entity::find()
         .filter(library::Column::PluginId.eq(existing.plugin_id))
         .filter(library::Column::Id.ne(id))
-        .all(&txn)
+        .all(txn)
         .await
         .context("select libraries for relocation")?;
     if let Some(other) = libraries
@@ -197,7 +244,7 @@ pub async fn relocate_library(
     let referenced = playlist_item::Entity::find()
         .find_also_related(item::Entity)
         .filter(item::Column::LibraryId.eq(id))
-        .all(&txn)
+        .all(txn)
         .await
         .context("select playlist wallpapers for relocation")?;
     for (_, item) in referenced {
@@ -211,11 +258,7 @@ pub async fn relocate_library(
             }
         }
     }
-    let mut active: library::ActiveModel = existing.into();
-    active.path = Set(path.to_owned());
-    let library = active.update(&txn).await.context("relocate library")?;
-    txn.commit().await.context("commit library relocation")?;
-    Ok(library)
+    Ok(())
 }
 
 pub async fn find_library(

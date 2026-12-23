@@ -4,7 +4,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use crate::catalog::entry::WallpaperType;
-use crate::plugin::i18n::{LocalizedTextDef, PluginTranslationDocument, PluginTranslationMeta};
+use crate::plugin::i18n::{
+    LocalizedText, LocalizedTextDef, ManifestText, PluginTranslationDocument, PluginTranslationMeta,
+};
+use crate::plugin::web_helper_registry::{WebHelperDeclaration, WebHelperDef};
 
 // ---------------------------------------------------------------------------
 // Installable-plugin manifest (`plugins/<dir>/plugin.toml`)
@@ -18,14 +21,16 @@ pub struct PluginManifest {
     /// `RendererDef.name`).
     #[serde(default)]
     pub renderers: HashMap<String, RendererDef>,
+    #[serde(default)]
+    pub web_helpers: HashMap<String, WebHelperDeclaration>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct PluginMeta {
     /// Domain-style unique id, e.g. `org.waywallen.image`.
     pub id: String,
-    /// Human-readable display name.
-    pub name: String,
+    /// Human-readable display name, plain or `{ msgid = "..." }`.
+    pub name: ManifestText,
     #[serde(default = "default_version")]
     pub version: String,
     /// URL of a remote JSON update manifest for this plugin package.
@@ -52,6 +57,8 @@ pub struct PluginMeta {
     pub system: bool,
     #[serde(skip)]
     pub translations: Vec<PluginTranslationDocument>,
+    #[serde(skip)]
+    pub root: PathBuf,
 }
 
 /// Hard-coded name of the per-plugin file manifest every plugin must
@@ -139,6 +146,7 @@ fn resolve_prepare(
 #[derive(Debug, Default)]
 pub struct PluginScan {
     pub renderers: Vec<RendererDef>,
+    pub web_helpers: Vec<WebHelperDef>,
     pub entries: Vec<EntryRef>,
     /// Parsed plugin metadata (id/name/version + resolved `files`),
     /// retained for introspection.
@@ -163,6 +171,7 @@ pub struct PluginIncompat {
 impl PluginScan {
     pub fn merge(&mut self, other: PluginScan) {
         self.renderers.extend(other.renderers);
+        self.web_helpers.extend(other.web_helpers);
         self.entries.extend(other.entries);
         self.plugins.extend(other.plugins);
         self.inactive_system.extend(other.inactive_system);
@@ -177,7 +186,7 @@ impl PluginScan {
             .iter()
             .map(|m| PluginPackageMeta {
                 id: m.id.clone(),
-                name: m.name.clone(),
+                name: m.name.resolve(&m.id),
                 version: m.version.clone(),
                 update: m.update.clone(),
                 has_entry: self.entries.iter().any(|s| s.plugin_id == m.id),
@@ -207,7 +216,7 @@ impl PluginScan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginPackageMeta {
     pub id: String,
-    pub name: String,
+    pub name: LocalizedText,
     pub version: String,
     pub update: Option<String>,
     pub has_entry: bool,
@@ -263,6 +272,9 @@ pub struct RendererDef {
     #[serde(skip)]
     pub plugin_system: bool,
     pub bin: PathBuf,
+    /// Fixed arguments placed before the daemon's IPC and resource arguments.
+    #[serde(default)]
+    pub args: Vec<String>,
     pub types: Vec<WallpaperType>,
     /// Display labels for the entries of `types`, keyed by the type.
     /// Presentation only — the key stays what the UI filters and the
@@ -774,6 +786,9 @@ pub fn scan_plugins(dir: &Path, system: bool) -> PluginScan {
         }
     };
     for entry in entries.flatten() {
+        if !system && entry.file_name() == crate::plugin::installer::INSTALLER_TMP_DIR {
+            continue;
+        }
         let plugin_dir = normalize_path(&entry.path());
         if !plugin_dir.is_dir() {
             continue;
@@ -795,6 +810,7 @@ pub fn scan_plugins(dir: &Path, system: bool) -> PluginScan {
 
         let mut meta = manifest.plugin;
         meta.system = system;
+        meta.root = plugin_dir.clone();
 
         // Every plugin must ship a newline-separated `files.txt` manifest.
         let files_path = plugin_dir.join(PLUGIN_FILES_MANIFEST);
@@ -907,6 +923,24 @@ pub fn scan_plugins(dir: &Path, system: bool) -> PluginScan {
             );
         }
 
+        for (component, definition) in manifest.web_helpers {
+            let error = definition
+                .validate(&component)
+                .err()
+                .map(|error| error.to_string());
+            out.web_helpers.push(WebHelperDef {
+                id: format!("{}/{component}", meta.id),
+                plugin_id: meta.id.clone(),
+                package_root: plugin_dir.clone(),
+                plugin_version: meta.version.clone(),
+                plugin_system: meta.system,
+                bin: Some(resolve_rel(&plugin_dir, definition.bin)),
+                args: definition.args,
+                label: definition.label.resolve(&meta.id),
+                error,
+            });
+        }
+
         for (name, mut def) in manifest.renderers {
             def.name = name;
             def.plugin_id = meta.id.clone();
@@ -983,7 +1017,7 @@ pub fn scan_plugins(dir: &Path, system: bool) -> PluginScan {
 
         log::info!(
             "loaded plugin: {} ({}) v{} ({} files)",
-            meta.name,
+            meta.name.text(),
             meta.id,
             meta.version,
             meta.files.len()
@@ -1037,8 +1071,26 @@ fn select_active_plugins(mut scan: PluginScan) -> PluginScan {
         })
         .collect();
 
-    scan.plugins
-        .retain(|m| active_keys.contains(&(m.id.clone(), m.version.clone(), m.system)));
+    let active_roots: HashSet<PathBuf> = selected_by_id
+        .values()
+        .map(|idx| scan.plugins[*idx].root.clone())
+        .collect();
+    let mut plugin_index = 0;
+    scan.plugins.retain(|meta| {
+        let selected = selected_by_id.get(&meta.id) == Some(&plugin_index);
+        plugin_index += 1;
+        selected
+    });
+    let mut helper_ids = HashSet::new();
+    scan.web_helpers.retain(|helper| {
+        active_roots.contains(&helper.package_root)
+            && active_keys.contains(&(
+                helper.plugin_id.clone(),
+                helper.plugin_version.clone(),
+                helper.plugin_system,
+            ))
+            && helper_ids.insert(helper.id.clone())
+    });
     scan.entries.retain(|e| {
         active_keys.contains(&(
             e.plugin_id.clone(),
@@ -1237,7 +1289,7 @@ types = ["image"]
     fn plugin_meta(id: &str, version: &str, system: bool) -> PluginMeta {
         PluginMeta {
             id: id.to_string(),
-            name: id.to_string(),
+            name: ManifestText::Raw(id.to_string()),
             version: version.to_string(),
             update: None,
             entry: None,
@@ -1248,6 +1300,7 @@ types = ["image"]
             files: Vec::new(),
             system,
             translations: Vec::new(),
+            root: PathBuf::new(),
         }
     }
 
@@ -1258,6 +1311,7 @@ types = ["image"]
             plugin_version: version.to_string(),
             plugin_system: system,
             bin: PathBuf::from("/dev/null"),
+            args: Vec::new(),
             types: vec!["image".to_string()],
             type_labels: Default::default(),
             priority: 100,
@@ -1523,6 +1577,31 @@ entry = "main.lua"
     }
 
     #[test]
+    fn scan_skips_only_the_user_staging_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("plugins");
+        let ids = [
+            ".dotplugin",
+            ".install-backup-0000",
+            ".install-copy-0000",
+            ".install-tmp-0000",
+            "org.test.real",
+        ];
+        for id in ids {
+            write_test_plugin(&plugins, id);
+        }
+        write_test_plugin(&plugins, ".install-tmp");
+
+        let user = scan_plugin_roots(&[PluginRoot::user(&plugins)]);
+        let mut scanned: Vec<_> = user.plugins.iter().map(|p| p.id.as_str()).collect();
+        scanned.sort_unstable();
+        assert_eq!(scanned, ids);
+
+        let system = scan_plugin_roots(&[PluginRoot::system(plugins)]);
+        assert!(system.plugins.iter().any(|p| p.id == ".install-tmp"));
+    }
+
+    #[test]
     fn scan_reports_unsupported_entry_version_instead_of_queueing_it() {
         let tmp = tempfile::tempdir().unwrap();
         let plugins = tmp.path().join("plugins");
@@ -1766,6 +1845,24 @@ directory = "../i18n"
     }
 
     #[test]
+    fn manifest_name_accepts_a_msgid() {
+        let src = r#"
+            [plugin]
+            id = "org.waywallen.video"
+            name = { msgid = "Video" }
+        "#;
+        let m: PluginManifest = toml::from_str(src).expect("manifest parses");
+        let name = m.plugin.name.resolve(&m.plugin.id);
+        assert!(name.is_translated());
+        assert_eq!(name.text(), "Video");
+
+        let plain: PluginManifest =
+            toml::from_str("[plugin]\nid = \"org.test\"\nname = \"Test\"\n").unwrap();
+        assert!(!plain.plugin.name.resolve("org.test").is_translated());
+        assert_eq!(plain.plugin.name.text(), "Test");
+    }
+
+    #[test]
     fn manifest_without_type_labels_stays_empty() {
         let src = r#"
             [plugin]
@@ -1854,6 +1951,7 @@ directory = "../i18n"
 
             [renderers.waywallen-mpv]
             bin = "bin/waywallen-mpv-renderer"
+            args = ["--renderer"]
             types = ["video"]
             priority = 100
             spawn_version = 1
@@ -1867,6 +1965,7 @@ directory = "../i18n"
         assert_eq!(m.plugin.entry.as_ref().unwrap(), &PathBuf::from("mpv.lua"));
         assert_eq!(m.plugin.entry_version, Some(4));
         let r = &m.renderers["waywallen-mpv"];
+        assert_eq!(r.args, ["--renderer"]);
         assert_eq!(r.spawn_version, Some(1));
         assert_eq!(r.extras, vec!["subtitle".to_string()]);
         assert_eq!(r.settings.len(), 2);

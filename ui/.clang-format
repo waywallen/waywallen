@@ -1,58 +1,15 @@
-﻿---
-AccessModifierOffset: -4
-
-AlignAfterOpenBracket: Align
-AlignConsecutiveMacros: true
-AlignConsecutiveAssignments: true
-AlignConsecutiveDeclarations: true
-AlignEscapedNewlines: Left
-AlignOperands: true
-AlignTrailingComments: true
-
-AllowAllParametersOfDeclarationOnNextLine: true
-AllowShortBlocksOnASingleLine: false
-AllowShortCaseLabelsOnASingleLine: true
-AllowShortIfStatementsOnASingleLine: true
-AllowShortLoopsOnASingleLine: true
-AllowShortLambdasOnASingleLine: false
-
-AlwaysBreakAfterReturnType: None
-AlwaysBreakTemplateDeclarations: true
-
-BreakBeforeBraces: Custom
-BraceWrapping:
-  AfterEnum: true
-  AfterNamespace: true
-  SplitEmptyFunction: false
-  SplitEmptyRecord: false
-BinPackArguments: false
-BinPackParameters: true
-CompactNamespaces: false
-ConstructorInitializerAllOnOneLineOrOnePerLine: true
-Cpp11BracedListStyle: false
-IndentCaseLabels: false
-IndentPPDirectives: AfterHash
+BasedOnStyle: LLVM
 IndentWidth: 4
-IndentWrappedFunctionNames: false
-KeepEmptyLinesAtTheStartOfBlocks: false
-Language: Cpp
-PointerAlignment: Left
-SortIncludes: false
-SpaceAfterCStyleCast: false
-SpaceAfterLogicalNot: true
-SpaceAfterTemplateKeyword: false
-SpaceBeforeAssignmentOperators: true
+ColumnLimit: 0
+Cpp11BracedListStyle: Block
 SpaceBeforeCpp11BracedList: true
-SpaceBeforeCtorInitializerColon: false
-SpaceBeforeInheritanceColon: true
-SpaceBeforeRangeBasedForLoopColon: true
-SpaceInEmptyParentheses: false
-SpacesInAngles: false
-SpacesInCStyleCastParentheses: false
-SpacesInContainerLiterals: false
-SpacesInParentheses: false
-SpacesInSquareBrackets: false
-Standard: Cpp11
-TabWidth: 4
-UseTab: Never
-ColumnLimit: 100
+BinPackArguments: false
+AllowAllArgumentsOnNextLine: false
+AllowShortLambdasOnASingleLine: Empty
+SortIncludes: Never
+SortUsingDeclarations: Never
+ReflowComments: Never
+FixNamespaceComments: false
+BreakStringLiterals: false
+WhitespaceSensitiveMacros:
+  - RSTD_ENUM

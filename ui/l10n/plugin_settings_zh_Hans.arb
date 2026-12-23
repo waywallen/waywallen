@@ -1,0 +1,15 @@
+{
+  "@@locale": "zh-Hans",
+  "title": "配置 {value}",
+  "general": "常规",
+  "reset": "重置",
+  "apply": "应用",
+  "auto_": "自动",
+  "custom": "自定义",
+  "origin": "原始",
+  "restart": "需要重启渲染器",
+  "back": "返回",
+  "driver": "驱动：{value}",
+  "pci": "PCI：{value}",
+  "render_node": "渲染节点：{value}"
+}

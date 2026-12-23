@@ -1,0 +1,122 @@
+{
+  "@@locale": "uk",
+  "hide": "Сховати: {count}",
+  "@hide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhide": "Показати: {count}",
+  "@unhide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remove": "Видалити: {count}",
+  "@remove": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hidden": "Приховано: {count}",
+  "@hidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unhidden": "Знову показано: {count}",
+  "@unhidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removed": "Видалено: {count}",
+  "@removed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "new_playlist": "Новий плейлист",
+  "add_playlist": "Додати до плейлиста",
+  "name": "Назва",
+  "create": "Створити",
+  "untitled": "Без назви",
+  "no_manual": "Звичайних плейлистів не знайдено",
+  "apply": "Застосувати",
+  "created": "Плейлист створено",
+  "added": "Додано до плейлиста",
+  "playlist_updated": "Плейлист оновлено",
+  "hide_failed": "Не вдалося сховати",
+  "remove_failed": "Не вдалося видалити",
+  "create_failed": "Не вдалося створити плейлист",
+  "playlist_update_failed": "Не вдалося оновити плейлист",
+  "playlist_unavailable": "Плейлист недоступний",
+  "trash_action": "До смітника",
+  "download_action": "Видалити завантаження",
+  "trash_count": "До смітника ({count})",
+  "@trash_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_count": "Видалити завантаження ({count})",
+  "@download_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "confirm_removal": "Підтвердження видалення",
+  "trash_files": "Перемістити оригінальні файли до смітника ({count})",
+  "@trash_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "download_files": "Назавжди видалити завантажені файли ({count})",
+  "@download_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugin_files": "Видалити через додаток джерела ({count}). Файли може бути видалено назавжди.",
+  "@plugin_files": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancel": "Скасувати",
+  "confirm": "Підтвердити",
+  "partly_removed": "Видалено {removed}, не вдалося видалити {failed}",
+  "@partly_removed": {
+    "placeholders": {
+      "removed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  }
+}

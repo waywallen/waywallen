@@ -1,0 +1,70 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.video 0.6.2\nLanguage: it\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#: main.lua:15
+msgid "A directory containing video files. Subdirectories up to two levels deep are also scanned. Supported formats: MP4, MKV, WebM, MOV, AVI, and other common containers."
+msgstr "Una cartella contenente file video. Vengono analizzate anche le sottocartelle fino a due livelli di profondità. Formati supportati: MP4, MKV, WebM, MOV, AVI e altri contenitori comuni."
+
+#: plugin.toml
+msgid "Audio"
+msgstr "Audio"
+
+#: plugin.toml
+msgid "Custom resolution"
+msgstr "Risoluzione personalizzata"
+
+#: plugin.toml
+msgid "Decoding"
+msgstr "Decodifica"
+
+#: plugin.toml video/wallpaper.lua:11
+msgid "Enable audio"
+msgstr "Attiva l'audio"
+
+#: plugin.toml
+msgid "Frame rate"
+msgstr "Frequenza dei fotogrammi"
+
+#: plugin.toml
+msgid "Hardware decoding"
+msgstr "Decodifica hardware"
+
+#: plugin.toml
+msgid "Loop playback"
+msgstr "Riproduzione in loop"
+
+#: plugin.toml
+msgid "Playback"
+msgstr "Riproduzione"
+
+#: video/wallpaper.lua:16
+msgid "Playback speed"
+msgstr "Velocità di riproduzione"
+
+#: plugin.toml
+msgid "Render node"
+msgstr "Nodo di rendering"
+
+#: plugin.toml
+msgid "Rendering"
+msgstr "Rendering"
+
+#: plugin.toml
+msgid "Resolution"
+msgstr "Risoluzione"
+
+#: video/wallpaper.lua:6
+msgid "Scheme color"
+msgstr "Schema di colori"
+
+#: main.lua:14
+msgid "Video Folder"
+msgstr "Cartella video"
+
+#: plugin.toml
+msgid "Volume"
+msgstr "Volume"
+
+#: plugin.toml
+msgid "Video"
+msgstr "Video"

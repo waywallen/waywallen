@@ -7,8 +7,8 @@
 
 [plugin]
 id = "org.waywallen.video"
-name = "Video"
-version = "0.6.1"
+name = { msgid = "Video" }
+version = "0.7.2"
 entry = "main.lua"
 entry_version = 4
 

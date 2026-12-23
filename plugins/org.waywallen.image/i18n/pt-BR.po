@@ -1,0 +1,70 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.image 0.6.2\nLanguage: pt-BR\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#: main.lua:20
+msgid "A directory containing image files. Subdirectories up to two levels deep are also scanned. Supported formats: PNG, JPEG, WebP, BMP, TIFF, AVIF, GIF. Auto-detect also finds installed KDE and GNOME system wallpapers."
+msgstr "Um diretório com arquivos de imagem. Subdiretórios de até dois níveis de profundidade também são verificados. Formatos compatíveis: PNG, JPEG, WebP, BMP, TIFF, AVIF, GIF. A detecção automática também encontra os papéis de parede do sistema KDE e GNOME instalados."
+
+#: image/wallpaper.lua:17
+msgid "Always dark"
+msgstr "Sempre escuro"
+
+#: image/wallpaper.lua:16
+msgid "Always light"
+msgstr "Sempre claro"
+
+#: plugin.toml
+msgid "Custom resolution"
+msgstr "Resolução personalizada"
+
+#: main.lua:16
+msgid "Desktop wallpapers"
+msgstr "Papéis de parede da área de trabalho"
+
+#: plugin.toml
+msgid "Frame rate"
+msgstr "Taxa de quadros"
+
+#: main.lua:19
+msgid "Image Folder"
+msgstr "Pasta de imagens"
+
+#: main.lua:16
+msgid "Image files"
+msgstr "Arquivos de imagem"
+
+#: plugin.toml
+msgid "Render node"
+msgstr "Nó de renderização"
+
+#: plugin.toml
+msgid "Rendering"
+msgstr "Renderização"
+
+#: plugin.toml
+msgid "Resolution"
+msgstr "Resolução"
+
+#: main.lua:17
+msgid "Scan image files or desktop wallpaper definitions such as KDE and GNOME wallpapers."
+msgstr "Verifica arquivos de imagem ou definições de papel de parede da área de trabalho, como os do KDE e do GNOME."
+
+#: main.lua:17
+msgid "Scan mode"
+msgstr "Modo de verificação"
+
+#: image/wallpaper.lua:6
+msgid "Scheme color"
+msgstr "Cor do esquema"
+
+#: image/wallpaper.lua:15
+msgid "Simulated day and night"
+msgstr "Dia e noite simulados"
+
+#: image/wallpaper.lua:13
+msgid "Wallpaper variant"
+msgstr "Variante do papel de parede"
+
+#: plugin.toml
+msgid "Image"
+msgstr "Imagem"

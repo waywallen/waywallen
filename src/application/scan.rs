@@ -5,6 +5,7 @@ use tokio::sync::{oneshot, Mutex};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
+    Startup,
     All,
     Source(String),
     Metadata,
@@ -12,6 +13,8 @@ pub(crate) enum Scope {
 impl Scope {
     fn merge(&mut self, other: Self) {
         match (&*self, &other) {
+            (Self::Startup, _) => {}
+            (_, Self::Startup) => *self = Self::Startup,
             (Self::All, _) => {}
             (Self::Metadata, Self::Metadata) => {}
             (Self::Source(a), Self::Source(b)) if a == b => {}
@@ -37,6 +40,17 @@ mod tests {
         let mut different = Scope::Source("image".into());
         different.merge(Scope::Source("video".into()));
         assert_eq!(different, Scope::All);
+    }
+
+    #[test]
+    fn startup_survives_coalescing_in_either_order() {
+        for mut scope in [Scope::All, Scope::Source("image".into()), Scope::Metadata] {
+            let mut pending = Scope::Startup;
+            pending.merge(scope.clone());
+            assert_eq!(pending, Scope::Startup);
+            scope.merge(Scope::Startup);
+            assert_eq!(scope, Scope::Startup);
+        }
     }
 }
 #[derive(Default)]
@@ -116,7 +130,12 @@ pub(crate) async fn run_media_input_watcher(
     app: Arc<DaemonContext>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
+    // The startup scan checks inputs after loading the probe programs.
+    if !crate::events::wait_until_ready(app.events.watch_sources_ready(), &mut shutdown).await {
+        return Ok(());
+    }
+    let period = std::time::Duration::from_secs(300);
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {

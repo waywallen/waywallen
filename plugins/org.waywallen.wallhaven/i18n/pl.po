@@ -1,0 +1,214 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.wallhaven 0.1.0\nLanguage: pl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: wallhaven/api.lua:111
+msgid "1080 x 1920"
+msgstr "1080 x 1920"
+
+#: wallhaven/api.lua:102
+msgid "1280 x 720"
+msgstr "1280 x 720"
+
+#: wallhaven/api.lua:113
+msgid "1440 x 2560"
+msgstr "1440 x 2560"
+
+#: wallhaven/api.lua:103
+msgid "1920 x 1080"
+msgstr "1920 x 1080"
+
+#: wallhaven/api.lua:106
+msgid "2560 x 1080"
+msgstr "2560 x 1080"
+
+#: wallhaven/api.lua:104
+msgid "2560 x 1440"
+msgstr "2560 x 1440"
+
+#: wallhaven/api.lua:107
+msgid "3440 x 1440"
+msgstr "3440 x 1440"
+
+#: wallhaven/api.lua:109
+msgid "3840 x 1080"
+msgstr "3840 x 1080"
+
+#: wallhaven/api.lua:105
+msgid "3840 x 2160"
+msgstr "3840 x 2160"
+
+#: wallhaven/api.lua:108
+msgid "5120 x 1440"
+msgstr "5120 x 1440"
+
+#: wallhaven/api.lua:112
+msgid "720 x 1280"
+msgstr "720 x 1280"
+
+#: wallhaven/api.lua:110
+msgid "7680 x 2160"
+msgstr "7680 x 2160"
+
+#: main.lua:36
+msgid "API key"
+msgstr "Klucz API"
+
+#: wallhaven/api.lua:72
+msgid "Abstract"
+msgstr "Abstrakcja"
+
+#: wallhaven/api.lua:73
+msgid "Animal"
+msgstr "Zwierzęta"
+
+#: wallhaven/api.lua:74
+msgid "Anime"
+msgstr "Anime"
+
+#: wallhaven/api.lua:76
+msgid "CG"
+msgstr "Grafika komputerowa"
+
+#: wallhaven/api.lua:75
+msgid "Cartoon"
+msgstr "Kreskówki"
+
+#: main.lua:37
+msgid "Copy the API key from Wallhaven Account Settings: https://wallhaven.cc/settings/account"
+msgstr "Skopiuj klucz API z ustawień konta Wallhaven: https://wallhaven.cc/settings/account"
+
+#: wallhaven/api.lua:77
+msgid "Cyberpunk"
+msgstr "Cyberpunk"
+
+#: wallhaven/api.lua:78
+msgid "Fantasy"
+msgstr "Fantasy"
+
+#: wallhaven/api.lua:79
+msgid "Game"
+msgstr "Gry"
+
+#: wallhaven/api.lua:80
+msgid "Girls"
+msgstr "Dziewczyny"
+
+#: wallhaven/api.lua:81
+msgid "Guys"
+msgstr "Faceci"
+
+#: wallhaven/api.lua:82
+msgid "Landscape"
+msgstr "Krajobrazy"
+
+#: main.lua:27
+msgid "Log in to Wallhaven"
+msgstr "Zaloguj się do Wallhaven"
+
+#: wallhaven/api.lua:85
+msgid "MMD"
+msgstr "MMD"
+
+#: wallhaven/api.lua:83
+msgid "Medieval"
+msgstr "Średniowiecze"
+
+#: wallhaven/api.lua:84
+msgid "Memes"
+msgstr "Memy"
+
+#: wallhaven/api.lua:86
+msgid "Music"
+msgstr "Muzyka"
+
+#: wallhaven/api.lua:58
+msgid "NSFW wallpapers require a Wallhaven API key."
+msgstr "Tapety NSFW wymagają klucza API Wallhaven."
+
+#: wallhaven/api.lua:87
+msgid "Nature"
+msgstr "Natura"
+
+#: wallhaven/api.lua:62
+msgid "Not safe for work"
+msgstr "Nieodpowiednie w pracy"
+
+#: wallhaven/api.lua:88
+msgid "Pixel art"
+msgstr "Pixel art"
+
+#: main.lua:62
+msgid "Popular"
+msgstr "Popularne"
+
+#: wallhaven/api.lua:56
+msgid "Purity"
+msgstr "Klasyfikacja treści"
+
+#: wallhaven/api.lua:61
+msgid "Questionable"
+msgstr "Wątpliwe"
+
+#: main.lua:61
+msgid "Recent"
+msgstr "Najnowsze"
+
+#: wallhaven/api.lua:89
+msgid "Relaxing"
+msgstr "Relaksujące"
+
+#: main.lua:47
+msgid "Remove API key"
+msgstr "Usuń klucz API"
+
+#: wallhaven/api.lua:99
+msgid "Resolution"
+msgstr "Rozdzielczość"
+
+#: wallhaven/api.lua:90
+msgid "Retro"
+msgstr "Retro"
+
+#: wallhaven/api.lua:60
+msgid "Safe for work"
+msgstr "Bezpieczne w pracy"
+
+#: wallhaven/api.lua:91
+msgid "Sci-Fi"
+msgstr "Science fiction"
+
+#: wallhaven/api.lua:92
+msgid "Sports"
+msgstr "Sport"
+
+#: main.lua:17
+msgid "Status"
+msgstr "Stan"
+
+#: wallhaven/api.lua:93
+msgid "Technology"
+msgstr "Technologia"
+
+#: wallhaven/api.lua:67
+msgid "Topics"
+msgstr "Tematy"
+
+#: main.lua:60
+msgid "Trending"
+msgstr "Na czasie"
+
+#: main.lua:28
+msgid "Use an API key from your Wallhaven account settings. Do not enter your Wallhaven password."
+msgstr "Użyj klucza API z ustawień konta Wallhaven. Nie wpisuj hasła Wallhaven."
+
+#: wallhaven/api.lua:94
+msgid "Vehicle"
+msgstr "Pojazdy"
+
+#: main.lua:38
+msgid "Wallhaven API key"
+msgstr "Klucz API Wallhaven"
+
+#: main.lua:8
+msgid "Wallhaven account"
+msgstr "Konto Wallhaven"

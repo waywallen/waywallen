@@ -1,0 +1,105 @@
+{
+  "@@locale": "en",
+  "status": "Status",
+  "plugins": "Plugins",
+  "settings": "Settings",
+  "about": "About",
+  "logs": "Logs",
+  "exit": "Exit",
+  "failed_to_stop_daemon": "Failed to stop daemon",
+  "unknown": "unknown",
+  "healthy": "healthy",
+  "starting": "starting",
+  "playing": "playing",
+  "paused": "paused",
+  "muted": "muted",
+  "stopping": "stopping",
+  "stopped": "stopped",
+  "killed": "killed",
+  "failed": "failed",
+  "kill_renderer": "Kill renderer?",
+  "kill_message": "Stop the renderer process\n\"{renderer}\"?\nUnsaved frame state may be lost.",
+  "@kill_message": {
+    "placeholders": {
+      "renderer": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon": "Daemon",
+  "service": "Service:",
+  "state": "State:",
+  "renderers": "Renderers",
+  "mute_all": "Mute all",
+  "pause_all": "Pause all",
+  "stop_all": "Stop all",
+  "no_renderers": "No renderers",
+  "keep": "keep",
+  "components": "Components",
+  "supported_types": "Supported types: {types}",
+  "@supported_types": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "no_components": "No components",
+  "daemon_log": "Daemon log",
+  "refresh": "Refresh",
+  "copy": "Copy",
+  "copied_to_clipboard": "Copied to clipboard",
+  "the_log_is_empty": "The log is empty.",
+  "loading": "Loading",
+  "waiting": "Waiting",
+  "hang": "Hang",
+  "issue": "Issue",
+  "waiting_for_the_first_frame": "Waiting for the first frame",
+  "waiting_for_a_display_to_release_a_frame": "Waiting for a display to release a frame",
+  "renderer_stopped_producing_frames": "Renderer stopped producing frames",
+  "display_release_state_could_not_be_recovered": "Display release state could not be recovered",
+  "runtime_detail": "Runtime issue: {reason}",
+  "@runtime_detail": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "runtime_issue": "Runtime issue",
+  "related_display": "\nRelated display: #{display}",
+  "@related_display": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_driver": "Driver: {driver}",
+  "@gpu_driver": {
+    "placeholders": {
+      "driver": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_pci": "PCI: {pci}",
+  "@gpu_pci": {
+    "placeholders": {
+      "pci": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_node": "Render node: {node}",
+  "@gpu_node": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "Cancel",
+  "close": "Close",
+  "ok": "OK"
+}

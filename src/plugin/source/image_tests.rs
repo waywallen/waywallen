@@ -359,7 +359,18 @@ async fn image_system_preserves_user_depth_and_refreshes_removal_permissions() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
     entry.can_remove = Some(false);
     assert!(!manager.supports_entry_remove(&entry));
-    manager.remove_item("image", &entry, &[]).await.unwrap();
+    let trash = root.path().join("trashed.png");
+    manager
+        .test_runtime("image")
+        .lock()
+        .await
+        .remove_item_with_trash("image", &entry, &[], |selected| async {
+            std::fs::rename(selected, &trash)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&trash).unwrap(), b"image");
     assert!(!path.exists());
 
     let remaining = library.join("a.png");
@@ -382,7 +393,7 @@ async fn image_system_preserves_user_depth_and_refreshes_removal_permissions() {
 }
 
 #[tokio::test]
-async fn image_system_removes_symlink_not_canonical_target() {
+async fn image_system_trashes_symlink_not_canonical_target() {
     let root = tempfile::tempdir().unwrap();
     let target = root.path().join("system/image.png");
     file(&target, b"image");
@@ -392,10 +403,99 @@ async fn image_system_removes_symlink_not_canonical_target() {
     symlink(&target, &link).unwrap();
     let (_plugin, manager) = manager(serde_json::json!({}));
     let entries = scan(&manager, &[library]).await;
+    let trashed = root.path().join("trashed-link");
     manager
-        .remove_item("image", &entries[0], &[])
+        .test_runtime("image")
+        .lock()
+        .await
+        .remove_item_with_trash("image", &entries[0], &[], |selected| async {
+            std::fs::rename(selected, &trashed)?;
+            Ok(())
+        })
         .await
         .unwrap();
+    assert!(trashed.is_symlink());
     assert!(!link.exists());
     assert!(target.exists());
+}
+
+#[tokio::test]
+async fn image_system_trash_failure_preserves_the_original() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("one.png");
+    file(&path, b"original");
+    let (_plugin, manager) = manager(serde_json::json!({}));
+    let entries = scan(&manager, &[root.path().to_owned()]).await;
+    assert_eq!(manager.entry_removal(&entries[0]), Some(ItemRemoval::Trash));
+    let result = manager
+        .test_runtime("image")
+        .lock()
+        .await
+        .remove_item_with_trash("image", &entries[0], &[], |selected| async move {
+            assert_eq!(std::fs::read(selected)?, b"original");
+            anyhow::bail!("trash unavailable")
+        })
+        .await;
+    assert!(
+        matches!(result, Err(Error::SourceItemRemoveFailed { message, .. }) if message.contains("trash unavailable"))
+    );
+    assert_eq!(std::fs::read(path).unwrap(), b"original");
+}
+
+#[tokio::test]
+async fn image_system_trash_requires_the_selected_file_and_a_successful_callback() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("original.png");
+    let other = root.path().join("other.png");
+    file(&path, b"original");
+    file(&other, b"other");
+    let (plugin, manager) = manager(serde_json::json!({}));
+    let entries = scan(&manager, &[root.path().to_owned()]).await;
+    let entry = entries
+        .iter()
+        .find(|e| Path::new(&e.resource) == path)
+        .unwrap();
+    for (action, accepted) in [
+        ("ctx.remove_file(item.path)", true),
+        ("ctx.fs.remove_file(item.path)", true),
+        ("ctx.trash_file(item.path); error('cancelled')", false),
+        (
+            "ctx.trash_file(item.path); ctx.trash_file(item.path)",
+            false,
+        ),
+        (
+            "ctx.remove_file(item.path:gsub('original', 'other'))",
+            false,
+        ),
+        ("return true", false),
+    ] {
+        let legacy = plugin.path().join("legacy.lua");
+        file(
+            &legacy,
+            format!(
+                r#"
+local M = import("original")
+function M.source.remove(ctx, item) {action} end
+return M
+"#
+            ),
+        );
+        let legacy_manager = SourceManager::new().unwrap();
+        legacy_manager
+            .load_plugin(&legacy, "org.waywallen.image", "0.5.0", ENTRY_VERSION)
+            .unwrap();
+        let result = legacy_manager
+            .test_runtime("image")
+            .lock()
+            .await
+            .remove_item_with_trash("image", entry, &[], |selected| async move {
+                assert!(accepted);
+                assert_eq!(selected, entry.resource);
+                Ok(())
+            })
+            .await;
+        assert_eq!(result.is_ok(), accepted, "{action}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::read(&other).unwrap(), b"other");
+    }
 }

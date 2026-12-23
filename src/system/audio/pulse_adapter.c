@@ -100,18 +100,15 @@ struct ww_pulse_playback_observer {
     int                   loop_started;
     pa_context*           context;
 
-    pthread_mutex_t             state_mutex;
-    ww_pulse_playback_stream_t* streams;
-    size_t                      stream_count;
-    size_t                      stream_capacity;
-    ww_pulse_playback_stream_t* resync_streams;
-    size_t                      resync_stream_count;
-    size_t                      resync_stream_capacity;
-    int                         resync_pending;
-    int                         resync_dirty;
-    int                         initial_ready;
-    int                         failed;
-    char                        failure[256];
+    pthread_mutex_t          state_mutex;
+    ww_pulse_playback_list_t streams;
+    ww_pulse_playback_list_t resync_streams;
+    int                      updated;
+    int                      resync_pending;
+    int                      resync_dirty;
+    int                      initial_ready;
+    int                      failed;
+    char                     failure[256];
 };
 
 static void copy_error(char* out, size_t capacity, const char* message) {
@@ -694,10 +691,7 @@ static void observer_set_failure(ww_pulse_playback_observer_t* self, int code,
     pthread_mutex_unlock(&self->state_mutex);
 }
 
-static int32_t playback_process_id(ww_pulse_playback_observer_t* self,
-                                   const pa_sink_input_info*     info) {
-    if (! info->proplist) return 0;
-    const char* value = self->api.proplist_gets(info->proplist, PA_PROP_APPLICATION_PROCESS_ID);
+static int32_t playback_process_id(const char* value) {
     if (! value || ! *value) return 0;
     errno                   = 0;
     char*               end = NULL;
@@ -713,36 +707,66 @@ static int playback_has_nonzero_volume(const pa_sink_input_info* info) {
     return 0;
 }
 
-static int playback_resync_append(ww_pulse_playback_observer_t* self,
-                                  const pa_sink_input_info*     info) {
-    const ww_pulse_playback_stream_t next = {
+static void playback_stream_clear(ww_pulse_playback_stream_t* stream) {
+    free(stream->application_id);
+    free(stream->application_name);
+    free(stream->process_binary);
+    free(stream->node_name);
+    free(stream->media_name);
+}
+
+void ww_pulse_playback_list_clear(ww_pulse_playback_list_t* list) {
+    for (size_t i = 0; i < list->count; ++i) playback_stream_clear(&list->streams[i]);
+    free(list->streams);
+    *list = (ww_pulse_playback_list_t){ 0 };
+}
+
+static int copy_property(char** dest, const char* value) {
+    if (! value || ! *value) return 0;
+    *dest = strdup(value);
+    return *dest ? 0 : -1;
+}
+
+int ww_pulse_playback_list_append(ww_pulse_playback_list_t* list, const pa_sink_input_info* info,
+                                  __typeof__(&pa_proplist_gets) gets) {
+    const pa_proplist* props = info->proplist;
+    const char* pid = props ? gets(props, PA_PROP_APPLICATION_PROCESS_ID) : NULL;
+    ww_pulse_playback_stream_t next = {
         .index              = info->index,
-        .process_id         = playback_process_id(self, info),
+        .process_id         = playback_process_id(pid),
         .corked             = info->corked != 0,
         .muted              = info->mute != 0,
         .has_nonzero_volume = playback_has_nonzero_volume(info),
     };
-
-    for (size_t i = 0; i < self->resync_stream_count; ++i) {
-        if (self->resync_streams[i].index == info->index) {
-            self->resync_streams[i] = next;
+    if (props &&
+        (copy_property(&next.application_id, gets(props, PA_PROP_APPLICATION_ID)) < 0 ||
+         copy_property(&next.application_name, gets(props, PA_PROP_APPLICATION_NAME)) < 0 ||
+         copy_property(&next.process_binary, gets(props, PA_PROP_APPLICATION_PROCESS_BINARY)) < 0 ||
+         copy_property(&next.node_name, gets(props, "node.name")) < 0 ||
+         copy_property(&next.media_name, gets(props, PA_PROP_MEDIA_NAME)) < 0)) {
+        goto failed;
+    }
+    for (size_t i = 0; i < list->count; ++i) {
+        if (list->streams[i].index == info->index) {
+            playback_stream_clear(&list->streams[i]);
+            list->streams[i] = next;
             return 0;
         }
     }
-    if (self->resync_stream_count == self->resync_stream_capacity) {
-        const size_t next_capacity =
-            self->resync_stream_capacity == 0 ? 16u : self->resync_stream_capacity * 2u;
-        void* resized =
-            realloc(self->resync_streams, next_capacity * sizeof(*self->resync_streams));
-        if (! resized) {
-            observer_set_failure(self, WW_PULSE_OUT_OF_MEMORY, "out of memory");
-            return -1;
-        }
-        self->resync_streams         = resized;
-        self->resync_stream_capacity = next_capacity;
+    if (list->count == list->capacity) {
+        if (list->capacity > SIZE_MAX / sizeof(*list->streams) / 2) goto failed;
+        const size_t capacity = list->capacity ? list->capacity * 2u : 16u;
+        void*        resized  = realloc(list->streams, capacity * sizeof(*list->streams));
+        if (! resized) goto failed;
+        list->streams  = resized;
+        list->capacity = capacity;
     }
-    self->resync_streams[self->resync_stream_count++] = next;
+    list->streams[list->count++] = next;
     return 0;
+
+failed:
+    playback_stream_clear(&next);
+    return -1;
 }
 
 static int playback_start_resync(ww_pulse_playback_observer_t* self);
@@ -751,7 +775,9 @@ static void on_playback_info(pa_context* context, const pa_sink_input_info* info
                              void* userdata) {
     (void)context;
     ww_pulse_playback_observer_t* self = userdata;
-    if (info && playback_resync_append(self, info) < 0) {
+    if (info &&
+        ww_pulse_playback_list_append(&self->resync_streams, info, self->api.proplist_gets) < 0) {
+        observer_set_failure(self, WW_PULSE_OUT_OF_MEMORY, "out of memory");
         self->api.threaded_mainloop_signal(self->loop, 0);
         return;
     }
@@ -770,14 +796,11 @@ static void on_playback_info(pa_context* context, const pa_sink_input_info* info
     }
 
     pthread_mutex_lock(&self->state_mutex);
-    free(self->streams);
-    self->streams                = self->resync_streams;
-    self->stream_count           = self->resync_stream_count;
-    self->stream_capacity        = self->resync_stream_capacity;
-    self->resync_streams         = NULL;
-    self->resync_stream_count    = 0;
-    self->resync_stream_capacity = 0;
-    self->initial_ready          = 1;
+    ww_pulse_playback_list_clear(&self->streams);
+    self->streams        = self->resync_streams;
+    self->resync_streams = (ww_pulse_playback_list_t){ 0 };
+    self->updated        = 1;
+    self->initial_ready  = 1;
     pthread_mutex_unlock(&self->state_mutex);
     self->api.threaded_mainloop_signal(self->loop, 0);
 }
@@ -787,12 +810,9 @@ static int playback_start_resync(ww_pulse_playback_observer_t* self) {
         self->resync_dirty = 1;
         return 0;
     }
-    free(self->resync_streams);
-    self->resync_streams         = NULL;
-    self->resync_stream_count    = 0;
-    self->resync_stream_capacity = 0;
-    self->resync_pending         = 1;
-    self->resync_dirty           = 0;
+    ww_pulse_playback_list_clear(&self->resync_streams);
+    self->resync_pending = 1;
+    self->resync_dirty   = 0;
 
     pa_operation* operation =
         self->api.context_get_sink_input_info_list(self->context, on_playback_info, self);
@@ -950,23 +970,23 @@ void ww_pulse_playback_observer_close(ww_pulse_playback_observer_t* self) {
     } else if (self->loop && self->library) {
         self->api.threaded_mainloop_free(self->loop);
     }
-    free(self->streams);
-    free(self->resync_streams);
+    ww_pulse_playback_list_clear(&self->streams);
+    ww_pulse_playback_list_clear(&self->resync_streams);
     pthread_mutex_destroy(&self->state_mutex);
     free(self);
 }
 
-size_t ww_pulse_playback_observer_snapshot(ww_pulse_playback_observer_t* self,
-                                           ww_pulse_playback_stream_t* streams, size_t capacity) {
-    if (! self) return 0;
+int ww_pulse_playback_observer_take_snapshot(ww_pulse_playback_observer_t* self,
+                                             ww_pulse_playback_list_t* streams) {
     pthread_mutex_lock(&self->state_mutex);
-    const size_t count = self->stream_count;
-    if (streams && capacity > 0) {
-        const size_t copy_count = count < capacity ? count : capacity;
-        memcpy(streams, self->streams, copy_count * sizeof(*streams));
+    const int updated = self->updated;
+    if (updated) {
+        *streams      = self->streams;
+        self->streams = (ww_pulse_playback_list_t){ 0 };
+        self->updated = 0;
     }
     pthread_mutex_unlock(&self->state_mutex);
-    return count;
+    return updated;
 }
 
 int ww_pulse_playback_observer_failed(ww_pulse_playback_observer_t* self, char* error,

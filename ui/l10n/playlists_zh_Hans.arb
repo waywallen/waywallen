@@ -1,0 +1,50 @@
+{
+  "@@locale": "zh-Hans",
+  "title": "播放列表",
+  "hidden": "隐藏的壁纸",
+  "create": "创建播放列表",
+  "create_smart": "新建智能播放列表",
+  "smart": "智能播放列表",
+  "empty": "未找到播放列表",
+  "all_tip": "包括之后连接的显示器",
+  "untitled": "未命名",
+  "no_targets": "没有显示器",
+  "play": "播放此列表",
+  "pause": "暂停此列表",
+  "edit": "编辑播放列表",
+  "edit_wallpapers": "编辑壁纸",
+  "remove": "删除播放列表",
+  "all": "全部",
+  "canvas_members": "{first}/{second} 个成员在线",
+  "@canvas_members": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "waiting": "等待匹配的壁纸",
+  "new_playlist": "新建播放列表",
+  "created": "已创建播放列表",
+  "create_failed": "创建播放列表失败",
+  "deleted": "已删除播放列表",
+  "delete_failed": "播放列表更新失败",
+  "playback_failed": "播放列表播放失败",
+  "refresh": "刷新",
+  "unhide": "取消隐藏",
+  "unhidden": "已取消隐藏",
+  "unhide_failed": "取消隐藏失败",
+  "hidden_empty": "没有隐藏的壁纸",
+  "hidden_load_failed": "加载隐藏壁纸失败",
+  "wallpaper_count": "{count, plural, other {# 个壁纸}}",
+  "@wallpaper_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

@@ -3900,7 +3900,7 @@ version = "0.1.0"
 
 [[package]]
 name = "waywallen"
-version = "0.6.1"
+version = "0.7.2"
 dependencies = [
  "anyhow",
  "ash",
@@ -3923,6 +3923,7 @@ dependencies = [
  "prost-build",
  "qrcode",
  "reqwest",
+ "rustix",
  "sea-orm",
  "sea-orm-migration",
  "semver",
@@ -3941,6 +3942,7 @@ dependencies = [
  "url",
  "uuid",
  "wayproto-gen",
+ "wildmatch",
  "zbus",
  "zip",
 ]
@@ -3994,6 +3996,12 @@ dependencies = [
  "rustix",
  "winsafe",
 ]
+
+[[package]]
+name = "wildmatch"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29333c3ea1ba8b17211763463ff24ee84e41c78224c16b001cd907e663a38c68"
 
 [[package]]
 name = "windows-core"

@@ -8,6 +8,16 @@
   <summary>@APP_SUMMARY@</summary>
   <summary xml:lang="ru">Менеджер обоев для Linux</summary>
 
+  <developer id="io.github.hypengw">
+    <name>@APP_AUTHOR@</name>
+  </developer>
+  
+  <url type="homepage">https://github.com/waywallen/waywallen</url>
+  <url type="bugtracker">https://github.com/waywallen/waywallen/issues</url>
+  <url type="vcs-browser">https://github.com/waywallen/waywallen</url>
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+  <content_rating type="oars-1.1" />  
+
   <description>
     <p>
       Waywallen is a dynamic wallpaper solution for Linux desktops with local media libraries, plugin-based discovery, and per-display controls.
@@ -34,22 +44,6 @@
       <image type="source">https://github.com/waywallen/waywallen/raw/refs/heads/main/ui/assets/status_page.webp</image>
     </screenshot>
   </screenshots>
-
-  <categories>
-    <category>System</category>
-    <category>Graphics</category>
-  </categories>
-
-  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
-
-  <url type="homepage">https://github.com/waywallen</url>
-  <url type="bugtracker">https://github.com/waywallen/waywallen/issues</url>
-
-  <developer id="io.github.hypengw">
-    <name>@APP_AUTHOR@</name>
-  </developer>
-
-  <content_rating type="oars-1.1" />
 
   <releases>
     @APP_RELEASES@

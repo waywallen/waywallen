@@ -1,0 +1,43 @@
+{
+  "@@locale": "en",
+  "title": "Configure {value}",
+  "@title": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "general": "General",
+  "reset": "Reset",
+  "apply": "Apply",
+  "auto_": "Auto",
+  "custom": "Custom",
+  "origin": "Origin",
+  "restart": "Requires renderer restart",
+  "back": "Back",
+  "driver": "Driver: {value}",
+  "@driver": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "pci": "PCI: {value}",
+  "@pci": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "render_node": "Render node: {value}",
+  "@render_node": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  }
+}

@@ -6,169 +6,39 @@ standard = "c++23"
 [features.update-check]
 default = true
 
-[[bin]]
-name = "waywallen-ui"
-module = "waywallen.entry"
-sources = [
-  "src/action.cpp",
-  "src/action.cppm",
-  "src/app.cpp",
-  "src/app.cppm",
-  "src/backend.cpp",
-  "src/backend.cppm",
-  "src/daemon_dbus.cpp",
-  "src/daemon_dbus.cppm",
-  "src/entry.cpp",
-  "src/entry.cppm",
-  "src/main.cpp",
-  "src/mod.cppm",
-  "src/model/filter_rule_model.cpp",
-  "src/model/filter_rule_model.cppm",
-  "src/model/grid_model.cppm",
-  "src/model/list_models.cpp",
-  "src/model/list_models.cppm",
-  "src/model/remote_model.cpp",
-  "src/model/remote_model.cppm",
-  "src/model/share_store.cppm",
-  "src/model/store_item.cpp",
-  "src/model/store_item.cppm",
-  "src/model/user_property_model.cpp",
-  "src/model/user_property_model.cppm",
-  "src/model/wallpaper_select_storage.cpp",
-  "src/model/wallpaper_select_storage.cppm",
-  "src/msg/backend_msg.cppm",
-  "src/msg/store.cpp",
-  "src/msg/store.cppm",
-  "src/notify.cpp",
-  "src/notify.cppm",
-  "src/plugin_translation.cpp",
-  "src/plugin_translation.cppm",
-  "src/objmodel/display.cpp",
-  "src/objmodel/display.cppm",
-  "src/objmodel/gpu.cpp",
-  "src/objmodel/gpu.cppm",
-  "src/objmodel/library.cpp",
-  "src/objmodel/library.cppm",
-  "src/objmodel/presentation.cpp",
-  "src/objmodel/presentation.cppm",
-  "src/objmodel/renderer.cpp",
-  "src/objmodel/renderer.cppm",
-  "src/proto.cpp",
-  "src/proto.cppm",
-  "src/qml_register.cpp",
-  "src/query/audio_output_query.cpp",
-  "src/query/audio_output_query.cppm",
-  "src/query/autostart_query.cpp",
-  "src/query/autostart_query.cppm",
-  "src/query/browser_login_query.cpp",
-  "src/query/browser_login_query.cppm",
-  "src/query/display_query.cpp",
-  "src/query/display_query.cppm",
-  "src/query/global_pause_query.cpp",
-  "src/query/global_pause_query.cppm",
-  "src/query/gpu_query.cpp",
-  "src/query/gpu_query.cppm",
-  "src/query/health_query.cpp",
-  "src/query/health_query.cppm",
-  "src/query/library_query.cpp",
-  "src/query/library_query.cppm",
-  "src/query/log_query.cpp",
-  "src/query/log_query.cppm",
-  "src/query/mod.cppm",
-  "src/query/playlist_query.cpp",
-  "src/query/playlist_query.cppm",
-  "src/query/plugin_action_query.cpp",
-  "src/query/plugin_action_query.cppm",
-  "src/query/plugin_query.cpp",
-  "src/query/plugin_query.cppm",
-  "src/query/progress_query.cpp",
-  "src/query/progress_query.cppm",
-  "src/query/qr_login_query.cpp",
-  "src/query/qr_login_query.cppm",
-  "src/query/query.cppm",
-  "src/query/remote_query.cpp",
-  "src/query/remote_query.cppm",
-  "src/query/renderer_query.cpp",
-  "src/query/renderer_query.cppm",
-  "src/query/settings_query.cpp",
-  "src/query/settings_query.cppm",
-  "src/query/source_query.cpp",
-  "src/query/source_query.cppm",
-  "src/query/tag_query.cpp",
-  "src/query/tag_query.cppm",
-  "src/query/wallpaper_query.cpp",
-  "src/query/wallpaper_query.cppm",
-  "src/thumb/service.cpp",
-  "src/thumb/service.cppm",
-  "src/tray_i18n.cpp",
-  "src/ui_language.cpp",
-  "src/ui_language.cppm",
-  "src/update_checker.cpp",
-  "src/update_checker.cppm",
-  "src/util.cpp",
-  "src/util.cppm",
-]
-
-[usage]
-private-include-directories = [
-  ".",
-  "include",
-  "include/waywallen/register",
-]
-private-definitions = [
-  "APP_ID=\"org.waywallen.waywallen\"",
-  "APP_AUTHOR=\"hypengw\"",
-  "APP_NAME=\"waywallen\"",
-  "APP_SUMMARY=\"Wallpaper Manager for Linux\"",
-]
-threads = true
-
-[dependencies.lito-qt]
-workspace = true
-
-[dependencies.rstd-std]
-workspace = true
-
-[dependencies.rstd-cppstd]
-workspace = true
-
-[dependencies.waywallen-plugin-i18n]
-path = "../tools/i18n/po"
-
-[dependencies.waywallen-backend-connection]
-workspace = true
-
-[dependencies.qextra]
-workspace = true
-
-[dependencies.waywallen-image-definition]
-workspace = true
-
-[dependencies.wavsen]
-workspace = true
-
-[external-sources.waywallen-control]
-workspace = true
-
-[external-dependencies.cmake.qt6]
-workspace = true
-targets = [
-  { name = "Qt6::Core" },
-  { name = "Qt6::DBus" },
-  { name = "Qt6::Protobuf" },
-  { name = "Qt6::ProtobufQuick" },
-  { name = "Qt6::ProtobufWellKnownTypes" },
-  { name = "Qt6::Quick" },
-  { name = "Qt6::QuickPrivate" },
-  { name = "Qt6::WebSockets" },
-]
-
-[external-dependencies.cmake.qml-material]
-workspace = true
-targets = [
-  { name = "qml_material::waywallen" },
-]
+[dependencies]
+waywallen-control = { workspace = true }
+waywallen-image-definition = { workspace = true }
+waywallen-plugin-i18n = { path = "../tools/i18n/po" }
+waywallen-xml = { workspace = true }
+dbusto = { version = "0.1.0" }
+licache = { version = "0.1.0" }
+licrypto = { version = "0.2.2" }
+lifetchto = { version = "0.1.3", features = ["http"] }
+lihttpto = { version = "0.1.2" }
+liimage = { version = "0.1.0", features = ["libjxl"] }
+lijpeg = { workspace = true }
+liunicode = { version = "0.1.2" }
+lito-appimage = { version = "0.1.0" }
+ncrequest = { version = "0.2.4", features = ["native-tls"] }
+rstd-argparse = { workspace = true }
+rstd-json = { workspace = true }
+rstd-log = { workspace = true }
+rstd-macro = { workspace = true }
+rstd-std = { workspace = true }
+vui = { version = "0.1.0", features = ["image-http", "rich-text", "svg"] }
+vui-compose-plugin = { version = "0.1.0" }
+vui-host = { version = "0.1.4" }
+vui-render = { version = "0.1.4", features = ["svg", "vulkan"] }
+vui-tools = { version = "0.1.0", usage = "tool" }
+vui-material3 = { git = "https://github.com/vecren/vui-material3.git", features = ["l10n"] }
 
 [external-dependencies.cargo.waywallen-daemon]
 workspace = true
 usage = "runtime"
+
+[[bin]]
+name = "waywallen-ui"
+module = "waywallen.vui_ui"
+path = "src/main.cppm"
+source-root = "src"

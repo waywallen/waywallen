@@ -1,5 +1,6 @@
 use super::WallpaperEntry;
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroU32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StringMatch {
@@ -45,6 +46,84 @@ impl IntMatch {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(i32)]
+pub enum WallpaperOrientation {
+    Landscape = 1,
+    Portrait = 2,
+    Square = 3,
+    Unknown = 4,
+}
+
+impl WallpaperOrientation {
+    pub fn from_code(value: i32) -> Option<Self> {
+        match value {
+            1 => Some(Self::Landscape),
+            2 => Some(Self::Portrait),
+            3 => Some(Self::Square),
+            4 => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+
+    pub fn code(self) -> i32 {
+        self as i32
+    }
+
+    pub fn apply_exclusions(
+        excluded: &[Self],
+        filters: &mut Vec<FilterRule>,
+        logics: &mut Vec<FilterLogic>,
+    ) {
+        if excluded.is_empty() {
+            return;
+        }
+        let used: std::collections::HashSet<_> = filters.iter().map(|rule| rule.group).collect();
+        let mut available = (0..).filter(|group| !used.contains(group));
+        let group = available.next().unwrap();
+        for &value in excluded {
+            filters.push(FilterRule {
+                group,
+                predicate: FilterPredicate::Orientation {
+                    value,
+                    exclude: true,
+                },
+            });
+        }
+        // Negative orientation rules match known sizes only. Keep unknown sizes independently selectable.
+        if !excluded.contains(&Self::Unknown) {
+            let unknown = available.next().unwrap();
+            filters.push(FilterRule {
+                group: unknown,
+                predicate: FilterPredicate::Orientation {
+                    value: Self::Unknown,
+                    exclude: false,
+                },
+            });
+            logics.push(FilterLogic {
+                operator: LogicOperator::Or,
+                group_a: group,
+                group_b: unknown,
+            });
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AspectRatio {
+    pub width: NonZeroU32,
+    pub height: NonZeroU32,
+}
+
+impl AspectRatio {
+    pub fn new(width: u32, height: u32) -> Option<Self> {
+        Some(Self {
+            width: NonZeroU32::new(width)?,
+            height: NonZeroU32::new(height)?,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FilterPredicate {
     Name {
@@ -65,6 +144,14 @@ pub enum FilterPredicate {
     },
     Height {
         value: i64,
+        condition: IntMatch,
+    },
+    Orientation {
+        value: WallpaperOrientation,
+        exclude: bool,
+    },
+    AspectRatio {
+        value: AspectRatio,
         condition: IntMatch,
     },
     Size {

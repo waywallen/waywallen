@@ -37,25 +37,10 @@
           ];
         };
 
-        qt6Env = pkgs.symlinkJoin {
-          name = "qt6-unified-env";
-          paths = [
-            pkgs.qt6.qtbase
-            pkgs.qt6.qtdeclarative
-            pkgs.qt6.qtwebsockets
-            pkgs.qt6.qtgrpc
-            pkgs.qt6.qttools
-            pkgs.protobuf
-          ];
-        };
-
         litoPkg = lito.packages.${system}.default;
 
         litoWrapped = pkgs.writeShellScriptBin "lito" ''
-          exec ${litoPkg}/bin/lito \
-            --use-env-flags \
-            --config "tools.cmake.search-path=[\"${qt6Env}\"]" \
-            "$@"
+          exec ${litoPkg}/bin/lito --use-env-flags "$@"
         '';
 
         rustLinker = pkgs.writeShellScript "rust-linker-wrapper" ''
@@ -80,6 +65,7 @@
             protobuf
             rustToolchain
             glslang
+            wayland
             litoWrapped
           ];
 
@@ -90,15 +76,22 @@
             ffmpeg
             libgbm
             libva
+            fontconfig
             freetype
+            harfbuzz
             expat
+            icu
+            openssl
             dav1d
             lz4
             vulkan-loader
             vulkan-headers
             libGL
             libxkbcommon
-            qt6Env
+            libxcb
+            libx11
+            libxext
+            libxrender
           ];
 
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "${rustLinker}";
@@ -114,12 +107,6 @@
           CFLAGS = "-I${pkgs.vulkan-headers}/include";
           CXXFLAGS = "-I${pkgs.vulkan-headers}/include";
 
-          CMAKE_PREFIX_PATH = "${qt6Env};${pkgs.libxkbcommon}";
-          CMAKE_MODULE_PATH = "${qt6Env}/lib/cmake/Qt6;${qt6Env}/lib/cmake/Qt6/3rdparty/kwin";
-          Qt6_DIR = "${qt6Env}/lib/cmake/Qt6";
-          Qt6Protobuf_DIR = "${qt6Env}/lib/cmake/Qt6Protobuf";
-          Qt6ProtobufTools_DIR = "${qt6Env}/lib/cmake/Qt6ProtobufTools";
-
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (
             with pkgs;
             [
@@ -130,8 +117,13 @@
               ffmpeg
               libpulseaudio
               libva
+              libxkbcommon
+              libxcb
+              libx11
+              libxext
+              libxrender
+              harfbuzz
               gcc-unwrapped.lib
-              qt6Env
             ]
           );
         };

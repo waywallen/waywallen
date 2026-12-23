@@ -409,6 +409,44 @@ mod tests {
     }
 
     #[test]
+    fn media_control_roundtrip() {
+        use crate::wallframe::ipc::proto::MediaControl;
+        let (a, b) = pair();
+        for action in [
+            MediaControl::PlayPause,
+            MediaControl::Previous,
+            MediaControl::Next,
+        ] {
+            let sent = Event::MediaControl { action };
+            send_event(&a, &sent, &[]).unwrap();
+            let (got, fds) = recv_event(&b).unwrap();
+            assert_eq!(sent, got);
+            assert!(fds.is_empty());
+        }
+    }
+
+    #[test]
+    fn video_playback_event_roundtrip() {
+        let (a, b) = pair();
+        for sent in [
+            Event::PlaybackCapabilities,
+            Event::PlaybackFinished {
+                sequence: 1,
+                terminal: 0,
+            },
+            Event::PlaybackFinished {
+                sequence: u64::from(u32::MAX) + 1,
+                terminal: 1,
+            },
+        ] {
+            send_event(&a, &sent, &[]).unwrap();
+            let (got, fds) = recv_event(&b).unwrap();
+            assert_eq!(sent, got);
+            assert!(fds.is_empty());
+        }
+    }
+
+    #[test]
     fn roundtrip_renderer_state_with_runtime_tags() {
         let (a, b) = pair();
         let sent = Event::ReportState {

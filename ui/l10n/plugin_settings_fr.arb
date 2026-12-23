@@ -1,0 +1,15 @@
+{
+  "@@locale": "fr",
+  "title": "Configurer {value}",
+  "general": "Général",
+  "reset": "Réinitialiser",
+  "apply": "Appliquer",
+  "auto_": "Auto",
+  "custom": "Personnalisé",
+  "origin": "Origine",
+  "restart": "Nécessite un redémarrage du moteur de rendu",
+  "back": "Retour",
+  "driver": "Pilote : {value}",
+  "pci": "PCI : {value}",
+  "render_node": "Nœud de rendu : {value}"
+}

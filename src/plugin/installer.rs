@@ -1,4 +1,5 @@
 use crate::error::{Error, Result};
+use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
@@ -29,6 +30,8 @@ fn user_plugins_dir_path() -> Option<PathBuf> {
 fn user_plugins_dir() -> Result<PathBuf> {
     user_plugins_dir_path().ok_or_else(|| install_fail("no user plugin directory"))
 }
+
+pub(super) const INSTALLER_TMP_DIR: &str = ".install-tmp";
 
 fn read_plugin_id(manifest: &Path) -> std::result::Result<String, String> {
     #[derive(serde::Deserialize)]
@@ -74,7 +77,7 @@ fn plugin_info(
     renderers.sort();
     Ok(PluginArchiveInfo {
         id: manifest.plugin.id.clone(),
-        name: manifest.plugin.name.clone(),
+        name: manifest.plugin.name.text().to_string(),
         version: manifest.plugin.version.clone(),
         update: manifest.plugin.update.clone(),
         has_source: manifest.plugin.entry.is_some(),
@@ -90,6 +93,9 @@ fn read_plugin_info(manifest: &Path) -> std::result::Result<PluginArchiveInfo, S
 fn validate_plugin_dir_name(id: &str) -> Result<()> {
     if id.is_empty() {
         return Err(install_fail("plugin id is empty"));
+    }
+    if id == INSTALLER_TMP_DIR {
+        return Err(install_fail(format!("reserved plugin id '{id}'")));
     }
     let mut components = Path::new(id).components();
     match (components.next(), components.next()) {
@@ -112,17 +118,6 @@ fn apply_zip_mode<R: std::io::Read>(entry: &zip::read::ZipFile<'_, R>, path: &Pa
         let _ = (entry, path);
     }
     Ok(())
-}
-
-fn remove_existing(path: &Path) -> Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path)
-            .map_err(|e| install_fail(format!("delete {}: {e}", path.display()))),
-        Ok(_) => std::fs::remove_file(path)
-            .map_err(|e| install_fail(format!("delete {}: {e}", path.display()))),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(install_fail(format!("stat {}: {e}", path.display()))),
-    }
 }
 
 pub fn inspect_zip(zip_path: &str) -> Result<PluginArchiveInfo> {
@@ -156,9 +151,57 @@ pub fn inspect_user_plugin(plugin_id: &str) -> Result<Option<PluginArchiveInfo>>
     Ok(Some(info))
 }
 
-/// Extract a plugin `.zip` into the user plugin directory and return the
-/// installed plugin id.
+pub struct PreparedPluginInstall {
+    staging: PathBuf,
+    extract_root: PathBuf,
+    dest_root: PathBuf,
+    id: String,
+}
+
+impl PreparedPluginInstall {
+    pub fn plugin_id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn install(self) -> Result<String> {
+        use rustix::fs::{renameat, renameat_with, RenameFlags, CWD};
+        use rustix::io::Errno;
+
+        let target = self.dest_root.join(&self.id);
+        match renameat(CWD, &self.extract_root, CWD, &target) {
+            Ok(()) => {}
+            Err(Errno::NOTEMPTY | Errno::EXIST) => {
+                // The old plugin moves into staging atomically and is cleaned up by Drop.
+                renameat_with(CWD, &self.extract_root, CWD, &target, RenameFlags::EXCHANGE)
+                    .map_err(|e| {
+                        install_fail(format!(
+                            "cannot atomically replace {}; previous plugin kept: {e}",
+                            target.display()
+                        ))
+                    })?;
+            }
+            Err(e) => return Err(install_fail(format!("install {}: {e}", target.display()))),
+        }
+        log::info!("installed plugin '{}' into {}", self.id, target.display());
+        Ok(self.id.clone())
+    }
+}
+
+impl Drop for PreparedPluginInstall {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_dir_all(&self.staging) {
+            if error.kind() != ErrorKind::NotFound {
+                log::warn!("cleanup {} failed: {error}", self.staging.display());
+            }
+        }
+    }
+}
+
 pub fn install_zip(zip_path: &str) -> Result<String> {
+    prepare_install_zip(zip_path)?.install()
+}
+
+pub fn prepare_install_zip(zip_path: &str) -> Result<PreparedPluginInstall> {
     let file =
         std::fs::File::open(zip_path).map_err(|e| install_fail(format!("open {zip_path}: {e}")))?;
     let mut archive =
@@ -168,13 +211,28 @@ pub fn install_zip(zip_path: &str) -> Result<String> {
     std::fs::create_dir_all(&dest_root)
         .map_err(|e| install_fail(format!("mkdir {}: {e}", dest_root.display())))?;
 
-    let staging_root = dest_root.join(".install-tmp");
+    let staging_root = dest_root.join(INSTALLER_TMP_DIR);
     std::fs::create_dir_all(&staging_root)
         .map_err(|e| install_fail(format!("mkdir {}: {e}", staging_root.display())))?;
+    if !std::fs::symlink_metadata(&staging_root)
+        .map_err(|e| install_fail(format!("stat {}: {e}", staging_root.display())))?
+        .is_dir()
+    {
+        return Err(install_fail(format!(
+            "invalid staging directory {}",
+            staging_root.display()
+        )));
+    }
     let staging = staging_root.join(uuid::Uuid::new_v4().to_string());
     let extract_root = staging.join("archive");
     std::fs::create_dir_all(&extract_root)
         .map_err(|e| install_fail(format!("mkdir {}: {e}", extract_root.display())))?;
+    let mut prepared = PreparedPluginInstall {
+        staging,
+        extract_root: extract_root.clone(),
+        dest_root,
+        id: String::new(),
+    };
 
     let result = (|| {
         for i in 0..archive.len() {
@@ -225,26 +283,10 @@ pub fn install_zip(zip_path: &str) -> Result<String> {
         }
         let id = info.id;
         validate_plugin_dir_name(&id)?;
-        let target = dest_root.join(&id);
-        remove_existing(&target)?;
-        std::fs::rename(&extract_root, &target).map_err(|e| {
-            install_fail(format!(
-                "install {} to {}: {e}",
-                extract_root.display(),
-                target.display()
-            ))
-        })?;
-        log::info!("installed plugin '{id}' into {}", target.display());
         Ok(id)
     })();
-
-    if let Err(e) = std::fs::remove_dir_all(&staging) {
-        if e.kind() != ErrorKind::NotFound {
-            log::warn!("cleanup {} failed: {e}", staging.display());
-        }
-    }
-
-    result
+    prepared.id = result?;
+    Ok(prepared)
 }
 
 pub fn delete_user_plugin(plugin_id: &str) -> Result<String> {
@@ -265,12 +307,17 @@ pub fn delete_user_plugin(plugin_id: &str) -> Result<String> {
         .canonicalize()
         .map_err(|e| delete_fail(format!("canonicalize {}: {e}", dest_root.display())))?;
 
+    let mut fallback = None;
     for entry in entries.flatten() {
         let plugin_dir = entry.path();
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
         if !file_type.is_dir() {
+            continue;
+        }
+        let file_name = entry.file_name();
+        if file_name == INSTALLER_TMP_DIR {
             continue;
         }
 
@@ -289,25 +336,37 @@ pub fn delete_user_plugin(plugin_id: &str) -> Result<String> {
             continue;
         }
 
-        let plugin_dir_canon = plugin_dir
-            .canonicalize()
-            .map_err(|e| delete_fail(format!("canonicalize {}: {e}", plugin_dir.display())))?;
-        if !plugin_dir_canon.starts_with(&dest_root_canon) {
-            return Err(delete_fail(format!(
-                "plugin '{plugin_id}' is outside the user plugin directory"
-            )));
+        if file_name == OsStr::new(plugin_id) {
+            return delete_plugin_dir(&dest_root_canon, &plugin_dir, &id);
         }
-
-        std::fs::remove_dir_all(&plugin_dir)
-            .map_err(|e| delete_fail(format!("delete {}: {e}", plugin_dir.display())))?;
-        log::info!(
-            "deleted user plugin '{plugin_id}' from {}",
-            plugin_dir.display()
-        );
-        return Ok(id);
+        if fallback.is_none() {
+            fallback = Some((plugin_dir, id));
+        }
     }
 
+    if let Some((plugin_dir, id)) = fallback {
+        return delete_plugin_dir(&dest_root_canon, &plugin_dir, &id);
+    }
     Err(delete_fail(format!("user plugin '{plugin_id}' not found")))
+}
+
+fn delete_plugin_dir(dest_root_canon: &Path, plugin_dir: &Path, plugin_id: &str) -> Result<String> {
+    let plugin_dir_canon = plugin_dir
+        .canonicalize()
+        .map_err(|e| delete_fail(format!("canonicalize {}: {e}", plugin_dir.display())))?;
+    if !plugin_dir_canon.starts_with(dest_root_canon) {
+        return Err(delete_fail(format!(
+            "plugin '{plugin_id}' is outside the user plugin directory"
+        )));
+    }
+
+    std::fs::remove_dir_all(plugin_dir)
+        .map_err(|e| delete_fail(format!("delete {}: {e}", plugin_dir.display())))?;
+    log::info!(
+        "deleted user plugin '{plugin_id}' from {}",
+        plugin_dir.display()
+    );
+    Ok(plugin_id.to_string())
 }
 
 #[cfg(test)]
@@ -391,6 +450,122 @@ version = "1.0.0"
             assert!(plugin_dir.join("files.txt").is_file());
             assert!(plugin_dir.join("main.lua").is_file());
             assert!(!tmp.path().join("waywallen/plugins/plugin.toml").exists());
+        });
+    }
+
+    fn write_plugin_dir(plugins: &Path, directory: &str, id: &str) {
+        let dir = plugins.join(directory);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plugin.toml"), manifest(id)).unwrap();
+        std::fs::write(dir.join("files.txt"), "plugin.toml\nfiles.txt\nmain.lua\n").unwrap();
+        std::fs::write(
+            dir.join("main.lua"),
+            format!("return '{{}}' -- {directory}\n"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn install_zip_rejects_the_staging_directory_as_plugin_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zip = tmp.path().join("plugin.zip");
+        write_zip(&zip, &[("plugin.toml", &manifest(INSTALLER_TMP_DIR))]);
+        with_xdg_data_home(tmp.path(), || {
+            let path = zip.to_str().unwrap();
+            assert!(inspect_zip(path)
+                .unwrap_err()
+                .to_string()
+                .contains("reserved"));
+            assert!(install_zip(path)
+                .unwrap_err()
+                .to_string()
+                .contains("reserved"));
+        });
+    }
+
+    #[test]
+    fn install_zip_rejects_redirected_staging() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("waywallen/plugins");
+        std::fs::create_dir_all(&plugins).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), plugins.join(INSTALLER_TMP_DIR)).unwrap();
+        let zip = tmp.path().join("plugin.zip");
+        write_zip(&zip, &[("plugin.toml", &manifest("org.example.redirect"))]);
+        with_xdg_data_home(tmp.path(), || {
+            let error = install_zip(zip.to_str().unwrap()).unwrap_err();
+            assert!(error.to_string().contains("invalid staging directory"));
+        });
+    }
+
+    #[test]
+    fn delete_user_plugin_prefers_the_directory_named_after_the_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("waywallen/plugins");
+        let id = "org.example.delete";
+        write_plugin_dir(&plugins, ".install-backup-0000", id);
+        write_plugin_dir(&plugins, id, id);
+
+        with_xdg_data_home(tmp.path(), || {
+            assert_eq!(delete_user_plugin(id).unwrap(), id);
+        });
+        assert!(!plugins.join(id).exists());
+        assert!(plugins.join(".install-backup-0000/plugin.toml").is_file());
+    }
+
+    #[test]
+    fn delete_user_plugin_skips_staging() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("waywallen/plugins");
+        let id = "org.example.staged";
+        write_plugin_dir(&plugins, INSTALLER_TMP_DIR, id);
+
+        with_xdg_data_home(tmp.path(), || {
+            let error = delete_user_plugin(id).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("plugin delete failed: user plugin '{id}' not found")
+            );
+        });
+        assert!(plugins
+            .join(INSTALLER_TMP_DIR)
+            .join("plugin.toml")
+            .is_file());
+    }
+
+    #[test]
+    fn delete_user_plugin_falls_back_to_manifest_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("waywallen/plugins");
+        let id = "org.example.fallback";
+        write_plugin_dir(&plugins, "legacy-directory-name", id);
+
+        with_xdg_data_home(tmp.path(), || {
+            assert_eq!(delete_user_plugin(id).unwrap(), id);
+        });
+        assert!(!plugins.join("legacy-directory-name").exists());
+    }
+
+    #[test]
+    fn install_zip_accepts_dot_prefixed_plugin_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zip_path = tmp.path().join("plugin.zip");
+        write_zip(
+            &zip_path,
+            &[
+                ("plugin.toml", &manifest(".dotplugin")),
+                ("files.txt", "plugin.toml\nfiles.txt\nmain.lua\n"),
+                ("main.lua", "return {}\n"),
+            ],
+        );
+
+        with_xdg_data_home(tmp.path(), || {
+            let id = install_zip(zip_path.to_str().unwrap()).unwrap();
+            assert_eq!(id, ".dotplugin");
+            let plugins = tmp.path().join("waywallen/plugins");
+            assert!(plugins.join(".dotplugin/plugin.toml").is_file());
+            let scan = crate::plugin::renderer_registry::scan_plugins(&plugins, false);
+            assert_eq!(scan.plugins.len(), 1);
+            assert_eq!(scan.plugins[0].id, ".dotplugin");
         });
     }
 
@@ -580,12 +755,32 @@ entry = "main.lua"
             assert_eq!(id, "org.example.overwrite");
 
             let plugin_dir = tmp.path().join("waywallen/plugins/org.example.overwrite");
+            let staging = tmp.path().join("waywallen/plugins").join(INSTALLER_TMP_DIR);
+            assert!(std::fs::read_dir(staging).unwrap().next().is_none());
             assert!(plugin_dir.join("new.lua").is_file());
             assert!(!plugin_dir.join("old.lua").exists());
             assert_eq!(
                 std::fs::read_to_string(plugin_dir.join("new.lua")).unwrap(),
                 "return 'new'\n"
             );
+        });
+    }
+
+    #[test]
+    fn failed_install_keeps_the_previous_plugin_in_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("waywallen/plugins");
+        let id = "org.example.keep";
+        write_plugin_dir(&plugins, id, id);
+        let zip = tmp.path().join("plugin.zip");
+        write_zip(&zip, &[("plugin.toml", &manifest(id))]);
+        with_xdg_data_home(tmp.path(), || {
+            let prepared = prepare_install_zip(zip.to_str().unwrap()).unwrap();
+            let staging = prepared.staging.clone();
+            std::fs::remove_dir_all(&prepared.extract_root).unwrap();
+            assert!(prepared.install().is_err());
+            assert!(plugins.join(id).join("main.lua").is_file());
+            assert!(!staging.exists());
         });
     }
 

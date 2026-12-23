@@ -1,0 +1,17 @@
+{
+  "@@locale": "ru",
+  "properties": "Свойства",
+  "user_properties": "Пользовательские свойства",
+  "reset_to_defaults": "Вернуть значения по умолчанию",
+  "expanded": "Развёрнуто",
+  "collapsed": "Свёрнуто",
+  "scheme_color": "Цветовая схема",
+  "enable_audio": "Включить звук",
+  "playback_speed": "Скорость воспроизведения",
+  "mouse_parallax": "Параллакс от мыши",
+  "apply": "Применить",
+  "choose_image": "Выбрать изображение…",
+  "image_files": "Файлы изображений",
+  "unsupported": "({value} — пока не поддерживается)",
+  "property_update_failed": "Не удалось изменить свойство"
+}

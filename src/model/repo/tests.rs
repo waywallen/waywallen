@@ -88,6 +88,57 @@ async fn library_edit_saves_name_and_settings_without_changing_plugin_state() {
 }
 
 #[tokio::test]
+async fn library_edit_validates_relocation_before_saving_any_changes() {
+    let db = mem_db().await;
+    let plugin = upsert_plugin(&db, "image", "1").await.unwrap();
+    let original = add_library(&db, plugin.id, "/original").await.unwrap();
+    let other = add_library(&db, plugin.id, "/other").await.unwrap();
+    let item = upsert_item(&db, minimal_args(plugin.id, original.id, "a.png", "image"))
+        .await
+        .unwrap();
+    playlists::create(
+        &db,
+        "Favorites",
+        crate::playback::Mode::Sequential,
+        60,
+        false,
+        1,
+        &[item.id],
+    )
+    .await
+    .unwrap();
+    let settings = HashMap::from([("scan_mode".to_owned(), "files".to_owned())]);
+    let destination = tempfile::tempdir().unwrap();
+    let path = destination.path().to_str().unwrap();
+    let edit = |path| LibraryEdit {
+        name: Some("New name"),
+        settings: Some(&settings),
+        path: Some(path),
+    };
+    for (target, reason) in [
+        (other.path.as_str(), "already registered"),
+        (path, "missing a playlist wallpaper"),
+    ] {
+        let error = update_library(&db, original.id, edit(target))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(reason));
+        assert_eq!(
+            find_library_by_id(&db, original.id).await.unwrap().unwrap(),
+            original
+        );
+    }
+
+    std::fs::write(destination.path().join("a.png"), b"").unwrap();
+    let updated = update_library(&db, original.id, edit(path)).await.unwrap();
+    assert_eq!(updated.id, original.id);
+    assert_eq!(updated.path, path);
+    assert_eq!(updated.name, "New name");
+    assert_eq!(library_settings(&updated).unwrap(), settings);
+    assert_eq!(playlists::list(&db).await.unwrap()[0].item_count, 1);
+}
+
+#[tokio::test]
 async fn library_edit_rejects_empty_name_without_changing_settings() {
     let db = mem_db().await;
     let plugin = upsert_plugin(&db, "image", "1").await.unwrap();
@@ -286,6 +337,74 @@ fn minimal_args<'a>(
         height: None,
         content_rating: None,
         can_remove: None,
+    }
+}
+
+#[tokio::test]
+async fn wallpaper_selector_resolves_only_exact_library_matches() {
+    let db = mem_db().await;
+    let plugin = upsert_plugin(&db, "test-source", "1").await.unwrap();
+    let library = add_library(&db, plugin.id, "/library").await.unwrap();
+    let other = upsert_item(
+        &db,
+        minimal_args(plugin.id, library.id, "other.png", "image"),
+    )
+    .await
+    .unwrap();
+    let external_id = other.id.to_string();
+    let mut args = minimal_args(plugin.id, library.id, "nested/blue sky.png", "image");
+    args.external_id = Some(&external_id);
+    let entry = upsert_item(&db, args).await.unwrap();
+
+    for (selector, expected) in [
+        (WallpaperSelector::Id(external_id.as_str()), other.id),
+        (
+            WallpaperSelector::ExternalId(external_id.as_str()),
+            entry.id,
+        ),
+        (
+            WallpaperSelector::FilePath("/library/nested/blue sky.png"),
+            entry.id,
+        ),
+    ] {
+        assert_eq!(
+            resolve_wallpaper_entry(&db, selector)
+                .await
+                .unwrap()
+                .item_id,
+            expected
+        );
+    }
+    for selector in [
+        WallpaperSelector::ExternalId("missing"),
+        WallpaperSelector::FilePath("/library/blue sky.png"),
+        WallpaperSelector::FilePath("/library2/nested/blue sky.png"),
+    ] {
+        assert!(matches!(
+            resolve_wallpaper_entry(&db, selector).await,
+            Err(Error::WallpaperNotFound(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn wallpaper_selector_rejects_ambiguous_matches() {
+    let db = mem_db().await;
+    for source in ["source-a", "source-b"] {
+        let plugin = upsert_plugin(&db, source, "1").await.unwrap();
+        let library = add_library(&db, plugin.id, "/library").await.unwrap();
+        let mut args = minimal_args(plugin.id, library.id, "one.png", "image");
+        args.external_id = Some("42");
+        upsert_item(&db, args).await.unwrap();
+    }
+    for selector in [
+        WallpaperSelector::ExternalId("42"),
+        WallpaperSelector::FilePath("/library/one.png"),
+    ] {
+        assert!(matches!(
+            resolve_wallpaper_entry(&db, selector).await,
+            Err(Error::InvalidArgument(_))
+        ));
     }
 }
 

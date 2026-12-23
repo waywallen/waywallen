@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex as StdMutex, OnceLock, RwLock as StdRwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
-use tokio::sync::{broadcast, watch, Mutex as TokioMutex};
+use tokio::sync::{broadcast, mpsc, watch, Mutex as TokioMutex};
 use uuid::Uuid;
 
 use crate::wallframe::ipc::proto::{
@@ -30,6 +30,7 @@ use crate::catalog::entry::WallpaperType;
 use crate::plugin::renderer_registry::{RendererActivityMode, RendererDef, RendererRegistry};
 use crate::settings::SettingsStore;
 
+mod frame_pacing;
 mod handshake;
 mod pointer;
 mod reader;
@@ -38,6 +39,7 @@ mod reported_state;
 mod subscriptions;
 mod writer;
 
+pub use frame_pacing::{FramePacing, FramePacingSnapshot};
 use handshake::validate_renderer_spawn_version;
 pub(crate) use handshake::{build_init_msg, run_init_handshake};
 use reader::run_reader;
@@ -91,6 +93,13 @@ fn buffer_directive(scheme: crate::wallframe::dma::negotiate::NegotiatedScheme) 
 
 pub type RendererId = String;
 pub type RendererProcessGeneration = u64;
+
+pub(crate) struct MediaControlRequest {
+    pub renderer_id: RendererId,
+    pub process_generation: RendererProcessGeneration,
+    pub action: crate::wallframe::ipc::proto::MediaControl,
+    pub received_at: Instant,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct RendererLogSnapshot {
@@ -402,12 +411,20 @@ pub struct RendererProgressSnapshot {
     pub last_frame_at: Option<Instant>,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct RendererPlayback {
+    sequence: u64,
+    pub finished_at: Option<Instant>,
+    pub terminal: bool,
+}
+
 struct RendererProgress {
     registered_at: Instant,
     bind_at: Option<Instant>,
     buffer_generation: Option<u64>,
     first_frame_at: Option<Instant>,
     last_frame_at: Option<Instant>,
+    playback: Option<RendererPlayback>,
 }
 
 impl RendererProgress {
@@ -418,7 +435,29 @@ impl RendererProgress {
             buffer_generation: None,
             first_frame_at: None,
             last_frame_at: None,
+            playback: None,
         }
+    }
+
+    fn apply_playback_event(&mut self, message: &EventMsg, received_at: Instant) -> bool {
+        match message {
+            EventMsg::PlaybackCapabilities if self.playback.is_none() => {
+                self.playback = Some(RendererPlayback::default());
+            }
+            EventMsg::PlaybackFinished { sequence, terminal } => {
+                let Some(playback) = &mut self.playback else {
+                    return false;
+                };
+                if *sequence <= playback.sequence || *terminal > 1 {
+                    return false;
+                }
+                playback.sequence = *sequence;
+                playback.finished_at = Some(received_at);
+                playback.terminal = *terminal == 1;
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn snapshot(&self) -> RendererProgressSnapshot {
@@ -521,6 +560,10 @@ pub struct RendererHandle {
     >,
     progress: Arc<StdMutex<RendererProgress>>,
 
+    /// Arrival cadence of the frames this renderer delivered, exposed to the
+    /// control protocol so benchmarks do not need to trace the process.
+    frame_pacing: Arc<StdMutex<FramePacing>>,
+
     /// Latest immutable pool published by the renderer.
     published_pool: Arc<StdMutex<Option<Arc<PublishedPool>>>>,
 
@@ -592,15 +635,37 @@ impl RendererHandle {
             })
     }
 
+    pub(super) fn video_playback(&self) -> Option<RendererPlayback> {
+        if self.wp_type != "video" {
+            return None;
+        }
+        self.progress.lock().ok()?.playback
+    }
+
+    /// Forget pacing samples. Called when playback transitions so a pause
+    /// or a resume never shows up as a gap in the frame cadence.
+    pub fn reset_frame_pacing(&self) {
+        if let Ok(mut pacing) = self.frame_pacing.lock() {
+            pacing.reset();
+        }
+    }
+
+    pub fn frame_pacing(&self) -> FramePacingSnapshot {
+        self.frame_pacing
+            .lock()
+            .map(|pacing| pacing.snapshot())
+            .unwrap_or_default()
+    }
+
     pub fn spawn_request(&self) -> SpawnRequest {
         self.spawn_request.clone()
     }
 
     pub fn default_user_property(&self, key: &str) -> Option<String> {
-        self.spawn_request
-            .default_user_properties
-            .get(crate::catalog::properties::canonical_user_property_key(key))
-            .cloned()
+        crate::catalog::properties::renderer_property_default(
+            &self.spawn_request.default_user_properties,
+            key,
+        )
     }
 
     pub fn frame_ready_seen(&self) -> bool {
@@ -790,6 +855,8 @@ pub struct RendererManager {
     reap_rx: StdMutex<
         Option<tokio::sync::mpsc::UnboundedReceiver<(RendererId, RendererProcessGeneration)>>,
     >,
+    media_control_tx: mpsc::Sender<MediaControlRequest>,
+    media_control_rx: StdMutex<Option<mpsc::Receiver<MediaControlRequest>>>,
     process_exit_tx: tokio::sync::mpsc::UnboundedSender<RendererProcessExit>,
     process_exit_rx: StdMutex<Option<tokio::sync::mpsc::UnboundedReceiver<RendererProcessExit>>>,
     reaper_task: StdMutex<Option<tokio::task::JoinHandle<()>>>,
@@ -832,6 +899,7 @@ impl Drop for RendererProcessGroupRegistration<'_> {
 impl RendererManager {
     pub fn new(registry: RendererRegistry) -> Self {
         let (reap_tx, reap_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (media_control_tx, media_control_rx) = mpsc::channel(16);
         let (process_exit_tx, process_exit_rx) = tokio::sync::mpsc::unbounded_channel();
         let (process_ownership, _) = watch::channel(RendererProcessOwnershipSnapshot::default());
         let (renderer_log_level, renderer_log_env_active) = initial_renderer_log_level();
@@ -846,6 +914,8 @@ impl RendererManager {
             reap_rx: StdMutex::new(Some(reap_rx)),
             process_exit_tx,
             process_exit_rx: StdMutex::new(Some(process_exit_rx)),
+            media_control_tx,
+            media_control_rx: StdMutex::new(Some(media_control_rx)),
             reaper_task: StdMutex::new(None),
             subscriptions: Arc::new(RendererSubscriptionRegistry::new()),
             process_ownership,
@@ -998,6 +1068,7 @@ impl RendererManager {
                 plugin_version: "0.0.0".to_string(),
                 plugin_system: false,
                 bin: PathBuf::from(bin),
+                args: Vec::new(),
                 types: vec!["scene".to_string()],
                 type_labels: Default::default(),
                 priority: 100,
@@ -1105,6 +1176,7 @@ impl RendererManager {
 
         let mut cmd = Command::new(&renderer_def.bin);
         cmd.process_group(0);
+        cmd.args(&renderer_def.args);
         cmd.arg("--ipc").arg(&sock_path);
         cmd.env("WW_LOG", log_level_name(renderer_log.level));
         // Play through the output chosen in the settings. PulseAudio and
@@ -1225,6 +1297,7 @@ impl RendererManager {
         }));
         let reader_render_target = Arc::clone(&render_target);
         let progress = Arc::new(StdMutex::new(RendererProgress::new()));
+        let frame_pacing = Arc::new(StdMutex::new(FramePacing::new()));
 
         let reader_stream = std_stream
             .try_clone()
@@ -1238,6 +1311,7 @@ impl RendererManager {
             self.reap_tx.clone(),
         );
         let reader_writer = writer.clone();
+        let reader_media_controls = self.media_control_tx.clone();
         let reader_subscriptions = Arc::clone(&self.subscriptions);
         let reader_events = events_tx.clone();
         let reader_pool = published_pool.clone();
@@ -1248,6 +1322,7 @@ impl RendererManager {
         let reader_pending = pending_configure.clone();
         let reader_reported_state = Arc::clone(&reported_state);
         let reader_progress = Arc::clone(&progress);
+        let reader_frame_pacing = Arc::clone(&frame_pacing);
         let reader_id = id.clone();
         let reader_reap_tx = self.reap_tx.clone();
 
@@ -1283,6 +1358,7 @@ impl RendererManager {
             _release_events_tx: release_events_tx.clone(),
             release_events_rx: StdMutex::new(Some(release_events_rx)),
             progress,
+            frame_pacing,
             published_pool,
             sync_fds,
             latest_frame,
@@ -1345,6 +1421,7 @@ impl RendererManager {
                 reader_stream,
                 reader_writer,
                 reader_subscriptions,
+                reader_media_controls,
                 reader_events,
                 reader_pool,
                 reader_sync_fds,
@@ -1355,6 +1432,7 @@ impl RendererManager {
                 reader_pending,
                 reader_reported_state,
                 reader_progress,
+                reader_frame_pacing,
                 reader_reap_tx,
             );
         });
@@ -1476,12 +1554,15 @@ impl RendererManager {
         self.send_control_to_handle(id, &handle, msg).await
     }
 
-    async fn send_control_to_handle(
+    pub(crate) async fn send_control_to_handle(
         &self,
         id: &str,
         handle: &RendererHandle,
         msg: ControlMsg,
     ) -> Result<()> {
+        if matches!(msg, ControlMsg::Play { .. } | ControlMsg::Pause { .. }) {
+            handle.reset_frame_pacing();
+        }
         let writer = handle.writer.clone();
         let write = tokio::task::spawn_blocking(move || writer.send_blocking(msg, None))
             .await
@@ -1689,6 +1770,10 @@ impl RendererManager {
 
     pub fn subscription_snapshot(&self) -> RendererSubscriptionSnapshot {
         self.subscriptions.snapshot()
+    }
+
+    pub(crate) fn take_media_controls(&self) -> Option<mpsc::Receiver<MediaControlRequest>> {
+        self.media_control_rx.lock().ok()?.take()
     }
 
     pub fn subscribe_subscriptions(&self) -> watch::Receiver<RendererSubscriptionSnapshot> {
@@ -2017,6 +2102,19 @@ impl RendererHandle {
             state.runtime_tags = runtime_tags;
         }
     }
+
+    pub(super) fn test_playback_event(&self, message: EventMsg) {
+        assert!(self
+            .progress
+            .lock()
+            .unwrap()
+            .apply_playback_event(&message, Instant::now()));
+        let _ = self.events.send(RendererEvent {
+            message,
+            pool_generation: None,
+            state_changed_fields: 0,
+        });
+    }
 }
 
 impl RendererHandle {
@@ -2098,6 +2196,7 @@ impl RendererHandle {
             _release_events_tx: release_events_tx,
             release_events_rx: StdMutex::new(Some(release_events_rx)),
             progress: Arc::new(StdMutex::new(RendererProgress::new())),
+            frame_pacing: Arc::new(StdMutex::new(FramePacing::new())),
             published_pool: Arc::new(StdMutex::new(None)),
             sync_fds: Arc::new(StdMutex::new(std::collections::VecDeque::new())),
             latest_frame: Arc::new(StdMutex::new(None)),
@@ -2820,6 +2919,7 @@ mod init_handshake_tests {
             plugin_version: "0.0.0".to_string(),
             plugin_system: false,
             bin: PathBuf::from("/dev/null"),
+            args: Vec::new(),
             types: vec!["scene".to_string()],
             type_labels: Default::default(),
             priority: 100,
@@ -2847,6 +2947,7 @@ mod init_handshake_tests {
             plugin_version: "0.0.0".to_string(),
             plugin_system: false,
             bin: PathBuf::from("/dev/null"),
+            args: Vec::new(),
             types: vec!["video".into()],
             type_labels: Default::default(),
             priority: 100,
@@ -2862,11 +2963,11 @@ mod init_handshake_tests {
     // plus user_properties.
 
     #[test]
-    fn slim_init_carries_extent_and_settings_kv() {
-        // Init carries settings kv verbatim; callers own sourcing them from
-        // the settings store.
+    fn init_advertises_caps_and_preserves_legacy_video_playback() {
         let mut settings_in = HashMap::new();
         settings_in.insert("loop_file".to_string(), "inf".to_string());
+        settings_in.insert("waywallen.caps".to_string(), "injected".to_string());
+        settings_in.insert("waywallen.playback_events".to_string(), "0".to_string());
         let req = SpawnRequest {
             extras: HashMap::new(),
             wp_type: "video".into(),
@@ -2886,12 +2987,59 @@ mod init_handshake_tests {
                 assert_eq!(config.spawn_version, SPAWN_VERSION);
                 assert_eq!(
                     config.settings,
-                    vec![("loop_file".to_string(), "inf".to_string())]
+                    vec![
+                        ("loop_file".to_string(), "inf".to_string()),
+                        (
+                            "waywallen.caps".to_string(),
+                            "playback-events,media-control,mpris-v2".to_string(),
+                        ),
+                        ("waywallen.playback_events".to_string(), "1".to_string()),
+                    ]
                 );
                 assert_eq!(config.user_properties, "");
             }
             other => panic!("expected ControlMsg::Init, got {other:?}"),
         }
+        let scene = SpawnRequest {
+            wp_type: "scene".into(),
+            ..req
+        };
+        let ControlMsg::Init { config } = build_init_msg(&scene, &def_legacy("scene")) else {
+            panic!("expected Init");
+        };
+        assert_eq!(
+            config.settings,
+            vec![
+                ("loop_file".to_string(), "inf".to_string()),
+                (
+                    "waywallen.caps".to_string(),
+                    "media-control,mpris-v2".to_string(),
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn video_playback_requires_capability_and_monotonic_sequence() {
+        let mut progress = RendererProgress::new();
+        let now = Instant::now();
+        let finished = |sequence, terminal| EventMsg::PlaybackFinished { sequence, terminal };
+        assert!(!progress.apply_playback_event(&finished(1, 0), now));
+        assert!(progress.playback.is_none());
+        assert!(progress.apply_playback_event(&EventMsg::PlaybackCapabilities, now));
+        assert!(!progress.apply_playback_event(&finished(0, 0), now));
+        assert!(!progress.apply_playback_event(&finished(2, 2), now));
+        assert_eq!(progress.playback.unwrap().finished_at, None);
+        assert!(progress.apply_playback_event(&finished(2, 0), now));
+        let later = now + Duration::from_secs(1);
+        assert!(!progress.apply_playback_event(&EventMsg::PlaybackCapabilities, later));
+        assert!(!progress.apply_playback_event(&finished(2, 1), later));
+        assert!(!progress.apply_playback_event(&finished(1, 1), later));
+        assert_eq!(progress.playback.unwrap().finished_at, Some(now));
+        assert!(!progress.playback.unwrap().terminal);
+        assert!(progress.apply_playback_event(&finished(3, 1), later));
+        assert_eq!(progress.playback.unwrap().finished_at, Some(later));
+        assert!(progress.playback.unwrap().terminal);
     }
 
     #[tokio::test]
@@ -2930,7 +3078,11 @@ mod init_handshake_tests {
     async fn spawn_reports_early_renderer_exit_without_waiting_for_connect_timeout() {
         let directory = tempfile::tempdir().expect("create renderer directory");
         let renderer = directory.path().join("renderer-exits-127");
-        std::fs::write(&renderer, "#!/bin/sh\nexit 127\n").expect("write renderer script");
+        std::fs::write(
+            &renderer,
+            "#!/bin/sh\n[ \"$1\" = '--renderer' ] && [ \"$2\" = '--ipc' ] || exit 126\nexit 127\n",
+        )
+        .expect("write renderer script");
         let mut permissions = std::fs::metadata(&renderer)
             .expect("read renderer metadata")
             .permissions();
@@ -2939,6 +3091,7 @@ mod init_handshake_tests {
 
         let mut def = def_legacy("early-exit-renderer");
         def.bin = renderer;
+        def.args = vec!["--renderer".into()];
         let mut registry = RendererRegistry::new();
         registry.register(def);
         let manager = RendererManager::new(registry);
@@ -3180,6 +3333,7 @@ mod reuse_tests {
             plugin_version: "0.0.0".to_string(),
             plugin_system: false,
             bin: PathBuf::from("/dev/null"),
+            args: Vec::new(),
             types: vec!["video".into()],
             type_labels: Default::default(),
             priority: 100,
@@ -3268,6 +3422,7 @@ mod reuse_tests {
             _release_events_tx: release_events_tx,
             release_events_rx: StdMutex::new(Some(release_events_rx)),
             progress: Arc::new(StdMutex::new(RendererProgress::new())),
+            frame_pacing: Arc::new(StdMutex::new(FramePacing::new())),
             published_pool: Arc::new(StdMutex::new(None)),
             sync_fds: Arc::new(StdMutex::new(std::collections::VecDeque::new())),
             latest_frame: Arc::new(StdMutex::new(None)),

@@ -144,6 +144,7 @@ impl Router {
                                     .is_none_or(|name| name == slot.name);
                                 let identity_matches = slot.state.is_running()
                                     && inner.table.get_renderer(renderer_id).is_some()
+                                    && slot.wallpaper_id.as_ref() == Some(&request.wallpaper_id)
                                     && slot.spawn_request.wp_type == request.spawn_request.wp_type
                                     && renderer_name_matches
                                     && slot.spawn_request.extras == request.spawn_request.extras
@@ -408,80 +409,57 @@ impl Router {
         })
     }
 
-    pub async fn reusable_renderer_for_target(
+    pub async fn renderer_ids_by_wallpaper(
         self: &Arc<Self>,
-        request: &crate::wallframe::renderer_manager::SpawnRequest,
-        target_ids: &[DisplayId],
-        duplicate_renderer: bool,
-    ) -> Option<RendererId> {
-        let normalized_defaults = crate::catalog::properties::normalize_renderer_user_properties(
-            request.default_user_properties.clone(),
-        );
-        let inner = self.inner.lock().await;
-        let mut ids = inner
-            .renderer_slots
-            .iter()
-            .filter_map(|(renderer_id, slot)| {
-                let renderer_name_matches = request
-                    .renderer_name
-                    .as_deref()
-                    .is_none_or(|name| name == slot.name);
-                let identity_matches = slot.state.is_running()
-                    && inner.table.get_renderer(renderer_id).is_some()
-                    && slot.spawn_request.wp_type == request.wp_type
-                    && renderer_name_matches
-                    && slot.spawn_request.extras == request.extras
-                    && slot.spawn_request.default_user_properties == normalized_defaults;
-                let target_matches = !duplicate_renderer
-                    || inner
-                        .table
-                        .links_for_renderer(renderer_id)
-                        .iter()
-                        .all(|link| target_ids.contains(&link.display_id));
-                (identity_matches && target_matches).then(|| renderer_id.clone())
-            })
-            .collect::<Vec<_>>();
-        ids.sort();
-        ids.into_iter().next()
-    }
-
-    pub async fn renderer_ids_by_resource(self: &Arc<Self>, resource: &str) -> Vec<RendererId> {
+        wallpaper_id: &str,
+    ) -> Vec<RendererId> {
         let inner = self.inner.lock().await;
         let mut ids = inner
             .renderer_slots
             .iter()
             .filter_map(|(id, slot)| {
-                (slot.spawn_request.extras.get("path").map(String::as_str) == Some(resource))
-                    .then(|| id.clone())
+                (slot.wallpaper_id.as_deref() == Some(wallpaper_id)).then(|| id.clone())
             })
             .collect::<Vec<_>>();
         ids.sort();
         ids
     }
 
-    pub async fn update_renderer_assignment_property(
+    pub(crate) async fn update_wallpaper_assignment_properties(
         self: &Arc<Self>,
-        renderer_id: &str,
-        key: &str,
-        value: Option<&str>,
-    ) -> bool {
+        wallpaper_id: &str,
+        changes: &[(String, Option<String>)],
+    ) -> Vec<ActiveRenderer> {
         let mut inner = self.inner.lock().await;
-        let Some(slot) = inner.renderer_slots.get_mut(renderer_id) else {
-            return false;
-        };
-        let key = crate::catalog::properties::canonical_user_property_key(key).to_string();
-        match value {
-            Some(value) => {
-                slot.spawn_request
-                    .user_property_overrides
-                    .insert(key, value.to_string());
+        let mut active = Vec::new();
+        for (id, slot) in &mut inner.renderer_slots {
+            if slot.wallpaper_id.as_deref() != Some(wallpaper_id) {
+                continue;
             }
-            None => {
-                slot.spawn_request.user_property_overrides.remove(&key);
+            let mut changed = false;
+            let overrides = &mut slot.spawn_request.user_property_overrides;
+            for (key, value) in changes {
+                if overrides.get(key) == value.as_ref() {
+                    continue;
+                }
+                if let Some(value) = value {
+                    overrides.insert(key.clone(), value.clone());
+                } else {
+                    overrides.remove(key);
+                }
+                changed = true;
+            }
+            if changed {
+                slot.spec_revision = slot.spec_revision.wrapping_add(1).max(1);
+            }
+            if let RendererLifecycleState::Running { generation, .. } = slot.state {
+                active.push(ActiveRenderer {
+                    renderer_id: id.clone(),
+                    process_generation: generation,
+                });
             }
         }
-        slot.spec_revision = slot.spec_revision.wrapping_add(1).max(1);
-        true
+        active
     }
 
     pub async fn update_renderer_assignment_settings(

@@ -112,15 +112,13 @@ impl PlaylistCursor {
         let idx = match self.mode {
             Mode::Sequential => {
                 let step = delta.rem_euclid(n as i32) as usize;
-                self.pos = (self.pos + step) % n;
-                self.pos
+                (self.pos + step) % n
             }
             Mode::Random => {
                 let mut idx = self.rng_range(n);
                 if n > 1 && Some(&self.items[idx]) == self.current.as_ref() {
                     idx = (idx + 1) % n;
                 }
-                self.pos = idx;
                 idx
             }
             Mode::Shuffle => {
@@ -130,15 +128,20 @@ impl PlaylistCursor {
                 let m = self.order.len();
                 let step = delta.rem_euclid(m as i32) as usize;
                 self.order_pos = (self.order_pos + step) % m;
-                if self.order_pos == 0 {
+                if delta > 0 && self.order_pos == 0 {
                     self.build_order();
                 }
                 self.order[self.order_pos]
             }
         };
+        Some(self.select(idx))
+    }
+
+    fn select(&mut self, idx: usize) -> String {
+        self.pos = idx;
         let id = self.items[idx].clone();
         self.current = Some(id.clone());
-        Some(id)
+        id
     }
 
     pub fn set_current(&mut self, id: &str) -> bool {
@@ -162,26 +165,18 @@ impl PlaylistCursor {
         if self.items.is_empty() {
             return None;
         }
-        let id = match self.mode {
+        let idx = match self.mode {
             Mode::Shuffle => {
                 if self.order.len() != self.items.len() {
                     self.build_order();
                 }
                 self.order_pos = 0;
-                self.items[self.order[0]].clone()
+                self.order[0]
             }
-            Mode::Random => {
-                let idx = self.rng_range(self.items.len());
-                self.pos = idx;
-                self.items[idx].clone()
-            }
-            _ => {
-                self.pos = 0;
-                self.items[0].clone()
-            }
+            Mode::Random => self.rng_range(self.items.len()),
+            Mode::Sequential => 0,
         };
-        self.current = Some(id.clone());
-        Some(id)
+        Some(self.select(idx))
     }
 }
 
@@ -224,6 +219,17 @@ mod tests {
         seen.insert(c.next(1).unwrap());
         seen.insert(c.next(1).unwrap());
         assert_eq!(seen.len(), 3);
+    }
+
+    #[test]
+    fn shuffle_position_matches_item_when_stepping_in_both_directions() {
+        let mut cursor = PlaylistCursor::new(items(), Mode::Shuffle, 42);
+        let first = cursor.first().unwrap();
+        assert_eq!(cursor.items[cursor.pos], first);
+        let second = cursor.next(1).unwrap();
+        assert_eq!(cursor.items[cursor.pos], second);
+        assert_eq!(cursor.next(-1).unwrap(), first);
+        assert_eq!(cursor.items[cursor.pos], first);
     }
 
     #[test]

@@ -2,6 +2,15 @@ use std::future::Future;
 use std::sync::Arc;
 
 use super::DaemonContext;
+use crate::probe::media::ProbeService;
+
+pub(super) fn ui_command(ui: &std::path::Path, probe: &ProbeService) -> std::process::Command {
+    let mut command = std::process::Command::new(ui);
+    if let Some(path) = probe.selected_tool() {
+        command.env("WAYWALLEN_PROBE_BIN", path);
+    }
+    command
+}
 
 /// Spawn the `waywallen-ui` subprocess and reap it asynchronously.
 /// The UI reads the WS port from the Daemon1 DBus interface.
@@ -11,7 +20,7 @@ pub(crate) fn spawn_ui(state: &DaemonContext) -> bool {
 
 /// Raise an existing UI if present, otherwise spawn one.
 /// Uses a pending SNI xdg-activation token when the tray host provided one
-/// (Wayland). On X11 the token is empty and Raise still restores via Qt.
+/// On X11 the token is empty and the UI restores its window directly.
 pub(crate) async fn open_or_raise_ui(state: &DaemonContext) -> bool {
     let token = state
         .xdg_activation_token
@@ -49,7 +58,7 @@ fn spawn_ui_with_token(state: &DaemonContext, token: &str) -> bool {
         None => return false,
     };
     log::info!("launching ui: {}", ui_bin.display());
-    let mut cmd = tokio::process::Command::new(&ui_bin);
+    let mut cmd = tokio::process::Command::from(ui_command(&ui_bin, &state.probe));
     if !token.is_empty() {
         cmd.env("XDG_ACTIVATION_TOKEN", token);
     }
@@ -157,10 +166,21 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::wait_for_ui;
+    use super::{ui_command, wait_for_ui, ProbeService};
+    use std::ffi::OsStr;
     use std::process::Stdio;
     use std::time::Duration;
     use tokio::process::Command;
+
+    #[test]
+    fn ui_inherits_explicit_probe_path() {
+        let path = "/local build/waywallen-probe";
+        let probe = ProbeService::with_tool(Some(path.into()));
+        let command = ui_command("waywallen-ui".as_ref(), &probe);
+        assert!(command
+            .get_envs()
+            .any(|(key, value)| key == "WAYWALLEN_PROBE_BIN" && value == Some(OsStr::new(path))));
+    }
 
     async fn assert_reaped(child: tokio::process::Child) {
         let pid = child.id().unwrap() as libc::pid_t;

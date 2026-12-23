@@ -889,7 +889,8 @@ fn pointer_values_valid(values: &[f32], modifiers: u32) -> bool {
     values.iter().all(|value| value.is_finite()) && modifiers & !0x0f == 0
 }
 
-const DISPLAY_UPDATE_HINT: &str = "You may need to update waywallen-display.";
+const DISPLAY_UPDATE_HINT: &str =
+    "Update waywallen-display, or if it is already up to date, restart your desktop shell (or log out and in).";
 
 fn report_connection_failure(
     events_tx: &tokio::sync::broadcast::Sender<GlobalEvent>,

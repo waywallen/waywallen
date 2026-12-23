@@ -6,6 +6,7 @@ pub(super) fn run_reader(
     read_stream: StdUnixStream,
     writer: RendererWriter,
     subscriptions: Arc<RendererSubscriptionRegistry>,
+    media_controls: mpsc::Sender<MediaControlRequest>,
     events: broadcast::Sender<RendererEvent>,
     published_pool: Arc<StdMutex<Option<Arc<PublishedPool>>>>,
     sync_fds: Arc<StdMutex<std::collections::VecDeque<(u64, OwnedFd)>>>,
@@ -16,6 +17,7 @@ pub(super) fn run_reader(
     pending_configure: Arc<StdMutex<Option<u32>>>,
     reported_state: Arc<StdMutex<RendererReportedState>>,
     progress: Arc<StdMutex<RendererProgress>>,
+    frame_pacing: Arc<StdMutex<FramePacing>>,
     reap_tx: tokio::sync::mpsc::UnboundedSender<(RendererId, RendererProcessGeneration)>,
 ) {
     // Any reader exit enqueues renderer eviction so stale ids do not remain
@@ -35,8 +37,31 @@ pub(super) fn run_reader(
             }
         };
         let (msg, fds) = received;
+        if let EventMsg::MediaControl { action } = msg {
+            // Never block frame delivery on a slow or unavailable session bus.
+            let _ = media_controls.try_send(MediaControlRequest {
+                renderer_id: id.clone(),
+                process_generation,
+                action,
+                received_at: Instant::now(),
+            });
+            continue;
+        }
         let mut event_pool_generation = None;
         let mut state_changed_fields = 0;
+
+        if matches!(
+            msg,
+            EventMsg::PlaybackCapabilities | EventMsg::PlaybackFinished { .. }
+        ) {
+            let received_at = Instant::now();
+            if !progress
+                .lock()
+                .is_ok_and(|mut state| state.apply_playback_event(&msg, received_at))
+            {
+                continue;
+            }
+        }
 
         if let EventMsg::SetEventSubscriptions { ref subscription } = msg {
             let applied = subscriptions.prepare(&id, subscription.revision, &subscription.kinds);
@@ -127,6 +152,11 @@ pub(super) fn run_reader(
                     state.first_frame_at = None;
                     state.last_frame_at = None;
                 }
+                // A new pool starts a new playback run; keep its cadence
+                // samples separate from the previous wallpaper's.
+                if let Ok(mut pacing) = frame_pacing.lock() {
+                    pacing.reset();
+                }
                 // A rebind retires acquire fences from the previous
                 // buffer_generation.
                 if let Ok(mut guard) = sync_fds.lock() {
@@ -150,6 +180,9 @@ pub(super) fn run_reader(
                 }
             }
         } else if let EventMsg::FrameReady { ref frame } = msg {
+            if let Ok(mut pacing) = frame_pacing.lock() {
+                pacing.record(Instant::now());
+            }
             // frame_ready always carries exactly one sync_fd: the codec
             // enforced expected_fds() == 1 before handing us `fds`.
             let mut taken = fds;

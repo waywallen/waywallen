@@ -1,0 +1,16 @@
+module = "waywallen.vui_ui:icons"
+namespace = "waywallen::vui_ui::icons"
+family = "rounded"
+icons = [
+  "add", "add_box", "arrow_back", "arrow_downward", "arrow_drop_down", "arrow_upward", "casino", "check", "chevron_right", "clear_all", "close",
+  "content_copy", "dashboard", "delete", "delete_forever", "download", "edit", "edit_note", "exit_to_app",
+  "expand_less", "expand_more", "explore", "extension", "filter_alt", "filter_plus", "folder", "folder_open", "hard_drive", "image_search",
+  "info", "lock", "lock_open", "manage_accounts", "menu", "menu_open", "monitor", "monitor_heart",
+  "more_vert", "open_in_new", "pause", "person", "play_arrow", "playlist_add", "playlist_play", "receipt_long",
+  "refresh", "repeat", "restart_alt", "save", "schedule", "settings", "settings_backup_restore", "shuffle", "skip_next", "skip_previous", "stop", "sync",
+  "tune", "unsubscribe", "update", "visibility", "visibility_off", "wallpaper", "warning", "web", "widgets",
+]
+filled = [
+  "explore", "filter_alt", "hard_drive", "monitor", "monitor_heart", "pause", "play_arrow",
+  "playlist_play", "refresh", "skip_next", "skip_previous", "tune", "wallpaper",
+]

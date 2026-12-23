@@ -134,14 +134,15 @@ async fn step_shuffle(
         .ok_or_else(|| Error::FailedPrecondition("queue is empty".into()))
 }
 
-/// Set the rotation mode on the active playlist and persist it to settings.
+/// Set the rotation mode on the global queue and persist it to settings.
 pub async fn set_mode(app: &Arc<DaemonContext>, mode: Mode) {
     app.queue.lock().await.set_mode(mode);
     app.settings.update(|s| {
         s.global.queue_mode = mode.as_str().to_owned();
     });
     crate::system::dbus::notify_queue_mode_changed(app).await;
-    crate::system::tray::dbusmenu::notify_menu_changed(app).await;
+    app.events
+        .publish(crate::events::GlobalEvent::SettingsChanged);
 }
 
 /// Set the auto-rotation interval in seconds; `0` disables rotation.
@@ -152,7 +153,8 @@ pub async fn set_rotation_interval(app: &Arc<DaemonContext>, secs: u32) {
         s.global.rotation_secs = secs;
     });
     crate::system::dbus::notify_rotation_secs_changed(app).await;
-    crate::system::tray::dbusmenu::notify_menu_changed(app).await;
+    app.events
+        .publish(crate::events::GlobalEvent::SettingsChanged);
 }
 
 /// Convenience: flip shuffle on/off without exposing the [`Mode`]

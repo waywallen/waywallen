@@ -1,0 +1,46 @@
+{
+  "@@locale": "de",
+  "presets": "Presets",
+  "loading": "Loading presets…",
+  "retry": "Retry loading presets",
+  "menu_save": "Save current settings…",
+  "menu_manage": "Manage presets…",
+  "failed": "Preset operation failed",
+  "applied": "Preset applied",
+  "applied_renderer_failed": "Preset applied, but the running renderer could not be updated",
+  "save": "Save preset",
+  "apply": "Apply preset",
+  "update": "Update preset",
+  "rename": "Rename preset",
+  "remove": "Delete preset",
+  "manage": "Manage presets",
+  "update_current": "Update from current values",
+  "preset_name": "Preset name",
+  "refresh": "Refresh properties",
+  "close": "Close",
+  "cancel": "Cancel",
+  "confirm_apply": "Apply \"{name}\" and replace current settings not saved in a preset?",
+  "@confirm_apply": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "confirm_update": "Replace the saved values in \"{name}\" with the current property values?",
+  "@confirm_update": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "confirm_remove": "Delete preset \"{name}\"?",
+  "@confirm_remove": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
+}

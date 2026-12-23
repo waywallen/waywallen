@@ -1,0 +1,105 @@
+{
+  "@@locale": "fr",
+  "status": "État",
+  "plugins": "Greffons",
+  "settings": "Paramètres",
+  "about": "À propos",
+  "logs": "Journaux",
+  "exit": "Quitter",
+  "failed_to_stop_daemon": "Échec de l'arrêt du démon",
+  "unknown": "inconnu",
+  "healthy": "opérationnel",
+  "starting": "démarrage",
+  "playing": "lecture",
+  "paused": "en pause",
+  "muted": "son coupé",
+  "stopping": "arrêt",
+  "stopped": "arrêté",
+  "killed": "tué",
+  "failed": "échec",
+  "kill_renderer": "Tuer le moteur de rendu ?",
+  "kill_message": "Arrêter le processus du moteur de rendu\n« {renderer} » ?\nL'état d'image non enregistré risque d'être perdu.",
+  "@kill_message": {
+    "placeholders": {
+      "renderer": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon": "Démon",
+  "service": "Service :",
+  "state": "État :",
+  "renderers": "Moteurs de rendu",
+  "mute_all": "Tout couper",
+  "pause_all": "Tout mettre en pause",
+  "stop_all": "Tout arrêter",
+  "no_renderers": "Aucun moteur de rendu",
+  "keep": "conserver",
+  "components": "Composants",
+  "supported_types": "Types pris en charge : {types}",
+  "@supported_types": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "no_components": "Aucun composant",
+  "daemon_log": "Journal du démon",
+  "refresh": "Actualiser",
+  "copy": "Copier",
+  "copied_to_clipboard": "Copié dans le presse-papiers",
+  "the_log_is_empty": "Le journal est vide.",
+  "loading": "Chargement",
+  "waiting": "En attente",
+  "hang": "Blocage",
+  "issue": "Problème",
+  "waiting_for_the_first_frame": "En attente de la première image",
+  "waiting_for_a_display_to_release_a_frame": "En attente qu'un écran libère une image",
+  "renderer_stopped_producing_frames": "Le moteur de rendu ne produit plus d'images",
+  "display_release_state_could_not_be_recovered": "Impossible de récupérer l'état de libération de l'écran",
+  "runtime_detail": "Problème d'exécution : {reason}",
+  "@runtime_detail": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "runtime_issue": "Problème d'exécution",
+  "related_display": "\nÉcran concerné : n°{display}",
+  "@related_display": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_driver": "Pilote : {driver}",
+  "@gpu_driver": {
+    "placeholders": {
+      "driver": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_pci": "PCI : {pci}",
+  "@gpu_pci": {
+    "placeholders": {
+      "pci": {
+        "type": "String"
+      }
+    }
+  },
+  "gpu_node": "Nœud de rendu : {node}",
+  "@gpu_node": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
+  "cancel": "Annuler",
+  "close": "Fermer",
+  "ok": "OK"
+}

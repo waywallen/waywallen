@@ -10,10 +10,15 @@ pub(crate) mod mpris;
 pub(crate) mod notifications;
 pub(crate) mod power;
 pub(crate) mod session;
+pub(crate) mod trash;
 pub(crate) mod tray;
 pub(crate) mod wallpaper;
 
 pub use gpu::{format_drm_dev, parse_drm_dev, GpuInfo, GPU_DRM_DEV_KEY, RENDER_NODE_KEY};
+
+fn is_flatpak() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some_and(|id| !id.is_empty())
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct SystemInfo {

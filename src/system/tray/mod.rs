@@ -1,6 +1,7 @@
 pub mod dbusmenu;
 mod i18n;
 mod sni;
+mod translations;
 
 use std::sync::Arc;
 
@@ -67,7 +68,7 @@ pub async fn set_language(app: &Arc<DaemonContext>, language: &str) {
     if !i18n::set_language(language) {
         return;
     }
-    dbusmenu::notify_language_changed(app).await;
+    dbusmenu::notify_menu_changed(app).await;
     sni::notify_tool_tip_changed(app).await;
 }
 

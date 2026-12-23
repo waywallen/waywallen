@@ -1,0 +1,174 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.pixiv 0.1.0\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage-Team: French\nLast-Translator: Waywallen contributors\nPO-Revision-Date: 2026-12-07 00:00+0000\n"
+
+#: pixiv/discover.lua:36
+msgid "AI daily"
+msgstr "IA du jour"
+
+#: pixiv/map.lua:26
+msgid "AI-generated"
+msgstr "Généré par IA"
+
+#: pixiv/discover.lua:44
+msgid "Bookmarks"
+msgstr "Favoris"
+
+#: main.lua:21
+msgid "Complete sign-in in the browser window. If unavailable, use session ID sign-in."
+msgstr "Terminez la connexion dans la fenêtre du navigateur. Si ce n'est pas possible, connectez-vous avec l'identifiant de session."
+
+#: pixiv/browser.lua:17
+msgid "Complete sign-in in the browser window. The window will close when authorization finishes."
+msgstr "Terminez la connexion dans la fenêtre du navigateur. La fenêtre se fermera une fois l'autorisation terminée."
+
+#: pixiv/discover.lua:10
+msgid "Content rating"
+msgstr "Classification par âge"
+
+#: main.lua:34
+msgid "Copy the PHPSESSID value from a signed-in browser session."
+msgstr "Copiez la valeur PHPSESSID depuis un navigateur connecté à Pixiv."
+
+#: pixiv/session.lua:142
+msgid "Could not refresh the Pixiv session"
+msgstr "Impossible d'actualiser la session Pixiv"
+
+#: pixiv/session.lua:143
+msgid "Could not refresh the Pixiv session. Try again later or log in again."
+msgstr "Impossible d'actualiser la session Pixiv. Réessayez plus tard ou reconnectez-vous."
+
+#: pixiv/discover.lua:29
+msgid "Daily"
+msgstr "Du jour"
+
+#: pixiv/map.lua:122
+msgid "Download page"
+msgstr "Page téléchargée"
+
+#: main.lua:31
+msgid "Enter only the PHPSESSID in browser dev storage tab."
+msgstr "Saisissez uniquement la valeur PHPSESSID de l'onglet Stockage des outils de développement du navigateur."
+
+#: pixiv/discover.lua:12
+msgid "Everyone"
+msgstr "Tous publics"
+
+#: pixiv/map.lua:27
+msgid "Image count"
+msgstr "Nombre d'images"
+
+#: main.lua:20 main.lua:23 pixiv/browser.lua:16
+msgid "Log in to Pixiv"
+msgstr "Se connecter à Pixiv"
+
+#: main.lua:22
+msgid "Log in to Pixiv."
+msgstr "Connectez-vous à Pixiv."
+
+#: main.lua:30
+msgid "Log in with session ID"
+msgstr "Se connecter avec l'identifiant de session"
+
+#: main.lua:36
+msgid "Log out"
+msgstr "Se déconnecter"
+
+#: pixiv/discover.lua:35
+msgid "Monthly"
+msgstr "Du mois"
+
+#: pixiv/session.lua:161 pixiv/session.lua:54 pixiv/session.lua:9
+msgid "Not signed in"
+msgstr "Non connecté"
+
+#: pixiv/discover.lua:32
+msgid "Original"
+msgstr "Originales"
+
+#: pixiv/map.lua:117
+msgid "Pages"
+msgstr "Pages"
+
+#: main.lua:7
+msgid "Pixiv account"
+msgstr "Compte Pixiv"
+
+#: pixiv/browser.lua:36
+msgid "Pixiv did not return an authorization code. Start again."
+msgstr "Pixiv n'a pas renvoyé de code d'autorisation. Recommencez."
+
+#: pixiv/browser.lua:42
+msgid "Pixiv sign-in failed. Please try again."
+msgstr "Échec de la connexion à Pixiv. Veuillez réessayer."
+
+#: pixiv/discover.lua:30
+msgid "Popular among men"
+msgstr "Populaire auprès des hommes"
+
+#: pixiv/discover.lua:31
+msgid "Popular among women"
+msgstr "Populaire auprès des femmes"
+
+#: pixiv/discover.lua:13
+msgid "Potentially sensitive"
+msgstr "Potentiellement sensible"
+
+#: pixiv/discover.lua:47
+msgid "Private"
+msgstr "Privés"
+
+#: pixiv/discover.lua:46
+msgid "Public"
+msgstr "Publics"
+
+#: pixiv/discover.lua:37
+msgid "R-18 AI daily"
+msgstr "R-18 IA du jour"
+
+#: pixiv/discover.lua:38
+msgid "R-18 daily"
+msgstr "R-18 du jour"
+
+#: pixiv/discover.lua:39
+msgid "R-18 weekly"
+msgstr "R-18 de la semaine"
+
+#: pixiv/discover.lua:40
+msgid "R-18G weekly"
+msgstr "R-18G de la semaine"
+
+#: pixiv/discover.lua:27
+msgid "Ranking"
+msgstr "Classement"
+
+#: pixiv/discover.lua:25
+msgid "Recommended"
+msgstr "Recommandés"
+
+#: pixiv/discover.lua:33
+msgid "Rookie"
+msgstr "Nouveaux talents"
+
+#: main.lua:33
+msgid "Session ID"
+msgstr "Identifiant de session"
+
+#: pixiv/session.lua:125
+msgid "Session expired"
+msgstr "Session expirée"
+
+#: pixiv/discover.lua:19 pixiv/discover.lua:20
+msgid "Show AI-generated works"
+msgstr "Afficher les œuvres générées par IA"
+
+#: main.lua:14
+msgid "Status"
+msgstr "État"
+
+#: pixiv/browser.lua:24
+msgid "This Pixiv sign-in is no longer active. Start again."
+msgstr "Cette connexion à Pixiv n'est plus active. Recommencez."
+
+#: pixiv/discover.lua:34
+msgid "Weekly"
+msgstr "De la semaine"

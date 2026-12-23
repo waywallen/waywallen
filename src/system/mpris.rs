@@ -15,7 +15,7 @@ use zbus::fdo::{DBusProxy, PropertiesProxy};
 use zbus::zvariant::OwnedValue;
 
 use crate::tasks::TaskKind;
-use crate::wallframe::ipc::proto::MprisTimeline;
+use crate::wallframe::ipc::proto::{MediaControl, MprisTimeline};
 use crate::wallframe::renderer_manager::{
     MprisSnapshot, RendererEventKind, RendererId, RendererSubscriptionSnapshot,
 };
@@ -67,6 +67,8 @@ impl TimelineAnchor {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 struct PlayerSnapshot {
+    owner: String,
+    controls: PlayerControls,
     media: MprisSnapshot,
     timeline: Option<TimelineAnchor>,
     track_id: String,
@@ -85,12 +87,37 @@ impl PlayerSnapshot {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+struct PlayerControls {
+    can_control: bool,
+    can_pause: bool,
+    can_go_previous: bool,
+    can_go_next: bool,
+}
+
+impl PlayerControls {
+    fn method(&self, action: MediaControl) -> Option<&'static str> {
+        if !self.can_control {
+            return None;
+        }
+        match action {
+            MediaControl::PlayPause if self.can_pause => Some("PlayPause"),
+            MediaControl::Previous if self.can_go_previous => Some("Previous"),
+            MediaControl::Next if self.can_go_next => Some("Next"),
+            _ => None,
+        }
+    }
+}
+
 enum PlayerMsg {
     Snapshot {
         name: String,
         snapshot: PlayerSnapshot,
     },
-    Gone(String),
+    Gone {
+        name: String,
+        owner: String,
+    },
     ArtReady {
         key: String,
         request_id: u64,
@@ -99,6 +126,7 @@ enum PlayerMsg {
 }
 
 struct PlayerTask {
+    owner: String,
     handle: JoinHandle<()>,
 }
 
@@ -320,12 +348,16 @@ async fn run(app: Arc<DaemonContext>) -> Result<()> {
         }
     };
 
+    let Some(mut controls) = app.renderer_manager.take_media_controls() else {
+        return Err(anyhow!("MPRIS control receiver already taken"));
+    };
+    let mut control_calls = tokio::task::JoinSet::new();
     let (tx, mut rx) = mpsc::channel::<PlayerMsg>(64);
     let mut shutdown = app.shutdown_subscribe();
     let mut subscriptions = app.renderer_manager.subscribe_subscriptions();
     let mut tasks: BTreeMap<String, PlayerTask> = BTreeMap::new();
     let mut players: BTreeMap<String, PlayerSnapshot> = BTreeMap::new();
-    let mut current = PlayerSnapshot::default();
+    let mut current = SelectedPlayer::new();
     let mut art_cache = ArtCache::new(crate::settings::mpris_art_cache_dir()).await;
     let mut known_subscribers = BTreeMap::new();
     let mut discovered = 0usize;
@@ -335,11 +367,15 @@ async fn run(app: Arc<DaemonContext>) -> Result<()> {
             for name in names {
                 let name = name.as_str().to_string();
                 if is_mpris_name(&name) {
+                    let Ok(owner) = dbus.get_name_owner(name.as_str().try_into()?).await else {
+                        continue;
+                    };
                     discovered += 1;
                     spawn_player_watch(
                         &mut tasks,
                         conn.clone(),
                         name,
+                        owner.to_string(),
                         tx.clone(),
                         app.shutdown_subscribe(),
                     );
@@ -359,7 +395,7 @@ async fn run(app: Arc<DaemonContext>) -> Result<()> {
         publish_to_renderers(
             &app,
             &mut art_cache,
-            &current,
+            &current.snapshot,
             &initial_targets,
             "subscription",
             &tx,
@@ -374,15 +410,39 @@ async fn run(app: Arc<DaemonContext>) -> Result<()> {
                     break;
                 }
             }
+            _ = control_calls.join_next(), if !control_calls.is_empty() => {}
+            Some(request) = controls.recv(), if control_calls.is_empty() => {
+                let Some(method) = current.control_method(request.action, request.received_at) else {
+                    continue;
+                };
+                let owner = current.snapshot.owner.clone();
+                let manager = app.renderer_manager.clone();
+                let connection = conn.clone();
+                control_calls.spawn(async move {
+                    let Some(handle) = manager.get(&request.renderer_id).await else { return };
+                    if handle.process_generation != request.process_generation {
+                        return;
+                    }
+                    if let Err(error) = send_media_control(&connection, &owner, method).await {
+                        log::debug!("MPRIS {method} on {owner} failed: {error:#}");
+                    }
+                });
+            }
             msg = rx.recv() => {
                 let Some(msg) = msg else { break; };
                 let mut refresh_art = false;
                 match msg {
                     PlayerMsg::Snapshot { name, snapshot } => {
+                        if !tasks.get(&name).is_some_and(|task| task.owner == snapshot.owner) {
+                            continue;
+                        }
                         log::trace!("snapshot from {name}: {}", snapshot_debug(&snapshot.media));
                         players.insert(name, snapshot);
                     }
-                    PlayerMsg::Gone(name) => {
+                    PlayerMsg::Gone { name, owner } => {
+                        if !tasks.get(&name).is_some_and(|task| task.owner == owner) {
+                            continue;
+                        }
                         log::debug!("player gone: {name}");
                         players.remove(&name);
                         if let Some(task) = tasks.remove(&name) {
@@ -395,19 +455,17 @@ async fn run(app: Arc<DaemonContext>) -> Result<()> {
                         success,
                     } => {
                         let accepted = art_cache.finished(&key, request_id, success);
-                        let completed_current = is_cacheable_art_uri(&current.media.art_url)
-                            && art_key(&current.media.art_url) == key;
+                        let completed_current = is_cacheable_art_uri(&current.snapshot.media.art_url)
+                            && art_key(&current.snapshot.media.art_url) == key;
                         refresh_art = accepted && (success || !completed_current);
                     }
                 }
-                let next = choose_snapshot(&players);
-                if next != current || (refresh_art && !known_subscribers.is_empty()) {
-                    current = next;
+                if current.select(&players) || (refresh_art && !known_subscribers.is_empty()) {
                     publish_current_snapshot(
                         &app,
                         &mut subscriptions,
                         &mut known_subscribers,
-                        &current,
+                        &current.snapshot,
                         &mut art_cache,
                         &tx,
                     ).await;
@@ -421,33 +479,33 @@ async fn run(app: Arc<DaemonContext>) -> Result<()> {
                         if !is_mpris_name(&name) {
                             continue;
                         }
-                        let appeared = args.new_owner.as_ref().is_some();
-                        log::debug!("NameOwnerChanged name={name} appeared={appeared}");
-                        if appeared {
+                        let owner = args.new_owner.as_ref().map(|owner| owner.to_string());
+                        if tasks.get(&name).map(|t| &t.owner) == owner.as_ref() {
+                            continue;
+                        }
+                        if let Some(task) = tasks.remove(&name) {
+                            stop_player_task(task).await;
+                        }
+                        players.remove(&name);
+                        if let Some(owner) = owner {
                             spawn_player_watch(
                                 &mut tasks,
                                 conn.clone(),
                                 name,
+                                owner,
                                 tx.clone(),
                                 app.shutdown_subscribe(),
                             );
-                        } else {
-                            players.remove(&name);
-                            if let Some(task) = tasks.remove(&name) {
-                                stop_player_task(task).await;
-                            }
-                            let next = choose_snapshot(&players);
-                            if next != current {
-                                current = next;
-                                publish_current_snapshot(
-                                    &app,
-                                    &mut subscriptions,
-                                    &mut known_subscribers,
-                                    &current,
-                                    &mut art_cache,
-                                    &tx,
-                                ).await;
-                            }
+                        }
+                        if current.select(&players) {
+                            publish_current_snapshot(
+                                &app,
+                                &mut subscriptions,
+                                &mut known_subscribers,
+                                &current.snapshot,
+                                &mut art_cache,
+                                &tx,
+                            ).await;
                         }
                     }
                     Err(e) => log::warn!("bad NameOwnerChanged signal: {e}"),
@@ -464,7 +522,7 @@ async fn run(app: Arc<DaemonContext>) -> Result<()> {
                 let targets = updated_subscribers(&known_subscribers, &next_subscribers);
                 known_subscribers = next_subscribers;
                 if !targets.is_empty() {
-                    publish_to_renderers(&app, &mut art_cache, &current, &targets, "subscription", &tx).await;
+                    publish_to_renderers(&app, &mut art_cache, &current.snapshot, &targets, "subscription", &tx).await;
                 }
             }
         }
@@ -481,10 +539,24 @@ async fn stop_player_task(task: PlayerTask) {
     let _ = task.handle.await;
 }
 
+async fn send_media_control(conn: &zbus::Connection, owner: &str, method: &str) -> Result<()> {
+    // Address the unique owner so a restart cannot redirect a queued action.
+    let call = conn.call_method(
+        Some(owner),
+        MPRIS_PATH,
+        Some(MPRIS_PLAYER_IFACE),
+        method,
+        &(),
+    );
+    tokio::time::timeout(Duration::from_secs(1), call).await??;
+    Ok(())
+}
+
 fn spawn_player_watch(
     tasks: &mut BTreeMap<String, PlayerTask>,
     conn: zbus::Connection,
     name: String,
+    owner: String,
     tx: mpsc::Sender<PlayerMsg>,
     shutdown: watch::Receiver<bool>,
 ) {
@@ -494,23 +566,30 @@ fn spawn_player_watch(
     }
     log::debug!("spawning player watch for {name}");
     let task_name = name.clone();
+    let task_owner = owner.clone();
     let handle = tokio::spawn(async move {
-        watch_player(conn, task_name, tx, shutdown).await;
+        watch_player(conn, &task_name, &task_owner, &tx, shutdown).await;
+        let _ = tx
+            .send(PlayerMsg::Gone {
+                name: task_name,
+                owner: task_owner,
+            })
+            .await;
     });
-    tasks.insert(name, PlayerTask { handle });
+    tasks.insert(name, PlayerTask { owner, handle });
 }
 
 async fn watch_player(
     conn: zbus::Connection,
-    name: String,
-    tx: mpsc::Sender<PlayerMsg>,
+    name: &str,
+    owner: &str,
+    tx: &mpsc::Sender<PlayerMsg>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let props_builder = match PropertiesProxy::builder(&conn).destination(name.as_str()) {
+    let props_builder = match PropertiesProxy::builder(&conn).destination(owner) {
         Ok(builder) => builder,
         Err(e) => {
             log::warn!("properties proxy destination failed for {name}: {e}");
-            let _ = tx.send(PlayerMsg::Gone(name)).await;
             return;
         }
     };
@@ -518,7 +597,6 @@ async fn watch_player(
         Ok(builder) => builder,
         Err(e) => {
             log::warn!("properties proxy path failed for {name}: {e}");
-            let _ = tx.send(PlayerMsg::Gone(name)).await;
             return;
         }
     };
@@ -530,7 +608,6 @@ async fn watch_player(
         Ok(proxy) => proxy,
         Err(e) => {
             log::warn!("properties proxy unavailable for {name}: {e}");
-            let _ = tx.send(PlayerMsg::Gone(name)).await;
             return;
         }
     };
@@ -538,13 +615,12 @@ async fn watch_player(
         Ok(stream) => stream,
         Err(e) => {
             log::warn!("PropertiesChanged subscription failed for {name}: {e}");
-            let _ = tx.send(PlayerMsg::Gone(name)).await;
             return;
         }
     };
 
     let player: zbus::Proxy<'_> = match zbus::proxy::Builder::new(&conn)
-        .destination(name.as_str())
+        .destination(owner)
         .and_then(|builder| builder.path(MPRIS_PATH))
         .and_then(|builder| builder.interface(MPRIS_PLAYER_IFACE))
     {
@@ -585,7 +661,7 @@ async fn watch_player(
             last_snapshot = Some(snapshot.clone());
             let _ = tx
                 .send(PlayerMsg::Snapshot {
-                    name: name.clone(),
+                    name: name.to_owned(),
                     snapshot,
                 })
                 .await;
@@ -628,7 +704,7 @@ async fn watch_player(
                         );
                         last_snapshot = Some(snapshot.clone());
                         let _ = tx.send(PlayerMsg::Snapshot {
-                            name: name.clone(),
+                            name: name.to_owned(),
                             snapshot,
                         }).await;
                     }
@@ -651,7 +727,7 @@ async fn watch_player(
                     Ok(snapshot) => {
                         last_snapshot = Some(snapshot.clone());
                         let _ = tx.send(PlayerMsg::Snapshot {
-                            name: name.clone(),
+                            name: name.to_owned(),
                             snapshot,
                         }).await;
                     }
@@ -675,14 +751,32 @@ async fn read_player_snapshot(
         .get_all(Some(MPRIS_PLAYER_IFACE.try_into()?).into())
         .await
         .context("read player properties")?;
-    player_snapshot_from_properties(properties, previous, seek, last_art_url, previous_art_url)
+    player_snapshot_from_properties(
+        props.inner().destination().as_str(),
+        properties,
+        previous,
+        seek,
+        last_art_url,
+        previous_art_url,
+    )
 }
 
 fn player_snapshot_property(name: &str) -> bool {
-    matches!(name, "PlaybackStatus" | "Metadata" | "Rate" | "Position")
+    matches!(
+        name,
+        "PlaybackStatus"
+            | "Metadata"
+            | "Rate"
+            | "Position"
+            | "CanControl"
+            | "CanPause"
+            | "CanGoNext"
+            | "CanGoPrevious"
+    )
 }
 
 fn player_snapshot_from_properties(
+    owner: &str,
     mut properties: HashMap<String, OwnedValue>,
     previous: Option<&PlayerSnapshot>,
     seek: Option<(i64, Instant)>,
@@ -755,7 +849,20 @@ fn player_snapshot_from_properties(
         *last_art_url = art_url.clone();
     }
 
+    let capability = |key: &str| {
+        properties
+            .get(key)
+            .and_then(|v| bool::try_from(v).ok())
+            .unwrap_or(false)
+    };
     Ok(PlayerSnapshot {
+        owner: owner.to_owned(),
+        controls: PlayerControls {
+            can_control: capability("CanControl"),
+            can_pause: capability("CanPause"),
+            can_go_previous: capability("CanGoPrevious"),
+            can_go_next: capability("CanGoNext"),
+        },
         timeline,
         track_id,
         media: MprisSnapshot {
@@ -770,14 +877,48 @@ fn player_snapshot_from_properties(
     })
 }
 
-fn choose_snapshot(players: &BTreeMap<String, PlayerSnapshot>) -> PlayerSnapshot {
-    players
-        .values()
-        .find(|s| s.media.state == STATE_PLAYING)
-        .or_else(|| players.values().find(|s| snapshot_has_media(&s.media)))
-        .or_else(|| players.values().next())
-        .cloned()
-        .unwrap_or_default()
+struct SelectedPlayer {
+    snapshot: PlayerSnapshot,
+    since: std::time::Instant,
+}
+
+impl SelectedPlayer {
+    fn new() -> Self {
+        Self {
+            snapshot: PlayerSnapshot::default(),
+            since: std::time::Instant::now(),
+        }
+    }
+
+    fn select(&mut self, players: &BTreeMap<String, PlayerSnapshot>) -> bool {
+        let next = players
+            .values()
+            .find(|s| s.media.state == STATE_PLAYING)
+            .or_else(|| players.values().find(|s| snapshot_has_media(&s.media)))
+            .or_else(|| players.values().next())
+            .cloned()
+            .unwrap_or_default();
+        if self.snapshot == next {
+            return false;
+        }
+        if self.snapshot.owner != next.owner {
+            self.since = std::time::Instant::now();
+        }
+        self.snapshot = next;
+        true
+    }
+
+    fn control_method(
+        &self,
+        action: MediaControl,
+        received_at: std::time::Instant,
+    ) -> Option<&'static str> {
+        // Never retarget a request queued behind another player's call.
+        if received_at < self.since || received_at.elapsed() > Duration::from_secs(1) {
+            return None;
+        }
+        self.snapshot.controls.method(action)
+    }
 }
 
 fn snapshot_has_media(s: &MprisSnapshot) -> bool {
@@ -1334,7 +1475,156 @@ mod tests {
                 ..PlayerSnapshot::default()
             },
         );
-        assert_eq!(choose_snapshot(&players).media.title, "Playing");
+        let mut selected = SelectedPlayer::new();
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Playing");
+        players.clear();
+        assert!(selected.select(&players));
+        assert_eq!(
+            selected.control_method(MediaControl::Next, std::time::Instant::now()),
+            None
+        );
+    }
+
+    #[test]
+    fn media_control_cannot_follow_a_replaced_owner() {
+        let mut selected = SelectedPlayer::new();
+        let mut player = PlayerSnapshot::default();
+        player.controls.can_control = true;
+        player.controls.can_go_next = true;
+        player.owner = ":1.10".into();
+        let mut players = BTreeMap::from([("same-player".to_owned(), player)]);
+        assert!(selected.select(&players));
+        assert_eq!(
+            selected.control_method(MediaControl::Next, selected.since),
+            Some("Next")
+        );
+        selected.since -= Duration::from_millis(1);
+        let old_request = selected.since;
+        players.get_mut("same-player").unwrap().owner = ":1.11".into();
+        assert!(selected.select(&players));
+        assert_eq!(
+            selected.control_method(MediaControl::Next, old_request),
+            None
+        );
+        assert_eq!(
+            selected.control_method(MediaControl::Next, selected.since),
+            Some("Next")
+        );
+    }
+
+    #[test]
+    fn media_control_requires_action_capability() {
+        let mut controls = PlayerControls::default();
+        controls.can_pause = true;
+        assert_eq!(controls.method(MediaControl::PlayPause), None);
+        controls.can_control = true;
+        assert_eq!(controls.method(MediaControl::PlayPause), Some("PlayPause"));
+        assert_eq!(controls.method(MediaControl::Next), None);
+        assert_eq!(controls.method(MediaControl::Previous), None);
+        assert!(player_snapshot_property("CanGoPrevious"));
+        assert!(player_snapshot_property("CanControl"));
+    }
+
+    struct TestPlayer(mpsc::Sender<MediaControl>);
+
+    #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+    impl TestPlayer {
+        #[zbus(property)]
+        fn playback_status(&self) -> &str {
+            "Playing"
+        }
+
+        #[zbus(property)]
+        fn metadata(&self) -> HashMap<String, OwnedValue> {
+            HashMap::new()
+        }
+
+        #[zbus(property)]
+        fn can_control(&self) -> bool {
+            true
+        }
+
+        #[zbus(property)]
+        fn can_pause(&self) -> bool {
+            true
+        }
+
+        #[zbus(property)]
+        fn can_go_previous(&self) -> bool {
+            true
+        }
+
+        #[zbus(property)]
+        fn can_go_next(&self) -> bool {
+            true
+        }
+
+        async fn play_pause(&self) {
+            self.0.send(MediaControl::PlayPause).await.unwrap();
+        }
+        async fn next(&self) {
+            self.0.send(MediaControl::Next).await.unwrap();
+        }
+        async fn previous(&self) {
+            self.0.send(MediaControl::Previous).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a private dbus-run-session"]
+    async fn media_control_private_bus() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let player = zbus::connection::Builder::session()
+            .unwrap()
+            .serve_at(MPRIS_PATH, TestPlayer(tx))
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let conn = zbus::Connection::session().await.unwrap();
+        let owner = player.unique_name().unwrap().as_str();
+        let (events, mut snapshots) = mpsc::channel(4);
+        let (shutdown, stop) = watch::channel(false);
+        let mut tasks = BTreeMap::new();
+        spawn_player_watch(
+            &mut tasks,
+            conn.clone(),
+            "org.mpris.MediaPlayer2.test".into(),
+            owner.to_string(),
+            events,
+            stop,
+        );
+        let event = tokio::time::timeout(Duration::from_secs(3), snapshots.recv())
+            .await
+            .unwrap();
+        let Some(PlayerMsg::Snapshot { name, snapshot }) = event else {
+            panic!("expected player snapshot");
+        };
+        assert_eq!(snapshot.owner, owner);
+        let mut selected = SelectedPlayer::new();
+        assert!(selected.select(&BTreeMap::from([(name, snapshot)])));
+        shutdown.send(true).unwrap();
+        for task in tasks.into_values() {
+            task.handle.await.unwrap();
+        }
+        for action in [
+            MediaControl::PlayPause,
+            MediaControl::Previous,
+            MediaControl::Next,
+        ] {
+            send_media_control(
+                &conn,
+                &selected.snapshot.owner,
+                selected
+                    .control_method(action, std::time::Instant::now())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(rx.try_recv().unwrap(), action);
+        }
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
@@ -1395,8 +1685,14 @@ mod tests {
         );
         assert!(decode_data_image("data:text/plain;base64,aGVsbG8=").is_err());
         assert!(decode_data_image("data:image/svg+xml,%3Csvg%2F%3E").is_err());
+    }
+
+    #[test]
+    fn cache_accepts_data_images_and_http_artwork() {
+        assert!(is_cacheable_art_uri("data:image/png;base64,aGVsbG8="));
+        assert!(!is_cacheable_art_uri("data:text/plain;base64,aGVsbG8="));
         assert!(is_cacheable_art_uri("HTTPS://example.invalid/cover.png"));
-        assert!(!is_cacheable_art_uri("http://example.invalid/cover.png"));
+        assert!(is_cacheable_art_uri("http://example.invalid/cover.png"));
         assert!(!is_cacheable_art_uri("ftp://example.invalid/cover.png"));
     }
 
@@ -1542,11 +1838,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cache_cleanup_removes_partial_and_oldest_entries_over_limit() {
+    async fn cache_startup_removes_interrupted_downloads() {
         let tmp = tempfile::tempdir().unwrap();
-        tokio::fs::write(tmp.path().join(".part-interrupted"), b"partial")
-            .await
-            .unwrap();
+        let partial = tmp.path().join(".part-interrupted");
+        tokio::fs::write(&partial, b"partial").await.unwrap();
+
+        let _cache = ArtCache::new(tmp.path().to_path_buf()).await;
+        assert!(!partial.exists());
+    }
+
+    #[tokio::test]
+    async fn cache_cleanup_evicts_oldest_entries_and_preserves_active_downloads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let partial = tmp.path().join(".part-active");
+        tokio::fs::write(&partial, b"partial").await.unwrap();
         let old = tmp.path().join("old.img");
         let new = tmp.path().join("new.img");
         tokio::fs::write(&old, b"123456").await.unwrap();
@@ -1565,6 +1870,6 @@ mod tests {
         cleanup_art_cache_with_limit(tmp.path(), 10).await.unwrap();
         assert!(!old.exists());
         assert!(new.exists());
-        assert!(!tmp.path().join(".part-interrupted").exists());
+        assert!(partial.exists());
     }
 }

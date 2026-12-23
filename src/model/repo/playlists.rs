@@ -15,6 +15,7 @@ pub struct Summary {
     pub mode: Mode,
     pub interval_secs: u32,
     pub synchronized_selection: bool,
+    pub advance_on_video_end: bool,
     pub item_count: u32,
     pub revision: i64,
     pub source: PlaylistSource,
@@ -32,7 +33,18 @@ pub struct UpdateChanges {
     pub mode_changed: bool,
     pub interval_changed: bool,
     pub synchronized_selection_changed: bool,
+    pub advance_on_video_end_changed: bool,
     pub items_changed: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Edit<'a> {
+    pub name: &'a str,
+    pub mode: Mode,
+    pub interval_secs: u32,
+    pub synchronized_selection: bool,
+    pub advance_on_video_end: Option<bool>,
+    pub source: &'a PlaylistSource,
 }
 
 pub async fn create(
@@ -46,25 +58,32 @@ pub async fn create(
 ) -> Result<i64> {
     create_with_source(
         db,
-        name,
-        mode,
-        interval_secs,
-        synchronized_selection,
+        Edit {
+            name,
+            mode,
+            interval_secs,
+            synchronized_selection,
+            advance_on_video_end: None,
+            source: &PlaylistSource::Curated(entry_ids.to_vec()),
+        },
         now_ms,
-        &PlaylistSource::Curated(entry_ids.to_vec()),
     )
     .await
 }
 
 pub async fn create_with_source(
     db: &DatabaseConnection,
-    name: &str,
-    mode: Mode,
-    interval_secs: u32,
-    synchronized_selection: bool,
+    edit: Edit<'_>,
     now_ms: i64,
-    source: &PlaylistSource,
 ) -> Result<i64> {
+    let Edit {
+        name,
+        mode,
+        interval_secs,
+        synchronized_selection,
+        advance_on_video_end,
+        source,
+    } = edit;
     let encoded = source.encode_selection()?;
     let txn = db.begin().await.context("begin playlist create")?;
     let pl = playlist::ActiveModel {
@@ -73,6 +92,7 @@ pub async fn create_with_source(
         mode: Set(mode.into()),
         interval_secs: Set(interval_secs as i64),
         synchronized_selection: Set(synchronized_selection),
+        advance_on_video_end: Set(advance_on_video_end.unwrap_or_default()),
         created_at: Set(now_ms),
         updated_at: Set(now_ms),
         ..Default::default()
@@ -128,6 +148,7 @@ pub async fn list(db: &DatabaseConnection) -> Result<Vec<Summary>> {
             mode: pl.mode.into(),
             interval_secs: u32::try_from(pl.interval_secs).unwrap_or(0),
             synchronized_selection: pl.synchronized_selection,
+            advance_on_video_end: pl.advance_on_video_end,
             item_count: count as u32,
             revision: pl.updated_at,
             source,
@@ -163,6 +184,7 @@ pub async fn detail(db: &DatabaseConnection, id: i64) -> Result<Detail> {
             mode: playlist.mode.into(),
             interval_secs: u32::try_from(playlist.interval_secs).unwrap_or(0),
             synchronized_selection: playlist.synchronized_selection,
+            advance_on_video_end: playlist.advance_on_video_end,
             item_count: entries.len() as u32,
             revision: playlist.updated_at,
             source,
@@ -187,6 +209,7 @@ pub async fn get(
         mode: model.mode.into(),
         interval_secs: u32::try_from(model.interval_secs).unwrap_or(0),
         synchronized_selection: model.synchronized_selection,
+        advance_on_video_end: model.advance_on_video_end,
     }))
 }
 
@@ -212,11 +235,14 @@ pub async fn update(
     update_with_source(
         db,
         id,
-        name,
-        mode,
-        interval_secs,
-        synchronized_selection,
-        &PlaylistSource::Curated(desired_entry_ids.to_vec()),
+        Edit {
+            name,
+            mode,
+            interval_secs,
+            synchronized_selection,
+            advance_on_video_end: None,
+            source: &PlaylistSource::Curated(desired_entry_ids.to_vec()),
+        },
         expected_revision,
         now_ms,
     )
@@ -226,14 +252,18 @@ pub async fn update(
 pub async fn update_with_source(
     db: &DatabaseConnection,
     id: i64,
-    name: &str,
-    mode: Mode,
-    interval_secs: u32,
-    synchronized_selection: bool,
-    source: &PlaylistSource,
+    edit: Edit<'_>,
     expected_revision: Option<i64>,
     now_ms: i64,
 ) -> Result<UpdateChanges> {
+    let Edit {
+        name,
+        mode,
+        interval_secs,
+        synchronized_selection,
+        advance_on_video_end,
+        source,
+    } = edit;
     let encoded = source.encode_selection()?;
     let txn = db.begin().await.context("begin update playlist")?;
     let playlist = require(&txn, id).await?;
@@ -252,12 +282,14 @@ pub async fn update_with_source(
     }
 
     let mode = playlist::PlaylistMode::from(mode);
+    let advance_on_video_end = advance_on_video_end.unwrap_or(playlist.advance_on_video_end);
     let current_source = read_source(&txn, &playlist).await?;
     let changes = UpdateChanges {
         name_changed: playlist.name != name,
         mode_changed: playlist.mode != mode,
         interval_changed: playlist.interval_secs != i64::from(interval_secs),
         synchronized_selection_changed: playlist.synchronized_selection != synchronized_selection,
+        advance_on_video_end_changed: playlist.advance_on_video_end != advance_on_video_end,
         items_changed: &current_source != source,
     };
     if changes == UpdateChanges::default() {
@@ -271,6 +303,7 @@ pub async fn update_with_source(
     active.mode = Set(mode);
     active.interval_secs = Set(i64::from(interval_secs));
     active.synchronized_selection = Set(synchronized_selection);
+    active.advance_on_video_end = Set(advance_on_video_end);
     active.updated_at = Set(revision);
     active.smart_selection = Set(encoded);
     active.update(&txn).await.context("update playlist")?;
@@ -404,13 +437,25 @@ mod tests {
         use crate::catalog::query::WallpaperSelection;
         let db = mem_db().await;
         let selection = PlaylistSource::Smart(WallpaperSelection::default());
-        let id = create_with_source(&db, "smart", Mode::Sequential, 30, true, 1, &selection)
-            .await
-            .unwrap();
+        let id = create_with_source(
+            &db,
+            Edit {
+                name: "smart",
+                mode: Mode::Sequential,
+                interval_secs: 30,
+                synchronized_selection: true,
+                advance_on_video_end: Some(true),
+                source: &selection,
+            },
+            1,
+        )
+        .await
+        .unwrap();
         assert_eq!(detail(&db, id).await.unwrap().summary.item_count, 0);
         let items = seed_items(&db, 2).await;
         let result = detail(&db, id).await.unwrap();
         assert_eq!(result.summary.item_count, 2);
+        assert!(result.summary.advance_on_video_end);
         assert_eq!(result.summary.revision, 1);
         assert_eq!(result.summary.source, selection);
         assert!(entry_ids(&db, id).await.unwrap().is_empty());
@@ -432,11 +477,14 @@ mod tests {
         update_with_source(
             &db,
             id,
-            "renamed",
-            Mode::Sequential,
-            30,
-            true,
-            &PlaylistSource::Smart(changed),
+            Edit {
+                name: "renamed",
+                mode: Mode::Sequential,
+                interval_secs: 30,
+                synchronized_selection: true,
+                advance_on_video_end: None,
+                source: &PlaylistSource::Smart(changed),
+            },
             Some(2),
             3,
         )
@@ -488,6 +536,114 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn wallpaper_ratio_smart_playlist_rechecks_dimensions() {
+        use crate::catalog::query::{
+            AspectRatio, FilterLogic, FilterPredicate, FilterRule, IntMatch, LogicOperator,
+            WallpaperOrientation, WallpaperSelection,
+        };
+        use crate::model::entities::item;
+
+        let db = mem_db().await;
+        let items = seed_items(&db, 4).await;
+        let source = PlaylistSource::Smart(WallpaperSelection {
+            filters: vec![
+                FilterRule {
+                    group: 0,
+                    predicate: FilterPredicate::AspectRatio {
+                        value: AspectRatio::new(21, 9).unwrap(),
+                        condition: IntMatch::Equal,
+                    },
+                },
+                FilterRule {
+                    group: 1,
+                    predicate: FilterPredicate::Orientation {
+                        value: WallpaperOrientation::Portrait,
+                        exclude: false,
+                    },
+                },
+            ],
+            logics: vec![FilterLogic {
+                operator: LogicOperator::Or,
+                group_a: 0,
+                group_b: 1,
+            }],
+            ..Default::default()
+        });
+        let id = create_with_source(
+            &db,
+            Edit {
+                name: "smart",
+                mode: Mode::Sequential,
+                interval_secs: 30,
+                synchronized_selection: true,
+                advance_on_video_end: Some(true),
+                source: &source,
+            },
+            1,
+        )
+        .await
+        .unwrap();
+        assert!(detail(&db, id).await.unwrap().entries.is_empty());
+        let sizes = [(2560, 1080), (3440, 1440), (900, 1600), (1920, 1080)];
+        for (&item_id, (width, height)) in items.iter().zip(sizes) {
+            item::ActiveModel {
+                id: Set(item_id),
+                width: Set(Some(width)),
+                height: Set(Some(height)),
+                ..Default::default()
+            }
+            .update(&db)
+            .await
+            .unwrap();
+        }
+
+        let resolved = detail(&db, id).await.unwrap();
+        assert_eq!(resolved.summary.source, source);
+        assert_eq!(list(&db).await.unwrap()[0].item_count, 3);
+        let mut members: Vec<_> = resolved.entries.iter().map(|entry| entry.item_id).collect();
+        members.sort_unstable();
+        assert_eq!(members, items[..3]);
+        assert!(entry_ids(&db, id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn advance_on_video_end_preserves_omitted_updates_and_accepts_false() {
+        let db = mem_db().await;
+        let source = PlaylistSource::Curated(seed_items(&db, 1).await);
+        let mut edit = Edit {
+            name: "videos",
+            mode: Mode::Shuffle,
+            interval_secs: 42,
+            synchronized_selection: false,
+            advance_on_video_end: Some(true),
+            source: &source,
+        };
+        let id = create_with_source(&db, edit, 1).await.unwrap();
+        assert!(list(&db).await.unwrap()[0].advance_on_video_end);
+
+        edit.advance_on_video_end = None;
+        edit.name = "renamed";
+        let changes = update_with_source(&db, id, edit, Some(1), 2).await.unwrap();
+        assert!(changes.name_changed && !changes.advance_on_video_end_changed);
+        assert!(detail(&db, id).await.unwrap().summary.advance_on_video_end);
+        let changes = update_with_source(&db, id, edit, Some(2), 3).await.unwrap();
+        assert_eq!(changes, UpdateChanges::default());
+        assert_eq!(revision(&db, id).await.unwrap(), 2);
+
+        edit.advance_on_video_end = Some(false);
+        let changes = update_with_source(&db, id, edit, Some(2), 4).await.unwrap();
+        assert_eq!(
+            changes,
+            UpdateChanges {
+                advance_on_video_end_changed: true,
+                ..Default::default()
+            }
+        );
+        assert!(!get(&db, id).await.unwrap().unwrap().advance_on_video_end);
+        assert_eq!(revision(&db, id).await.unwrap(), 4);
+    }
+
+    #[tokio::test]
     async fn create_list_delete_roundtrip() {
         let db = mem_db().await;
         let items = seed_items(&db, 1).await;
@@ -500,6 +656,7 @@ mod tests {
         assert_eq!(all[0].mode, Mode::Shuffle);
         assert_eq!(all[0].interval_secs, 300);
         assert!(all[0].synchronized_selection);
+        assert!(!all[0].advance_on_video_end);
         assert_eq!(all[0].item_count, 1);
         assert_eq!(delete(&db, id).await.unwrap(), 1);
         assert!(list(&db).await.unwrap().is_empty());
@@ -578,6 +735,7 @@ mod tests {
                 mode_changed: true,
                 interval_changed: true,
                 synchronized_selection_changed: true,
+                advance_on_video_end_changed: false,
                 items_changed: true,
             }
         );

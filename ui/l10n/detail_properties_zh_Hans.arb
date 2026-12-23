@@ -1,0 +1,15 @@
+{
+  "@@locale": "zh-Hans",
+  "properties": "属性",
+  "user_properties": "用户属性",
+  "reset_to_defaults": "恢复默认值",
+  "expanded": "已展开",
+  "collapsed": "已折叠",
+  "scheme_color": "配色方案",
+  "enable_audio": "启用音频",
+  "playback_speed": "播放速度",
+  "mouse_parallax": "鼠标视差",
+  "apply": "应用",
+  "unsupported": "（{value} — 尚不支持）",
+  "property_update_failed": "属性更新失败"
+}

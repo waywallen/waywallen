@@ -216,6 +216,11 @@ pub(super) async fn dispatch_inner(
             Res::RendererPause(pb::Empty {})
         }
 
+        Req::PlaybackStep(r) => {
+            application::step_active(state, playback_step_from_pb(r)?).await?;
+            Res::PlaybackStep(pb::Empty {})
+        }
+
         Req::GlobalPauseToggle(_) => {
             let paused = application::toggle_pause_all(state).await?;
             Res::GlobalPauseToggle(pb::GlobalPauseToggleResponse { paused })
@@ -341,7 +346,8 @@ pub(super) async fn dispatch_inner(
                     crate::plugin::update::snapshot_for_package(&state.plugin_updates, &pkg).await;
                 plugins.push(pb::PluginInfo {
                     id: pkg.id.clone(),
-                    name: pkg.name.clone(),
+                    name: pkg.name.text().to_string(),
+                    name_text: crate::control_proto::plugin_message_to_proto(&pkg.name),
                     version: pkg.version.clone(),
                     has_source: pkg.has_entry,
                     renderers,
@@ -364,12 +370,7 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::PluginDelete(r) => {
-            let plugin_id = r.plugin_id.clone();
-            let plugin_id = tokio::task::spawn_blocking(move || {
-                crate::plugin::installer::delete_user_plugin(&plugin_id)
-            })
-            .await
-            .map_err(|e| Error::Internal(anyhow::anyhow!("plugin delete join: {e}")))??;
+            let plugin_id = crate::application::delete_plugin(state, r.plugin_id.clone()).await?;
             Res::PluginDelete(pb::PluginDeleteResponse {
                 plugin_id,
                 needs_restart: true,
@@ -399,7 +400,7 @@ pub(super) async fn dispatch_inner(
             let existing_name = existing_user
                 .as_ref()
                 .map(|p| p.name.clone())
-                .or_else(|| active_existing.as_ref().map(|p| p.name.clone()))
+                .or_else(|| active_existing.as_ref().map(|p| p.name.text().to_string()))
                 .unwrap_or_default();
             let existing_system = if existing_user.is_some() {
                 false
@@ -453,40 +454,18 @@ pub(super) async fn dispatch_inner(
             )
             .await?;
             let total = result.total;
-            let page_entries: Vec<_> = result.entries.iter().collect();
-            let capabilities_by_item = page_entries
+            let entries = result
+                .entries
                 .iter()
-                .map(|e| {
-                    (
-                        e.item_id,
-                        (
-                            state.source_manager.supports_entry_remove(e),
-                            state.source_manager.supports_item_unsubscribe(e),
-                        ),
-                    )
-                })
-                .collect::<std::collections::HashMap<_, _>>();
-
-            // WallpaperList skips property schema/overrides; WallpaperGet
-            // loads those on demand per item.
-            let entries: Vec<pb::WallpaperEntry> = page_entries
-                .into_iter()
-                .map(|e| {
-                    let tags = e.tags.clone();
+                .map(|entry| {
                     entry_to_pb(
-                        e,
-                        tags,
+                        entry,
+                        entry.tags.clone(),
                         String::new(),
                         String::new(),
                         None,
-                        capabilities_by_item
-                            .get(&e.item_id)
-                            .map(|capabilities| capabilities.0)
-                            .unwrap_or(false),
-                        capabilities_by_item
-                            .get(&e.item_id)
-                            .map(|capabilities| capabilities.1)
-                            .unwrap_or(false),
+                        state.source_manager.entry_removal(entry),
+                        state.source_manager.supports_item_unsubscribe(entry),
                     )
                 })
                 .collect();
@@ -516,12 +495,47 @@ pub(super) async fn dispatch_inner(
                         String::new(),
                         String::new(),
                         None,
-                        false,
+                        None,
                         false,
                     )
                 })
                 .collect();
             Res::WallpaperLookup(pb::WallpaperLookupResponse { wallpapers })
+        }
+
+        Req::RemoteWallpaperLookup(r) => {
+            if r.source_id.trim().is_empty() || r.external_id.trim().is_empty() {
+                return Err(Error::InvalidArgument(
+                    "source_id and external_id are required".into(),
+                ));
+            }
+            use application::InstalledRemoteWallpaper;
+            let match_result = application::lookup_installed_remote_wallpaper(
+                &state.db,
+                &r.source_id,
+                &r.external_id,
+            )
+            .await?;
+            let (wallpaper, ambiguous) = match match_result {
+                InstalledRemoteWallpaper::Found(entry) => (
+                    Some(entry_to_pb(
+                        &entry,
+                        entry.tags.clone(),
+                        String::new(),
+                        String::new(),
+                        None,
+                        None,
+                        false,
+                    )),
+                    false,
+                ),
+                InstalledRemoteWallpaper::Missing => (None, false),
+                InstalledRemoteWallpaper::Ambiguous => (None, true),
+            };
+            Res::RemoteWallpaperLookup(pb::RemoteWallpaperLookupResponse {
+                wallpaper,
+                ambiguous,
+            })
         }
 
         Req::WallpaperGet(r) => {
@@ -541,7 +555,7 @@ pub(super) async fn dispatch_inner(
                 .flatten()
                 .map(|schema| dedupe_predefined_schema(&schema))
                 .unwrap_or_default();
-            let supports_item_remove = state.source_manager.supports_entry_remove(&entry);
+            let removal = state.source_manager.entry_removal(&entry);
             let supports_item_unsubscribe = state.source_manager.supports_item_unsubscribe(&entry);
             let overrides = repo::get_user_property_overrides_raw(&state.db, entry.item_id)
                 .await?
@@ -556,7 +570,7 @@ pub(super) async fn dispatch_inner(
                     schema,
                     overrides,
                     layout_override,
-                    supports_item_remove,
+                    removal,
                     supports_item_unsubscribe,
                 )),
             })
@@ -578,18 +592,40 @@ pub(super) async fn dispatch_inner(
                 return Err(Error::InvalidArgument("wallpaper_id is required".into()));
             }
 
-            let mut removed_count = 0;
+            let mut response = pb::WallpaperRemoveResponse::default();
+            let mut first_error = None;
             for wallpaper_id in wallpaper_ids {
-                let entry = match wallpaper_id.parse::<i64>() {
-                    Ok(iid) => repo::get_entry(&state.db, iid).await?,
-                    Err(_) => None,
-                };
-                let entry = entry.ok_or_else(|| Error::WallpaperNotFound(wallpaper_id.clone()))?;
-                application::remove_wallpaper_entry_files_and_db(state, &entry).await?;
-                removed_count += 1;
+                let result = async {
+                    let entry = match wallpaper_id.parse::<i64>() {
+                        Ok(iid) => repo::get_entry(&state.db, iid).await?,
+                        Err(_) => None,
+                    }
+                    .ok_or_else(|| Error::WallpaperNotFound(wallpaper_id))?;
+                    if state.source_manager.entry_removal(&entry).is_none() {
+                        return Err(Error::SourceItemRemoveUnsupported(entry.plugin_name));
+                    }
+                    application::remove_wallpaper_entry_files_and_db(state, &entry).await?;
+                    Ok(())
+                }
+                .await;
+                match result {
+                    Ok(()) => response.removed_count += 1,
+                    Err(error) => {
+                        response.failed_count += 1;
+                        first_error.get_or_insert(error);
+                    }
+                }
             }
-            application::notify_wallpaper_db_changed(state, 0).await;
-            Res::WallpaperRemove(pb::WallpaperRemoveResponse { removed_count })
+            if response.removed_count > 0 {
+                application::notify_wallpaper_db_changed(state, 0).await;
+            }
+            if let Some(error) = first_error {
+                if response.removed_count == 0 {
+                    return Err(error);
+                }
+                response.error = error.to_string();
+            }
+            Res::WallpaperRemove(response)
         }
 
         Req::WallpaperUnsubscribe(r) => {
@@ -648,6 +684,7 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::WallpaperPropertySet(r) => {
+            let _mutation = state.wallpaper_property_mutation.lock().await;
             let entry = match r.wallpaper_id.parse::<i64>() {
                 Ok(iid) => repo::get_entry(&state.db, iid).await?,
                 Err(_) => None,
@@ -661,10 +698,11 @@ pub(super) async fn dispatch_inner(
             };
             repo::set_user_property_override(&state.db, entry.item_id, &r.key, value.as_deref())
                 .await?;
-            let retained_renderer_ids =
-                state.router.renderer_ids_by_resource(&entry.resource).await;
+            let wallpaper_id = entry.item_id.to_string();
             let persist_tag = format!("item={}", entry.item_id);
             let push_tag = if is_daemon_display_property_key(&r.key) {
+                let retained_renderer_ids =
+                    state.router.renderer_ids_by_wallpaper(&wallpaper_id).await;
                 if retained_renderer_ids.is_empty() {
                     String::from("offline")
                 } else {
@@ -682,63 +720,14 @@ pub(super) async fn dispatch_inner(
                     format!("display-layout={}", retained_renderer_ids.join(","))
                 }
             } else {
-                for renderer_id in &retained_renderer_ids {
-                    state
-                        .router
-                        .update_renderer_assignment_property(renderer_id, &r.key, value.as_deref())
-                        .await;
-                }
-                let mut pushed = Vec::new();
-                let mut schema_default = None;
-                for renderer_id in &retained_renderer_ids {
-                    let Some(handle) = state.renderer_manager.get(renderer_id).await else {
-                        continue;
-                    };
-                    let effective_value = if let Some(value) = value.as_ref() {
-                        value.clone()
-                    } else if let Some(default) = handle.default_user_property(&r.key) {
-                        default
-                    } else {
-                        if schema_default.is_none() {
-                            let schema = state
-                                .source_manager
-                                .call_properties(&entry.plugin_name, &entry)
-                                .await
-                                .ok()
-                                .flatten();
-                            schema_default = schema.as_deref().and_then(|schema| {
-                                user_property_default_wire_value(schema, &r.key)
-                            });
-                        }
-                        schema_default.clone().unwrap_or_else(|| {
-                            log::warn!(
-                                "WallpaperPropertySet: reset {} on {} has no default value",
-                                r.key,
-                                r.wallpaper_id
-                            );
-                            String::new()
-                        })
-                    };
-                    let settings = vec![(
-                        canonical_user_property_key(&r.key).to_string(),
-                        effective_value,
-                    )];
-                    state
-                        .renderer_manager
-                        .send_control(renderer_id, ControlMsg::SettingChanged { settings })
-                        .await
-                        .map_err(|error| {
-                            Error::Internal(anyhow::anyhow!(
-                                "send setting_changed to renderer {renderer_id}: {error}"
-                            ))
-                        })?;
-                    pushed.push(renderer_id.clone());
-                }
-                if pushed.is_empty() {
-                    String::from("offline")
-                } else {
-                    format!("renderer={}", pushed.join(","))
-                }
+                let key = canonical_user_property_key(&r.key).to_string();
+                application::wallpaper_properties::push_changes(
+                    state,
+                    &entry,
+                    &[(key, value.clone())],
+                )
+                .await?;
+                String::from("renderer properties")
             };
             let operation = value.as_deref().unwrap_or("<reset>");
             log::debug!(
@@ -752,7 +741,85 @@ pub(super) async fn dispatch_inner(
             Res::WallpaperPropertySet(pb::WallpaperPropertySetResponse {})
         }
 
+        Req::WallpaperPreset(r) => {
+            use pb::wallpaper_preset_request::Operation;
+            let operation = r.operation.ok_or_else(|| {
+                Error::InvalidArgument("missing wallpaper preset operation".into())
+            })?;
+            let item_id = r
+                .wallpaper_id
+                .parse::<i64>()
+                .map_err(|_| Error::WallpaperNotFound(r.wallpaper_id.clone()))?;
+            let _mutation = if matches!(operation, Operation::List(_)) {
+                None
+            } else {
+                Some(state.wallpaper_property_mutation.lock().await)
+            };
+            let mut renderer_update_failed = false;
+            let mut confirmation_required = false;
+            match operation {
+                Operation::List(_) => {}
+                Operation::SaveName(name) => {
+                    repo::create_wallpaper_preset(&state.db, item_id, &name).await?;
+                }
+                Operation::UpdateId(id) => {
+                    repo::update_wallpaper_preset(&state.db, item_id, id).await?;
+                }
+                Operation::Rename(rename) => {
+                    repo::rename_wallpaper_preset(
+                        &state.db,
+                        item_id,
+                        rename.preset_id,
+                        &rename.name,
+                    )
+                    .await?;
+                }
+                Operation::DeleteId(id) => {
+                    repo::delete_wallpaper_preset(&state.db, item_id, id).await?;
+                }
+                Operation::ApplyId(id) => {
+                    let entry = repo::get_entry(&state.db, item_id)
+                        .await?
+                        .ok_or_else(|| Error::WallpaperNotFound(r.wallpaper_id.clone()))?;
+                    let change = repo::apply_wallpaper_preset(
+                        &state.db,
+                        item_id,
+                        id,
+                        r.protect_unsaved_values,
+                    )
+                    .await?;
+                    if let Some(change) = change {
+                        let changes = application::wallpaper_properties::override_changes(
+                            &change.before,
+                            &change.after,
+                        );
+                        renderer_update_failed = application::wallpaper_properties::push_changes(
+                            state, &entry, &changes,
+                        )
+                        .await
+                        .is_err();
+                    } else {
+                        confirmation_required = true;
+                    }
+                }
+            }
+            let presets = repo::list_wallpaper_presets(&state.db, item_id)
+                .await?
+                .into_iter()
+                .map(|preset| pb::WallpaperPreset {
+                    id: preset.id,
+                    name: preset.name,
+                })
+                .collect();
+            Res::WallpaperPreset(pb::WallpaperPresetResponse {
+                presets,
+                renderer_update_failed,
+                confirmation_required,
+            })
+        }
+
         Req::WallpaperLayoutSet(r) => {
+            let _mutation = state.wallpaper_property_mutation.lock().await;
             let entry = match r.wallpaper_id.parse::<i64>() {
                 Ok(iid) => repo::get_entry(&state.db, iid).await?,
                 Err(_) => None,
@@ -781,7 +848,8 @@ pub(super) async fn dispatch_inner(
             let override_layout = layout
                 .map(WallpaperLayoutOverride::from_resolved)
                 .unwrap_or_default();
-            for renderer_id in state.router.renderer_ids_by_resource(&entry.resource).await {
+            let wallpaper_id = entry.item_id.to_string();
+            for renderer_id in state.router.renderer_ids_by_wallpaper(&wallpaper_id).await {
                 state
                     .router
                     .update_renderer_assignment_layout(&renderer_id, override_layout)
@@ -789,7 +857,7 @@ pub(super) async fn dispatch_inner(
             }
 
             let layout_override = layout.map(WallpaperLayoutOverride::from_resolved);
-            let supports_item_remove = state.source_manager.supports_entry_remove(&entry);
+            let removal = state.source_manager.entry_removal(&entry);
             let supports_item_unsubscribe = state.source_manager.supports_item_unsubscribe(&entry);
             Res::WallpaperLayoutSet(pb::WallpaperLayoutSetResponse {
                 entry: Some(entry_to_pb(
@@ -798,7 +866,7 @@ pub(super) async fn dispatch_inner(
                     String::new(),
                     String::new(),
                     layout_override,
-                    supports_item_remove,
+                    removal,
                     supports_item_unsubscribe,
                 )),
             })
@@ -910,6 +978,39 @@ pub(super) async fn dispatch_inner(
                     outputs: Vec::new(),
                     available: false,
                     error: error.to_string(),
+                },
+            })
+        }
+
+        Req::PlaybackStreamList(_) => {
+            let ownership = state
+                .renderer_manager
+                .subscribe_process_ownership()
+                .borrow()
+                .clone();
+            let listed = tokio::task::spawn_blocking(move || {
+                crate::system::audio::list_external_playback_streams(&ownership)
+            })
+            .await
+            .map_err(|e| Error::Internal(anyhow::anyhow!("playback stream list join: {e}")))?;
+            Res::PlaybackStreamList(match listed {
+                Ok(streams) => pb::PlaybackStreamListResponse {
+                    streams: streams
+                        .into_iter()
+                        .map(|stream| pb::PlaybackStream {
+                            application_id: stream.application_id,
+                            application_name: stream.application_name,
+                            process_binary: stream.process_binary,
+                            node_name: stream.node_name,
+                            media_name: stream.media_name,
+                        })
+                        .collect(),
+                    available: true,
+                    error: String::new(),
+                },
+                Err(error) => pb::PlaybackStreamListResponse {
+                    error: error.to_string(),
+                    ..Default::default()
                 },
             })
         }
@@ -1269,8 +1370,23 @@ pub(super) async fn dispatch_inner(
             Res::DisplayRename(pb::DisplayRenameResponse { display })
         }
 
-        Req::RemoteAvailability(_) => {
+        Req::RemoteAvailability(r) => {
             let sources = state.source_manager.discover_sources_with_status().await?;
+            let browser_helpers = state
+                .browser_login
+                .helpers
+                .availability(r.refresh_browser_helpers)
+                .await
+                .into_iter()
+                .map(|(definition, availability)| pb::BrowserHelperInfo {
+                    id: definition.id,
+                    label: definition.label.text().to_owned(),
+                    label_text: crate::control_proto::plugin_message_to_proto(&definition.label),
+                    plugin_id: definition.plugin_id,
+                    available: availability.available,
+                    error: availability.error,
+                })
+                .collect();
             let default_source_id = sources
                 .first()
                 .map(|s| s.plugin_id.clone())
@@ -1430,6 +1546,9 @@ pub(super) async fn dispatch_inner(
                     })
                     .collect(),
                 default_source_id,
+                browser_helpers,
+                default_browser_helper_id: crate::plugin::web_helper_registry::DEFAULT_HELPER_ID
+                    .into(),
             })
         }
 
@@ -1705,10 +1824,21 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::WallpaperApply(r) => {
+            use pb::wallpaper_apply_request::Wallpaper;
+            let selector = match r.wallpaper.as_ref() {
+                Some(Wallpaper::WallpaperId(id)) => repo::WallpaperSelector::Id(id.as_str()),
+                Some(Wallpaper::ExternalId(id)) => repo::WallpaperSelector::ExternalId(id.as_str()),
+                Some(Wallpaper::FilePath(path)) => repo::WallpaperSelector::FilePath(path.as_str()),
+                None => {
+                    return Err(Error::InvalidArgument(
+                        "wallpaper selector is required".into(),
+                    ))
+                }
+            };
             let targets = presentation_targets_from_pb(r.targets)?;
-            let res = application::apply_wallpaper(
+            let res = application::apply_wallpaper_selected(
                 state,
-                &r.wallpaper_id,
+                selector,
                 application::ApplyRequest {
                     source: application::ApplySource::UserWallpaper,
                     targets: (!targets.is_empty()).then_some(targets),
@@ -1825,7 +1955,11 @@ pub(super) async fn dispatch_inner(
                     }
                 }
                 Some(SourceActionKind::BrowserLogin) => {
-                    match state.browser_login.start(&r.plugin_id, &r.action_id).await {
+                    match state
+                        .browser_login
+                        .start(&r.plugin_id, &r.action_id, &r.browser_helper_id)
+                        .await
+                    {
                         Ok(session_id) => Res::PluginAction(pb::PluginActionResponse {
                             accepted: true,
                             error: String::new(),
@@ -2061,11 +2195,23 @@ pub(super) async fn dispatch_inner(
                 .and_then(|g| g.auto_replay.as_ref())
                 .map(auto_replay_from_pb)
                 .transpose()?;
+            let new_playback_exclusions = r
+                .global
+                .as_ref()
+                .and_then(|g| g.playback_exclusions.as_ref())
+                .map(playback_exclusions_from_pb)
+                .transpose()?;
             let new_library_ids = library_visibility_from_pb(
                 r.global
                     .as_ref()
                     .and_then(|g| g.wallpaper_library_visibility.as_ref()),
             )?;
+            let orientation_exclusions = r
+                .global
+                .as_ref()
+                .and_then(|g| g.wallpaper_orientation_exclusions.as_ref())
+                .map(orientation_exclusions_from_pb)
+                .transpose()?;
             if let Some(output) = r
                 .global
                 .as_ref()
@@ -2101,6 +2247,9 @@ pub(super) async fn dispatch_inner(
                         WallpaperFilterState::from_catalog(&new_filters, &filter_logics);
                     s.global.wallpaper_sorts = WallpaperSortRuleState::vec_from_catalog(&sorts);
                     s.global.wallpaper_skip_types = g.wallpaper_skip_types.clone();
+                    if let Some(excluded) = orientation_exclusions {
+                        s.global.wallpaper_skip_orientations = excluded;
+                    }
                     s.global.wallpaper_filter_tags = g.wallpaper_filter_tags.clone();
                     s.global.wallpaper_skip_content_ratings =
                         g.wallpaper_skip_content_ratings.clone();
@@ -2141,6 +2290,9 @@ pub(super) async fn dispatch_inner(
                         g.audio_fade_ms.min(crate::settings::MAX_AUDIO_FADE_MS);
                     if let Some(mute_when_other_audio) = g.mute_when_other_audio {
                         s.global.mute_when_other_audio = mute_when_other_audio;
+                    }
+                    if let Some(rules) = new_playback_exclusions {
+                        s.global.playback_exclusions = rules;
                     }
                     s.global.audio_capture_enabled = g.audio_capture_enabled;
                     s.global.pointer_forwarding_enabled = g.pointer_forwarding_enabled;
@@ -2185,7 +2337,10 @@ pub(super) async fn dispatch_inner(
                     .await;
             }
             let new_filter = current_settings.global.wallpaper_filter.clone();
-            if new_filter != previous_filter {
+            if new_filter != previous_filter
+                || current_settings.global.wallpaper_skip_orientations
+                    != previous_settings.global.wallpaper_skip_orientations
+            {
                 log::debug!(
                     "wallpaper filter updated: old={:?}, new={:?}",
                     previous_filter,
@@ -2306,7 +2461,7 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::LibraryEdit(r) => {
-            application::edit_library(&state, r.id, &r.name, r.settings).await?;
+            application::edit_library(&state, r.id, &r.name, r.settings, r.path.as_deref()).await?;
             Res::LibraryEdit(pb::Empty {})
         }
 
@@ -2394,7 +2549,7 @@ pub(super) async fn dispatch_inner(
                         String::new(),
                         String::new(),
                         None,
-                        state.source_manager.supports_entry_remove(&entry),
+                        state.source_manager.entry_removal(&entry),
                         state.source_manager.supports_item_unsubscribe(entry),
                     )
                 })
@@ -2408,43 +2563,37 @@ pub(super) async fn dispatch_inner(
         Req::PlaylistUpdate(r) => {
             let mode = pb_playlist_mode_to_queue(r.mode);
             let source = playlist_source_from_pb(r.source.as_ref(), &r.entry_ids)?;
-            let changes = crate::model::repo::playlists::update_with_source(
-                &state.db,
+            application::update_playlist(
+                state,
                 r.id,
-                &r.name,
-                mode,
-                r.interval_secs,
-                r.synchronized_selection,
-                &source,
+                repo::playlists::Edit {
+                    name: &r.name,
+                    mode,
+                    interval_secs: r.interval_secs,
+                    synchronized_selection: r.synchronized_selection,
+                    advance_on_video_end: r.advance_on_video_end,
+                    source: &source,
+                },
                 (r.expected_revision > 0).then_some(r.expected_revision),
-                tasks::now_ms(),
             )
             .await?;
-            if changes.mode_changed
-                || changes.items_changed
-                || changes.synchronized_selection_changed
-            {
-                application::rebuild_for_playlist(&state, r.id).await;
-            } else if changes.interval_changed {
-                application::set_interval_for_playlist(&state, r.id, r.interval_secs).await;
-            }
-            if changes != crate::model::repo::playlists::UpdateChanges::default() {
-                state.events.publish(GlobalEvent::PlaylistChanged);
-            }
             Res::PlaylistUpdate(pb::Empty {})
         }
 
         Req::PlaylistCreate(r) => {
             let mode = pb_playlist_mode_to_queue(r.mode);
             let source = playlist_source_from_pb(r.source.as_ref(), &r.entry_ids)?;
-            let id = crate::model::repo::playlists::create_with_source(
+            let id = repo::playlists::create_with_source(
                 &state.db,
-                &r.name,
-                mode,
-                r.interval_secs,
-                r.synchronized_selection,
+                repo::playlists::Edit {
+                    name: &r.name,
+                    mode,
+                    interval_secs: r.interval_secs,
+                    synchronized_selection: r.synchronized_selection,
+                    advance_on_video_end: Some(r.advance_on_video_end),
+                    source: &source,
+                },
                 tasks::now_ms(),
-                &source,
             )
             .await?;
             state.events.publish(GlobalEvent::PlaylistChanged);
@@ -2459,9 +2608,7 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::PlaylistRename(r) => {
-            crate::model::repo::playlists::rename(&state.db, r.id, &r.name, tasks::now_ms())
-                .await?;
-            state.events.publish(GlobalEvent::PlaylistChanged);
+            application::rename_playlist(state, r.id, &r.name).await?;
             Res::PlaylistRename(pb::Empty {})
         }
 
@@ -2480,23 +2627,12 @@ pub(super) async fn dispatch_inner(
         }
 
         Req::PlaylistSetMode(r) => {
-            let mode = pb_playlist_mode_to_queue(r.mode);
-            crate::model::repo::playlists::set_mode(&state.db, r.id, mode, tasks::now_ms()).await?;
-            application::rebuild_for_playlist(&state, r.id).await;
-            state.events.publish(GlobalEvent::PlaylistChanged);
+            application::set_playlist_mode(state, r.id, pb_playlist_mode_to_queue(r.mode)).await?;
             Res::PlaylistSetMode(pb::Empty {})
         }
 
         Req::PlaylistSetInterval(r) => {
-            crate::model::repo::playlists::set_interval(
-                &state.db,
-                r.id,
-                r.interval_secs,
-                tasks::now_ms(),
-            )
-            .await?;
-            application::set_interval_for_playlist(&state, r.id, r.interval_secs).await;
-            state.events.publish(GlobalEvent::PlaylistChanged);
+            application::set_playlist_interval(state, r.id, r.interval_secs).await?;
             Res::PlaylistSetInterval(pb::Empty {})
         }
 
@@ -2564,6 +2700,7 @@ fn playlist_summary_to_pb(
         mode: queue_mode_to_pb_playlist(summary.mode),
         interval_secs: summary.interval_secs,
         synchronized_selection: summary.synchronized_selection,
+        advance_on_video_end: summary.advance_on_video_end,
         item_count: summary.item_count,
         entry_ids,
         revision: summary.revision,

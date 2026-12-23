@@ -4,15 +4,20 @@ channels:
   - conda-forge
   - nodefaults
 dependencies:
-  # Qt6 >= 6.10 (UI uses Quick / DBus / Protobuf)
-  - qt6-main>=6.10
-  - qt6-wayland>=6.10
+  # Vui
   - freetype
   - expat
-  - libxml2-devel
+  - harfbuzz
+  - icu
+  - libxkbcommon
+  - openssl>=3.5
+  - wayland
+  - libxcb
+  - xorg-libx11
+  - xorg-libxext
+  - xorg-libxrender
 
-  # Used to build qtgrpc from source (conda-forge has no Qt6 Protobuf package)
-  - libprotobuf
+  # protoc for the daemon
   - protobuf
 
   # Toolchain: clang / clang++ / lld all 22.x (BUILD.md requires >=22)
@@ -25,7 +30,8 @@ dependencies:
   - lld=22
   - llvm-tools=22
 
-  - libvulkan-headers
+  # FFmpeg 7.1 uses VK_KHR_portability_subset, removed in Vulkan SDK 1.4.370.
+  - libvulkan-headers<1.4.370
   - libvulkan-loader
   - libegl-devel
   - libgles-devel
@@ -38,6 +44,9 @@ dependencies:
   - make
   - zlib
   - libjxl
+
+  # openal
+  - openal-soft
 
   # Build infrastructure
   - cmake>=3.28

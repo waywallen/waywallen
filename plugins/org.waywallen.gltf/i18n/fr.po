@@ -1,0 +1,61 @@
+msgid ""
+msgstr "Project-Id-Version: org.waywallen.gltf 0.6.2\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage-Team: French\nLast-Translator: Waywallen contributors\nPO-Revision-Date: 2026-12-07 00:00+0000\n"
+
+#: main.lua:15
+msgid "A directory containing glTF or GLB models. Subdirectories up to two levels deep are also scanned. Keep each model's external buffers and textures beside it."
+msgstr "Un dossier contenant des modèles glTF ou GLB. Les sous-dossiers jusqu'à deux niveaux de profondeur sont également analysés. Gardez les tampons externes et les textures de chaque modèle à côté de celui-ci."
+
+#: plugin.toml
+msgid "Animation index"
+msgstr "Index de l'animation"
+
+#: plugin.toml
+msgid "Auto uses the wallpaper profile when available and enables FXAA for models without a profile."
+msgstr "Le mode « auto » utilise le profil du fond d'écran s'il existe et active le FXAA pour les modèles sans profil."
+
+#: plugin.toml
+msgid "Custom resolution"
+msgstr "Résolution personnalisée"
+
+#: plugin.toml
+msgid "Exposure"
+msgstr "Exposition"
+
+#: plugin.toml
+msgid "FXAA"
+msgstr "FXAA"
+
+#: plugin.toml
+msgid "Frame rate"
+msgstr "Fréquence d'images"
+
+#: plugin.toml
+msgid "Loop animation"
+msgstr "Animation en boucle"
+
+#: plugin.toml
+msgid "Playback"
+msgstr "Lecture"
+
+#: plugin.toml
+msgid "Render node"
+msgstr "Nœud de rendu"
+
+#: plugin.toml
+msgid "Rendering"
+msgstr "Rendu"
+
+#: plugin.toml
+msgid "Resolution"
+msgstr "Résolution"
+
+#: plugin.toml
+msgid "Use -1 for the static pose. Animation indices start at 0."
+msgstr "Utilisez -1 pour la pose statique. Les index d'animation commencent à 0."
+
+#: main.lua:14
+msgid "glTF Folder"
+msgstr "Dossier glTF"
+
+msgid "glTF"
+msgstr "glTF"

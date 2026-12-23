@@ -550,6 +550,13 @@ pub struct DiscoverDownload {
     pub metadata: DiscoverMetadata,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemRemoval {
+    Trash,
+    Download,
+    Plugin,
+}
+
 /// Retains remote filesystem ownership until the caller finishes deleting its DB row.
 #[derive(Debug)]
 pub struct SourceRemoval {
