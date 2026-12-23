@@ -162,5 +162,14 @@
   "pref_local_thumbnail_cache_cleared": "Cache des miniatures locales vidé",
   "pref_local_thumbnail_cache_operation_failed": "Impossible de mettre à jour le cache des miniatures locales",
   "pref_maximum_cache_size": "Taille maximale du cache",
-  "pref_cancel": "Annuler"
+  "pref_cancel": "Annuler",
+  "pref_system_wallpaper": "Mettre à jour le fond d'écran du système",
+  "pref_system_wallpaper_hint": "Utilise une capture du fond d'écran actuel comme arrière-plan du système.",
+  "pref_retake_snapshot": "Refaire la capture",
+  "pref_clear_snapshots": "Effacer toutes les captures",
+  "pref_confirm_clear_snapshots": "Effacer les captures des fonds d'écran ?",
+  "pref_clear_snapshots_message": "Toutes les captures seront effacées. Vos fonds d'écran seront conservés. L'arrière-plan du système peut disparaître jusqu'à l'enregistrement d'une nouvelle capture.",
+  "pref_snapshot_requested": "Nouvelle capture du fond d'écran demandée",
+  "pref_snapshots_cleared": "Captures des fonds d'écran effacées",
+  "pref_system_wallpaper_failed": "Impossible de mettre à jour le fond d'écran du système : {error}"
 }
