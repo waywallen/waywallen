@@ -1,4 +1,5 @@
 module waywallen.vui_ui;
+import :presentation.error_text;
 import :playlists.editor;
 import :backend.plugin_translation;
 import :backend.renderer_plugins;
@@ -500,7 +501,7 @@ auto status_view(Size window, PlaylistEditSnapshot::Ptr state, mat::ClickAction 
         message = mat::loading_indicator({ .label = Some(words::edit()) });
     else {
         auto error = state->error.is_empty() ? words::unavailable() : state->error.clone();
-        message = label(error.as_str(), theme, Role::BodyMedium, false, true, true);
+        message = label(error_text(error.as_str()).as_str(), theme, Role::BodyMedium, false, true, true);
     }
     auto body = cx::stack({ rstd::move(message).align_x(Alignment::Center).align_y(Alignment::Center) });
     return layout(window,

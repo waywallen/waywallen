@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:plugins.settings_page;
+import :presentation.error_text;
 import :backend.plugin_translation;
 import :icons.slots;
 import :l10n.plugin_settings;
@@ -350,7 +351,7 @@ struct SettingText {
                                    const PluginSettingsInputs &inputs, const mat::Theme &theme) -> cx::Element {
     Vec<cx::Element> group_rows;
     if (!state->error.is_empty())
-        group_rows.push(wrapped_text(state->error.clone(), Role::BodySmall, theme.colors.error));
+        group_rows.push(wrapped_text(error_text(state->error.as_str()), Role::BodySmall, theme.colors.error));
     if (state->schema) {
         auto schema = state->schema->clone();
         for (usize g {}; g < schema->groups.len(); ++g) {

@@ -1,0 +1,285 @@
+{
+  "@@locale": "en",
+  "target_unavailable": "A selected display target is no longer available",
+  "renderers_changed": "Available renderers changed. Check the selection and try again.",
+  "badge_file_not_utf8": "Badge settings are not UTF-8. The file was not changed.",
+  "badge_file_too_large": "Badge settings are too large.",
+  "badge_file_not_regular": "Badge settings must be a regular file.",
+  "filter_invalid": "Check the filter fields, conditions, and group links.",
+  "image_unsupported": "Choose a readable PNG, JPEG, BMP, or GIF image.",
+  "control_reply_alloc_failed": "Could not allocate reply state",
+  "diagnostics_failed": "Could not complete the daemon diagnostic requests",
+  "control_frame_decode_failed": "Could not decode a daemon control frame",
+  "control_request_encode_failed": "Could not encode the control request",
+  "discover_source_id_encode_failed": "Could not encode the Discover source ID.",
+  "remote_details_failed": "Could not load remote wallpaper details",
+  "wallpaper_settings_load_failed": "Could not load the wallpaper settings.",
+  "details_failed": "Could not load wallpaper details",
+  "wallpapers_load_failed": "Could not load wallpapers",
+  "config_dir_missing": "Could not locate UI configuration directory.",
+  "websocket_open_failed": "Could not open the daemon WebSocket",
+  "image_open_failed": "Could not open the selected image.",
+  "view_options_read_failed": "Could not read library view options. The file was not changed.",
+  "settings_read_failed": "Could not read the current settings. No changes were sent.",
+  "appearance_read_failed": "Could not read UI appearance preferences. The file was not changed.",
+  "file_chooser_start_failed": "Could not start the file chooser.",
+  "settings_verify_failed": "Could not verify the saved settings.",
+  "settings_verify_failed_refresh": "Could not verify the saved settings. Refresh before trying again.",
+  "saved_filters_apply_failed": "Couldn't apply the saved wallpaper filters.",
+  "control_closed": "Daemon connection closed",
+  "daemon_disconnected": "Daemon disconnected",
+  "discover_file_not_utf8": "Discover preferences are not UTF-8. The file was not changed.",
+  "discover_file_too_large": "Discover preferences are too large.",
+  "discover_file_not_regular": "Discover preferences must be a regular file.",
+  "display_refresh_needs_bus": "Display refresh requires a connection discovered through the session bus.",
+  "control_request_empty": "Empty control request",
+  "control_frame_not_binary": "Expected a binary control frame",
+  "filters_changed_elsewhere": "Filters changed in another window. Reopen them before saving.",
+  "image_cache_file_not_utf8": "Image cache preferences are not UTF-8. The file was not changed.",
+  "image_cache_file_not_regular": "Image cache preferences must be a regular file.",
+  "daemon_port_invalid": "Invalid daemon port",
+  "websocket_address_invalid": "Invalid daemon WebSocket address",
+  "image_cache_invalid": "Invalid image cache preferences.",
+  "accent_color_invalid": "Invalid UI accent color.",
+  "accent_invalid": "Invalid UI accent preference.",
+  "language_invalid": "Invalid UI language.",
+  "theme_invalid": "Invalid UI theme preference.",
+  "view_options_file_not_utf8": "Library view options are not UTF-8. The file was not changed.",
+  "view_options_file_not_regular": "Library view options must be a regular file.",
+  "remote_details_timed_out": "Loading remote wallpaper details timed out",
+  "details_timed_out": "Loading wallpaper details timed out",
+  "no_targets_connected": "No display targets are connected",
+  "session_bus_address_missing": "No session bus address for the daemon action.",
+  "not_connected": "Not connected to Waywallen",
+  "no_wallpaper_selected": "No wallpaper selected",
+  "quick_filters_changed_elsewhere": "Quick filters changed in another window. Review them before trying again.",
+  "control_timed_out": "Request timed out; changes may already have been applied",
+  "control_timeout_invalid": "Request timeout must be positive",
+  "select_connected_display": "Select a connected display.",
+  "select_target": "Select a display target",
+  "targets_share_display": "Selected targets share a display",
+  "settings_changed_during_save": "Settings changed while preparing this save. Try again.",
+  "apply_request_no_wallpaper": "The apply request does not identify the selected wallpaper.",
+  "canvas_change_unconfirmed": "The daemon did not confirm the canvas change.",
+  "canvas_selection_unconfirmed": "The daemon did not confirm the selected canvas.",
+  "display_unconfirmed": "The daemon did not confirm the selected display.",
+  "target_layout_unconfirmed": "The daemon did not confirm the selected target's layout change.",
+  "wallpaper_unconfirmed": "The daemon did not confirm the selected wallpaper.",
+  "settings_not_returned": "The daemon did not return the current settings.",
+  "display_command_rejected": "The daemon rejected the display command.",
+  "target_layout_rejected": "The daemon rejected the target layout change.",
+  "session_bus_unsupported": "The daemon's session bus is not available on this platform.",
+  "file_chooser_failed": "The file chooser could not complete the request.",
+  "file_chooser_no_local_file": "The file chooser did not return a local file.",
+  "file_chooser_no_local_folder": "The file chooser did not return a local folder.",
+  "saved_settings_changed": "The saved settings changed. Review them before trying again.",
+  "renderer_unavailable": "The selected renderer is no longer available.",
+  "sort_order_changed_elsewhere": "The sort order changed in another window. Try again.",
+  "continuation_token_invalid": "The source returned an invalid continuation token",
+  "session_bus_owner_required": "This action requires the connected daemon's session bus owner.",
+  "daemon_ready_timed_out": "Timed out waiting for a ready daemon status",
+  "control_queue_full": "Too many pending requests",
+  "control_reply_unexpected": "Unexpected control reply payload",
+  "renderer_plugin_reply_unexpected": "Unexpected renderer plugin reply",
+  "source_list_reply_unexpected": "Unexpected source list reply",
+  "details_reply_unexpected": "Unexpected wallpaper details from the daemon",
+  "badge_file_unknown_version": "Unknown badge settings version. The file was not changed.",
+  "discover_file_unknown_format": "Unknown Discover preferences format. The file was not changed.",
+  "image_cache_file_unknown_format": "Unknown image cache preferences format. The file was not changed.",
+  "view_options_file_unknown_format": "Unknown library view configuration format. The file was not changed.",
+  "view_option_unknown": "Unknown library view option. The file was not changed.",
+  "appearance_file_unknown_format": "Unknown UI appearance preferences format. The file was not changed.",
+  "appearance_option_unknown": "Unknown UI appearance preference. The file was not changed.",
+  "filter_group_logic_unsupported": "Unsupported filter group logic",
+  "visibility_changed_elsewhere": "Visibility changed in another window. Review it before trying again.",
+  "wait_for_reconnect": "Wait for the daemon to reconnect.",
+  "wallpaper_settings_unconfirmed": "Waywallen did not confirm the wallpaper settings changes.",
+  "global_settings_not_returned": "Waywallen did not return the global settings.",
+  "wallpaper_settings_save_error": "Waywallen reported an error while saving the wallpaper settings.",
+  "web_page_open_failed": "Could not open the web page.",
+  "folder_open_failed": "Could not open the folder.",
+  "log_dir_invalid": "Invalid log directory.",
+  "link_open_failed": "Could not open the requested link or folder.",
+  "discover_results_failed": "Could not load Discover results",
+  "bus_owner_not_unique": "Session bus did not return a unique Waywallen owner",
+  "daemon_ws_port_missing": "Daemon has no WsPort property",
+  "daemon_ws_port_not_ready": "Daemon has no ready WebSocket port",
+  "daemon_version_missing": "Daemon has no Version property",
+  "daemon_control_v1_missing": "Daemon does not advertise control.v1",
+  "ws_port_zero": "WebSocket port must be nonzero",
+  "discovery_timeout_invalid": "Discovery timeout must be positive",
+  "session_bus_address_missing_ws_port": "No session bus address; use --ws-port to connect explicitly",
+  "daemon_discovery_timed_out": "Waywallen daemon discovery timed out",
+  "platform_requires_ws_port": "This platform requires --ws-port",
+  "bus_daemon_not_running": "the daemon is not running",
+  "bus_no_reply": "no reply in time",
+  "bus_connection_closed": "the session bus connection was closed",
+  "view_options_read_error": "Could not read library view options: {error}",
+  "@view_options_read_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "view_options_open_error": "Could not open library view options: {error}",
+  "@view_options_open_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "view_options_save_error": "Could not save library view options: {error}",
+  "@view_options_save_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "config_dir_create_error": "Could not create UI configuration directory: {error}",
+  "@config_dir_create_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "badge_read_error": "Could not read badge settings: {error}",
+  "@badge_read_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "badge_open_error": "Could not open badge settings: {error}",
+  "@badge_open_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "badge_save_error": "Could not save badge settings: {error}",
+  "@badge_save_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "image_cache_read_error": "Could not read image cache preferences: {error}",
+  "@image_cache_read_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "image_cache_open_error": "Could not open image cache preferences: {error}",
+  "@image_cache_open_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "image_cache_save_error": "Could not save image cache preferences: {error}",
+  "@image_cache_save_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "discover_read_error": "Could not read Discover preferences: {error}",
+  "@discover_read_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "discover_open_error": "Could not open Discover preferences: {error}",
+  "@discover_open_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "discover_save_error": "Could not save Discover preferences: {error}",
+  "@discover_save_error": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "websocket_upgrade_rejected": "Daemon rejected the WebSocket upgrade: HTTP {status}",
+  "@websocket_upgrade_rejected": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "filter_rule_unsupported": "Unsupported filter rule {rule}",
+  "@filter_rule_unsupported": {
+    "placeholders": {
+      "rule": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon_reply_invalid": "Invalid {method} reply from the connected daemon.",
+  "@daemon_reply_invalid": {
+    "placeholders": {
+      "method": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon_resolve_failed": "Resolve the running Waywallen daemon: {error}",
+  "@daemon_resolve_failed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "session_bus_connect_failed": "Connect to the session bus: {error}",
+  "@session_bus_connect_failed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "displays_refresh_failed": "Refresh displays: {error}",
+  "@displays_refresh_failed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon_stop_failed": "Stop the daemon: {error}",
+  "@daemon_stop_failed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "daemon_property_invalid": "Invalid Waywallen {property} property",
+  "@daemon_property_invalid": {
+    "placeholders": {
+      "property": {
+        "type": "String"
+      }
+    }
+  }
+}

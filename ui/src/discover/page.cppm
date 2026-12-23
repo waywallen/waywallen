@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:discover.page;
+import :presentation.error_text;
 import :backend.plugin_translation;
 import :discover.acquisition;
 import :discover.browser_login_button;
@@ -439,7 +440,7 @@ auto empty_feedback(Size size, DiscoverSnapshot::Ptr snapshot, const Option<Arc<
                                          } },
                                          mat::ButtonVariant::Text));
             if (show) {
-                content.push(feedback_label(data.error.as_str(), theme, mat::TypographyRole::BodySmall, false, width, Some(Index(12))));
+                content.push(feedback_label(error_text(data.error.as_str()).as_str(), theme, mat::TypographyRole::BodySmall, false, width, Some(Index(12))));
                 auto copy = feedback_button({ .label = tr::error_copy(), .leading = Some(icons::slot(icons::content_copy())) },
                                             mat::ClickAction { [] {} },
                                             mat::ButtonVariant::Text);

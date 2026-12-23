@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:library.browser_controls;
+import :presentation.error_text;
 import :library.badge_controls;
 import :library.filter_settings;
 import :icons.slots;
@@ -215,7 +216,7 @@ auto view_form(const TweakControlsInputs &inputs, const cx::Content &badges, boo
                             flow)
                    .align_x(Alignment::Stretch));
     if (const auto error = cx::snapshot(inputs.view_error); !error.value().is_empty())
-        items.push(wrapped_text(error.value().clone(), mat::TypographyRole::BodyMedium, theme.colors.error));
+        items.push(wrapped_text(error_text(error.value().as_str()), mat::TypographyRole::BodyMedium, theme.colors.error));
     items.push(cx::native(vui::LayoutKind::Leaf).hit_test_visible(false));
     return cx::column(
                { .modifier = cx::Modifier {}.padding(vui::Insets { 16, 0, 16, 0 }), .gap = 16 },

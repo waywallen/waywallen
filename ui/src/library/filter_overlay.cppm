@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:library.filter_overlay;
+import :presentation.error_text;
 import :icons.slots;
 import :l10n.filters;
 import :library.filter_editor;
@@ -184,7 +185,7 @@ auto filter_overlay(Size viewport, const FilterOverlayInputs &inputs, cx::Action
         }
         return cx::stack(rstd::move(dialogs));
     }
-    auto message = browser->error.is_empty() ? tr::loading_saved() : browser->error.clone();
+    auto message = browser->error.is_empty() ? tr::loading_saved() : error_text(browser->error.as_str());
     return mat::alert_dialog({
         .on_dismiss_request = cx::Action<void(vui::PopupCloseReason)> { [close](vui::PopupCloseReason) {
             close();

@@ -73,6 +73,22 @@ constexpr auto bus_path = "/org/freedesktop/DBus"_str;
 constexpr auto properties_iface = "org.freedesktop.DBus.Properties"_str;
 constexpr auto control_revision = "control.v1"_str;
 
+// The common bus errors in words a person can act on (and translate, see
+// l10n/errors_en.arb); any other error keeps the text the bus sent.
+auto bus_error_text(const dbusto::Error &error, bool timeout) -> String {
+    if (timeout)
+        return "no reply in time"_Str;
+    if (error.is_Closed())
+        return "the session bus connection was closed"_Str;
+    if (error.is_Remote()) {
+        const auto name = error.as_Remote().name.as_str();
+        if (name == "org.freedesktop.DBus.Error.NameHasNoOwner"_str ||
+            name == "org.freedesktop.DBus.Error.ServiceUnknown"_str)
+            return "the daemon is not running"_Str;
+    }
+    return rstd::format("{}", error);
+}
+
 auto bus_failure(ref<str> operation, const dbusto::Error &error) -> DaemonDiscoveryFailure {
     bool timeout = error.is_TimedOut();
     if (error.is_Remote()) {
@@ -81,7 +97,7 @@ auto bus_failure(ref<str> operation, const dbusto::Error &error) -> DaemonDiscov
                   name == "org.freedesktop.DBus.Error.Timeout"_str;
     }
     const auto kind = timeout ? DiscoveryError::TimedOut : DiscoveryError::Unavailable;
-    return { kind, rstd::format("{}: {}", operation, error), {} };
+    return { kind, rstd::format("{}: {}", operation, bus_error_text(error, timeout).as_str()), {} };
 }
 
 auto get_daemon_owner(const dbusto::Connection &connection)
