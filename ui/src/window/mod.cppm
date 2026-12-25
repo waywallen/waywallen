@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:window;
+import :window.start_page;
 import rstd;
 
 using namespace rstd::prelude;
@@ -9,6 +10,7 @@ struct WindowOptions {
     bool smoke {};
     bool require_connection {};
     Option<u32> library_count;
+    Option<StartPage> page;
     bool diagnostics {};
 };
 
