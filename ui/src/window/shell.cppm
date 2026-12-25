@@ -27,6 +27,7 @@ import :plugins.settings_page;
 import :presentation.now_playing;
 import :settings.overlay;
 import :status.page;
+import :window.start_page;
 import rstd;
 import vui;
 import vui.host.chrome;
@@ -115,5 +116,5 @@ auto shell(vui::host::WindowCaption *caption, vui::state::Value<vui::Size> viewp
            PluginWindowInputs plugins,
            vui::state::Value<mat::Theme> appearance,
            vui::state::Value<cx::LocaleContext> language, SettingsOverlayInputs settings,
-           mat::SnackbarHostState notices) -> cx::Element;
+           mat::SnackbarHostState notices, vui::state::Value<PageRequest> page_request) -> cx::Element;
 } // namespace waywallen::vui_ui

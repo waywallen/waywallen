@@ -57,6 +57,7 @@ import :ui.window_insets;
 import :window.navigation;
 import :window.now_playing;
 import :window.playback_island;
+import :window.start_page;
 import rstd;
 import vui;
 import vui.host.chrome;
@@ -569,7 +570,7 @@ auto shell(vui::host::WindowCaption *caption, vui::state::Value<vui::Size> viewp
            PluginWindowInputs plugins,
            vui::state::Value<mat::Theme> appearance,
            vui::state::Value<cx::LocaleContext> language, SettingsOverlayInputs settings,
-           mat::SnackbarHostState notices) -> cx::Element {
+           mat::SnackbarHostState notices, vui::state::Value<PageRequest> page_request) -> cx::Element {
     const auto size = cx::read(viewport);
     auto selection = cx::state(Page::Wallpapers);
     const auto selected = selection.get();
@@ -797,6 +798,39 @@ auto shell(vui::host::WindowCaption *caption, vui::state::Value<vui::Size> viewp
     auto close_popup = mat::ClickAction { [set_dialog] {
         set_dialog(ShellDialog::None);
     } };
+    if (const auto request = cx::read(page_request); request.serial != u64()) {
+        cx::effect({ cx::Key { vui::Serial(request.serial.to_primitive()) } },
+                   [page = request.page, select, show_plugins, show_settings, show_about, close_popup](cx::CommittedContext &) {
+                       switch (page) {
+                       case StartPage::Wallpapers:
+                           close_popup();
+                           select(Page::Wallpapers);
+                           break;
+                       case StartPage::Discover:
+                           close_popup();
+                           select(Page::Discover);
+                           break;
+                       case StartPage::Displays:
+                           close_popup();
+                           select(Page::Displays);
+                           break;
+                       case StartPage::Status:
+                           close_popup();
+                           select(Page::Status);
+                           break;
+                       case StartPage::Plugins:
+                           show_plugins();
+                           break;
+                       case StartPage::Settings:
+                           show_settings();
+                           break;
+                       case StartPage::About:
+                           show_about();
+                           break;
+                       }
+                       return cx::EffectLease {};
+                   });
+    }
     const auto chrome = cx::read(caption->value());
     const Scalar caption_height = chrome.visible ? 44 : 0;
     cx::OptionalContent title_bar;

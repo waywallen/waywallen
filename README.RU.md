@@ -71,6 +71,16 @@ waywallen-switch next
 
 Чтобы увидеть все команды и параметры, выполните `waywallen-switch --help`.
 
+`waywallen-ui --page СТРАНИЦА` открывает окно сразу на нужной странице: `wallpapers`, `discover`, `displays`, `status`, `plugins`, `settings` или `about`. Если в настройках включено **Только одно окно**, повторный запуск переключает уже открытое окно на эту страницу; ярлык, скрипт или другая программа может сделать то же через D-Bus:
+
+```bash
+waywallen-ui --page settings
+gdbus call --session --dest org.waywallen.waywallen.UI --object-path /org/waywallen/waywallen/UI \
+    --method org.waywallen.waywallen.UI1.ShowPage discover ""
+```
+
+Второй аргумент `ShowPage` — токен активации XDG или пустая строка.
+
 ## Известная проблема
 
 - Для веб-обоев на видеокартах NVIDIA необходимо отключить параметр `shared_texture_enabled` в настройках веб-рендерера.
