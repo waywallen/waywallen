@@ -1,0 +1,18 @@
+{
+  "comment": "The original OWE manifest serves the combined package until the split release. A manifest's types narrow the entry's types. Optional entries appear after their manifest is published.",
+  "plugins": [
+    {
+      "id": "org.waywallen.open-wallpaper-engine",
+      "name": "Wallpaper Engine",
+      "types": ["scene", "web"],
+      "manifest_url": "https://github.com/waywallen/open-wallpaper-engine/raw/refs/heads/main/update.json"
+    },
+    {
+      "id": "org.waywallen.open-wallpaper-engine.web",
+      "name": "Wallpaper Engine — Web",
+      "types": ["web"],
+      "manifest_url": "https://github.com/waywallen/open-wallpaper-engine/raw/refs/heads/main/update-web.json",
+      "optional": true
+    }
+  ]
+}

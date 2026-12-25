@@ -211,13 +211,16 @@ pub fn spawn_plugin_update_install(
                 .await
                 .map_err(anyhow::Error::from)?;
             reporter.report(0.05, "");
-            let archive = super::download::download_archive(&info, reporter.clone())
+            let archive = super::download::download_archive(
+                &info,
+                super::download::ArchiveSource::InstalledPlugin,
+                reporter.clone(),
+            )
+            .await
+            .map_err(anyhow::Error::from)?;
+            let result = install_downloaded_plugin(&task_app, &task_plugin_id, &archive, reporter)
                 .await
-                .map_err(anyhow::Error::from)?;
-            let result =
-                install_downloaded_plugin_update(&task_app, &task_plugin_id, &archive, reporter)
-                    .await
-                    .map_err(anyhow::Error::from);
+                .map_err(anyhow::Error::from);
             let _ = tokio::fs::remove_file(&archive).await;
             result
         },
@@ -263,7 +266,7 @@ async fn plugin_update_info_for_install(
     Ok(info)
 }
 
-async fn install_downloaded_plugin_update(
+pub(super) async fn install_downloaded_plugin(
     app: &Arc<DaemonContext>,
     plugin_id: &str,
     archive: &Path,
