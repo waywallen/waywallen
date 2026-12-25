@@ -66,12 +66,31 @@ constexpr auto object_path = "/org/waywallen/waywallen/UI"_str;
 constexpr auto interface_id = "org.waywallen.waywallen.UI1"_str;
 constexpr auto raise_method = "Raise"_str;
 
+// Read by a host before it drives the window, like the daemon's Daemon1
+// Version and Capabilities: Version is the build identity, Capabilities
+// leads with the interface revision, followed by the optional methods this
+// window serves. A method added later gets a name here instead of a new
+// revision, so a host can check for it before calling.
+constexpr auto version_property = "Version"_str;
+constexpr auto capabilities_property = "Capabilities"_str;
+constexpr auto ui_revision = "ui.v1"_str;
+
+auto ui_capabilities() -> Vec<String> {
+    auto names = Vec<String>::make();
+    names.push(String::make(ui_revision));
+    return names;
+}
+
 struct RaiseInterface {
     Arc<RaiseInbox> inbox;
 
     static auto dbus_spec() -> dbusto::InterfaceSpec {
         static constexpr dbusto::MethodSpec methods[] { { raise_method, "s"_str, ""_str } };
-        return { interface_id, slice<dbusto::MethodSpec>::from_array(methods), {}, {} };
+        static constexpr dbusto::PropertySpec properties[] {
+            { version_property, "s"_str, dbusto::PropertyAccess::Read, dbusto::EmitsChangedSignal::Const },
+            { capabilities_property, "as"_str, dbusto::PropertyAccess::Read, dbusto::EmitsChangedSignal::Const },
+        };
+        return { interface_id, slice<dbusto::MethodSpec>::from_array(methods), slice<dbusto::PropertySpec>::from_array(properties), {} };
     }
 
     auto dbus_dispatch(const dbusto::Message &call) -> coro<dbusto::Result<dbusto::Body>> {
@@ -84,14 +103,18 @@ struct RaiseInterface {
         co_return Ok(dbusto::Body::make());
     }
 
-    auto dbus_get(ref<str>) -> coro<dbusto::Result<dbusto::Value>> {
+    auto dbus_get(ref<str> name) -> coro<dbusto::Result<dbusto::Value>> {
+        if (name == version_property)
+            co_return Ok(dbusto::Codec<String>::encode(LITO_PKG_VERSION ""_Str));
+        if (name == capabilities_property)
+            co_return Ok(dbusto::Codec<Vec<String>>::encode(ui_capabilities()));
         co_return Err(dbusto::remote_error("org.freedesktop.DBus.Error.UnknownProperty"_str,
-                                           "The UI interface has no properties"_str));
+                                           "Unknown UI property"_str));
     }
 
     auto dbus_set(ref<str>, const dbusto::Value &) -> coro<dbusto::Result<empty>> {
         co_return Err(dbusto::remote_error("org.freedesktop.DBus.Error.UnknownProperty"_str,
-                                           "The UI interface has no properties"_str));
+                                           "The UI interface has no writable properties"_str));
     }
 };
 
