@@ -26,6 +26,7 @@
   "inactive_explanation": "Estes plugins foram ignorados porque outro plugin instalado com o mesmo ID foi selecionado. As versões mais recentes prevalecem; quando as versões são iguais, os plugins do usuário prevalecem sobre os do sistema.",
   "user": "Usuário",
   "system": "Sistema",
+  "system_updates": "Atualize estes plugins pelo gerenciador de pacotes do sistema.",
   "choose_package": "Escolher pacote de plugin",
   "package_filter": "Pacote de plugin (*.zip)",
   "all_filter": "Todos os arquivos (*)",

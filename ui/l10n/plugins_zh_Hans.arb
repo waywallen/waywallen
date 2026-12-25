@@ -26,6 +26,7 @@
   "inactive_explanation": "这些插件已被跳过，因为选择了另一个具有相同 ID 的已安装插件。版本较高者优先；版本相同时，用户插件优先于系统插件。",
   "user": "用户",
   "system": "系统",
+  "system_updates": "请通过系统包管理器更新这些插件。",
   "choose_package": "选择插件包",
   "package_filter": "插件包 (*.zip)",
   "all_filter": "所有文件 (*)",

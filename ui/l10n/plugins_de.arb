@@ -26,6 +26,7 @@
   "inactive_explanation": "Diese Plugins wurden übersprungen, weil ein anderes installiertes Plugin mit derselben ID gewählt wurde. Die höhere Version gewinnt; bei gleicher Version haben Benutzer-Plugins Vorrang vor System-Plugins.",
   "user": "Benutzer",
   "system": "System",
+  "system_updates": "Aktualisiere diese Plugins über die Paketverwaltung deines Systems.",
   "choose_package": "Plugin-Paket auswählen",
   "package_filter": "Plugin-Paket (*.zip)",
   "all_filter": "Alle Dateien (*)",
