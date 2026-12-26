@@ -60,7 +60,14 @@ export struct PluginManageSnapshot {
     bool connected {}, inspecting {}, installing {}, checking {};
 
     auto has_inactive() const -> bool { return !inactive_user.is_empty() || !inactive_system.is_empty(); }
-    auto can_check() const -> bool { return connected && !checking && updating.is_empty(); }
+    auto can_check() const -> bool {
+        if (!connected || checking || !updating.is_empty())
+            return false;
+        for (const auto &row : packages)
+            if (!row->system && row->update != PluginUpdateStatus::NoUrl)
+                return true;
+        return false;
+    }
     auto can_inspect() const -> bool { return connected && !inspecting && !installing && updating.is_empty(); }
 };
 
@@ -114,7 +121,7 @@ auto project_package(const control::M_PluginInfo &wire) -> PluginPackage::Ptr {
         row.incompatible = true;
         row.incompatibility = (*wire.f_compat)->f_reason.clone();
     }
-    if (wire.f_update_info) {
+    if (!row.system && wire.f_update_info) {
         const auto &info = **wire.f_update_info;
         row.update = project_update_status(info);
         row.latest_version = info.f_latest_version.clone();

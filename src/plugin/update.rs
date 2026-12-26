@@ -77,10 +77,17 @@ pub fn new_store() -> PluginUpdateStore {
     Arc::new(RwLock::new(HashMap::new()))
 }
 
+fn update_url(pkg: &PluginPackageMeta) -> Option<&str> {
+    if pkg.system {
+        return None;
+    }
+    pkg.update.as_deref().filter(|url| !url.is_empty())
+}
+
 pub fn default_info(pkg: &PluginPackageMeta) -> PluginUpdateInfo {
     PluginUpdateInfo {
         plugin_id: pkg.id.clone(),
-        state: if pkg.update.as_deref().is_some_and(|u| !u.is_empty()) {
+        state: if update_url(pkg).is_some() {
             PluginUpdateState::Unknown
         } else {
             PluginUpdateState::NoUrl
@@ -111,6 +118,10 @@ pub async fn snapshot_for_package(
     store: &PluginUpdateStore,
     pkg: &PluginPackageMeta,
 ) -> PluginUpdateInfo {
+    // A system plugin can become active after removing a user copy with the same ID.
+    if pkg.system {
+        return default_info(pkg);
+    }
     store
         .read()
         .await
@@ -143,7 +154,7 @@ where
             w.retain(|id, _| ids.contains(id));
         }
         for pkg in &packages {
-            let info = if pkg.update.as_deref().is_some_and(|u| !u.is_empty()) {
+            let info = if update_url(pkg).is_some() {
                 checking_info(pkg)
             } else {
                 no_url_info(pkg)
@@ -162,11 +173,7 @@ where
     let client = reqwest::Client::new();
     let mut out = Vec::with_capacity(packages.len());
     for (idx, pkg) in packages.into_iter().enumerate() {
-        let info = if pkg.update.as_deref().is_some_and(|u| !u.is_empty()) {
-            check_one(&client, &pkg).await
-        } else {
-            no_url_info(&pkg)
-        };
+        let info = check_one(&client, &pkg).await;
         store.write().await.insert(pkg.id.clone(), info.clone());
         out.push(info);
         on_progress((idx + 1) as f32 / total);
@@ -200,7 +207,7 @@ fn no_url_info(pkg: &PluginPackageMeta) -> PluginUpdateInfo {
 
 async fn check_one(client: &reqwest::Client, pkg: &PluginPackageMeta) -> PluginUpdateInfo {
     let checked_at_ms = tasks::now_ms();
-    let Some(url) = pkg.update.as_deref().filter(|u| !u.is_empty()) else {
+    let Some(url) = update_url(pkg) else {
         return no_url_info(pkg);
     };
 
@@ -554,6 +561,52 @@ mod tests {
 
         check_packages(&store, vec![a], true).await;
         assert!(!store.read().await.contains_key("org.b"));
+    }
+
+    #[tokio::test]
+    async fn system_plugin_updates_are_disabled() {
+        let store = new_store();
+        let pkg = PluginPackageMeta {
+            id: "org.test".into(),
+            name: "Test".into(),
+            version: "1.0.0".into(),
+            update: Some("https://example.invalid/update.json".into()),
+            has_entry: true,
+            system: true,
+            incompat: None,
+        };
+
+        assert_eq!(default_info(&pkg).state, PluginUpdateState::NoUrl);
+        let checked = check_packages(&store, vec![pkg.clone()], true).await;
+        assert_eq!(checked.len(), 1);
+        assert_eq!(checked[0].state, PluginUpdateState::NoUrl);
+
+        store.write().await.insert(
+            pkg.id.clone(),
+            PluginUpdateInfo {
+                plugin_id: pkg.id.clone(),
+                state: PluginUpdateState::Available,
+                latest_version: "2.0.0".into(),
+                zip_url: "https://example.invalid/plugin.zip".into(),
+                sha256: "abc".into(),
+                error: String::new(),
+                checked_at_ms: 1,
+            },
+        );
+        assert_eq!(
+            snapshot_for_package(&store, &pkg).await.state,
+            PluginUpdateState::NoUrl
+        );
+
+        let user_pkg = PluginPackageMeta {
+            system: false,
+            ..pkg
+        };
+        assert_eq!(default_info(&user_pkg).state, PluginUpdateState::Unknown);
+        assert_eq!(
+            snapshot_for_package(&store, &user_pkg).await.state,
+            PluginUpdateState::Available
+        );
     }
 
     #[test]

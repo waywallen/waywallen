@@ -224,22 +224,28 @@ pub fn spawn_plugin_update_install(
     ))
 }
 
+fn ensure_user_plugin(
+    plugins: &[crate::plugin::renderer_registry::PluginPackageMeta],
+    plugin_id: &str,
+) -> Result<()> {
+    let Some(pkg) = plugins.iter().find(|pkg| pkg.id == plugin_id) else {
+        return Err(Error::InvalidArgument(format!(
+            "plugin '{plugin_id}' is not active"
+        )));
+    };
+    if pkg.system {
+        return Err(Error::FailedPrecondition(format!(
+            "update system plugin '{plugin_id}' through your system package manager"
+        )));
+    }
+    Ok(())
+}
+
 async fn plugin_update_info_for_install(
     app: &Arc<DaemonContext>,
     plugin_id: &str,
 ) -> Result<PluginUpdateInfo> {
-    let active = app
-        .plugins
-        .read()
-        .await
-        .iter()
-        .any(|pkg| pkg.id == plugin_id);
-    if !active {
-        return Err(Error::InvalidArgument(format!(
-            "plugin '{plugin_id}' is not active"
-        )));
-    }
-
+    ensure_user_plugin(&app.plugins.read().await, plugin_id)?;
     let Some(info) = app.plugin_updates.read().await.get(plugin_id).cloned() else {
         return Err(Error::FailedPrecondition(format!(
             "plugin '{plugin_id}' has no checked update"

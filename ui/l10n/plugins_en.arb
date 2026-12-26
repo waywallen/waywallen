@@ -26,6 +26,7 @@
   "inactive_explanation": "These plugins were skipped because another installed plugin with the same id was selected. Higher versions win; when versions match, user plugins win over system plugins.",
   "user": "User",
   "system": "System",
+  "system_updates": "Use your system package manager to update these plugins.",
   "choose_package": "Choose plugin package",
   "package_filter": "Plugin package (*.zip)",
   "all_filter": "All files (*)",

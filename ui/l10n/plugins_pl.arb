@@ -26,6 +26,7 @@
   "inactive_explanation": "Te wtyczki pominięto, ponieważ wybrano inną zainstalowaną wtyczkę o tym samym identyfikatorze. Wygrywa wyższa wersja; przy równych wersjach wtyczki użytkownika mają pierwszeństwo przed systemowymi.",
   "user": "Użytkownika",
   "system": "Systemowa",
+  "system_updates": "Zaktualizuj te wtyczki za pomocą systemowego menedżera pakietów.",
   "choose_package": "Wybierz pakiet wtyczki",
   "package_filter": "Pakiet wtyczki (*.zip)",
   "all_filter": "Wszystkie pliki (*)",

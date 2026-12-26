@@ -205,7 +205,7 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
                                 { .column_spacing = 6, .row_spacing = 6, .row_alignment = Alignment::End })
                                 .max_width(tag_width)
                                 .align_x(Alignment::End);
-                if (row->system && !row->can_update && state->updating.as_str() != row->id.as_str())
+                if (row->system)
                     return cx::column({ rstd::move(info) }).align_x(Alignment::End).align_y(Alignment::Start);
                 auto actions = package_actions(row.clone(), state.clone(), inputs).align_x(Alignment::End);
                 return cx::column({ rstd::move(info), rstd::move(actions) })
@@ -236,8 +236,11 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
         Option<bool> previous;
         for (const auto &row : current->packages) {
             const bool system = row->system;
-            if (!previous || *previous != system)
+            if (!previous || *previous != system) {
                 rows.push(section_header(system, theme));
+                if (system)
+                    rows.push(wrapped_text(tr::system_updates(), Role::BodyMedium, theme.colors.on_surface_variant));
+            }
             previous = Some<bool>(system);
             const auto identity = cx::group(cx::Key { row->id.as_str() });
             auto name = translations->translate(row->name, locale);
