@@ -113,11 +113,12 @@ pub async fn install_plugin_archive(
         .live_renderer_ids_by_plugin_id(&plugin_id)
         .await;
     let plugin_roots = app.plugin_roots.clone();
-    let plugin_scan = tokio::task::spawn_blocking(move || {
+    let mut plugin_scan = tokio::task::spawn_blocking(move || {
         crate::plugin::renderer_registry::scan_plugin_roots(plugin_roots.as_slice())
     })
     .await
     .map_err(|error| Error::Internal(anyhow!("plugin scan join: {error}")))?;
+    plugin_scan.disable(&app.settings.disabled_plugins());
     app.browser_login
         .replace_helpers(plugin_scan.web_helpers.clone());
     install_result.map_err(|error| Error::Internal(anyhow!("install join: {error}")))??;
@@ -145,14 +146,55 @@ pub async fn delete_plugin(app: &Arc<DaemonContext>, plugin_id: String) -> Resul
     })
     .await;
     let roots = app.plugin_roots.clone();
-    let scan = tokio::task::spawn_blocking(move || {
+    let mut scan = tokio::task::spawn_blocking(move || {
         crate::plugin::renderer_registry::scan_plugin_roots(&roots)
     })
     .await
     .map_err(|error| Error::Internal(anyhow!("plugin scan join: {error}")))?;
+    scan.disable(&app.settings.disabled_plugins());
     app.browser_login.replace_helpers(scan.web_helpers);
     let plugin_id =
         deletion.map_err(|error| Error::Internal(anyhow!("plugin delete join: {error}")))??;
     app.events.publish(GlobalEvent::PluginChanged);
     Ok(plugin_id)
+}
+
+/// Turn an installed plugin on or off and apply it at once: the plugins are
+/// rescanned and reloaded as after an install, with the disabled ones'
+/// components left out. Wallpapers already playing on a renderer of the
+/// plugin keep playing; the next apply no longer finds it.
+pub async fn set_plugin_enabled(
+    app: &Arc<DaemonContext>,
+    plugin_id: String,
+    enabled: bool,
+) -> Result<bool> {
+    let _guard = app.plugin_mutation.lock().await;
+    if !app.plugins.read().await.iter().any(|p| p.id == plugin_id) {
+        return Err(Error::InvalidArgument(format!(
+            "plugin '{plugin_id}' is not installed"
+        )));
+    }
+    if !app.settings.set_plugin_enabled(&plugin_id, enabled) {
+        return Ok(enabled);
+    }
+    app.settings.flush_now().await;
+    let plugin_roots = app.plugin_roots.clone();
+    let plugin_scan = tokio::task::spawn_blocking(move || {
+        crate::plugin::renderer_registry::scan_plugin_roots(plugin_roots.as_slice())
+    })
+    .await
+    .map_err(|error| Error::Internal(anyhow!("plugin scan join: {error}")))?;
+    if !enabled {
+        app.browser_login.suspend_helper_plugin(&plugin_id).await?;
+    }
+    if let Err(error) = reload::apply_scan(app, plugin_scan, "").await {
+        // The reload did not go through: keep the stored flag as it was.
+        app.settings.set_plugin_enabled(&plugin_id, !enabled);
+        app.settings.flush_now().await;
+        return Err(error);
+    }
+    if enabled {
+        spawn_source_refresh(app, &plugin_id);
+    }
+    Ok(enabled)
 }

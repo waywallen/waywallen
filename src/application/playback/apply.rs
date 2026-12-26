@@ -345,7 +345,7 @@ fn resolve_renderer(
         _ => registry
             .resolve(&entry.wp_type)
             .cloned()
-            .ok_or_else(|| Error::NoRendererForType(entry.wp_type.clone())),
+            .ok_or_else(|| registry.unresolved(&entry.wp_type)),
     }
 }
 

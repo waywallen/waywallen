@@ -1097,9 +1097,12 @@ impl RendererManager {
             Some(name) => self
                 .with_registry(|registry| registry.resolve_by_name(name).cloned())
                 .ok_or_else(|| Error::RendererNotFound(name.to_string()))?,
-            None => self
-                .with_registry(|registry| registry.resolve(&req.wp_type).cloned())
-                .ok_or_else(|| Error::NoRendererForType(req.wp_type.clone()))?,
+            None => self.with_registry(|registry| {
+                registry
+                    .resolve(&req.wp_type)
+                    .cloned()
+                    .ok_or_else(|| registry.unresolved(&req.wp_type))
+            })?,
         };
         validate_renderer_spawn_version(&renderer_def)?;
         let resolution_policy = renderer_def

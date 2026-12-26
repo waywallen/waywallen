@@ -296,6 +296,28 @@ impl SettingsStore {
             .pointer_forwarding_enabled
     }
 
+    /// Plugin packages the user turned off.
+    pub fn disabled_plugins(&self) -> BTreeSet<String> {
+        self.inner
+            .read()
+            .expect("settings poisoned")
+            .disabled_plugins
+            .clone()
+    }
+
+    /// Turn a plugin package on or off. Returns whether anything changed.
+    pub fn set_plugin_enabled(&self, plugin_id: &str, enabled: bool) -> bool {
+        let mut changed = false;
+        self.update(|settings| {
+            changed = if enabled {
+                settings.disabled_plugins.remove(plugin_id)
+            } else {
+                settings.disabled_plugins.insert(plugin_id.to_string())
+            };
+        });
+        changed
+    }
+
     /// Clone the value map for a single plugin, or `None` if the
     /// plugin has no recorded settings.
     pub fn plugin(&self, plugin_name: &str) -> Option<HashMap<String, String>> {

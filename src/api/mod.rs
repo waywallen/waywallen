@@ -19,6 +19,8 @@ pub const CONTROL_CAPABILITIES: &[&str] = &[
     "log-read",
     "tray-language",
     "wallpaper-apply-selector",
+    // `PluginSetEnabledRequest` / `PluginInfo.disabled`.
+    "plugin-set-enabled",
 ];
 
 #[cfg(test)]

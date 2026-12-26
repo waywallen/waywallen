@@ -1105,6 +1105,10 @@ pub struct Settings {
     pub displays: HashMap<String, DisplayPrefs>,
     #[serde(default, rename = "canvas")]
     pub canvases: HashMap<String, CanvasPrefs>,
+    /// Installed plugin packages (`[plugin].id`) the user turned off. None
+    /// of their components are loaded. Absent means every plugin is on.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub disabled_plugins: BTreeSet<String>,
 }
 
 impl Settings {

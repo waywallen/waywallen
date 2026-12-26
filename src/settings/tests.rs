@@ -1081,6 +1081,7 @@ fn make_store_with(plugins: HashMap<String, HashMap<String, String>>) -> Arc<Set
         plugins,
         displays: HashMap::new(),
         canvases: HashMap::new(),
+        disabled_plugins: BTreeSet::new(),
     })
 }
 
@@ -1355,4 +1356,46 @@ fn persisted_catalog_query_round_trips_through_domain_types() {
     }];
     let domain = WallpaperSortRuleState::vec_to_catalog(&sorts);
     assert_eq!(WallpaperSortRuleState::vec_from_catalog(&domain), sorts);
+}
+
+#[test]
+fn settings_without_disabled_plugins_keep_every_plugin_on() {
+    let settings: Settings =
+        toml::from_str("[global]\nmute_when_other_audio = true\n\n[plugin.image]\nfps = \"30\"\n")
+            .unwrap();
+    assert!(settings.disabled_plugins.is_empty());
+    let saved = toml::to_string_pretty(&settings).unwrap();
+    assert!(
+        !saved.contains("disabled_plugins"),
+        "an empty list is not written: {saved}"
+    );
+}
+
+#[test]
+fn disabled_plugins_survive_a_save_and_load() {
+    let store = make_store_with(HashMap::from([(
+        "image".to_string(),
+        HashMap::from([("fps".to_string(), "30".to_string())]),
+    )]));
+    assert!(store.set_plugin_enabled("org.waywallen.pixiv", false));
+    assert!(!store.set_plugin_enabled("org.waywallen.pixiv", false));
+    assert!(store.set_plugin_enabled("org.waywallen.video", false));
+
+    let saved = toml::to_string_pretty(&store.snapshot()).unwrap();
+    let restored: Settings = toml::from_str(&saved).unwrap();
+    assert_eq!(
+        restored.disabled_plugins,
+        BTreeSet::from([
+            "org.waywallen.pixiv".to_string(),
+            "org.waywallen.video".to_string()
+        ])
+    );
+    assert_eq!(restored.plugins, store.snapshot().plugins);
+
+    assert!(store.set_plugin_enabled("org.waywallen.pixiv", true));
+    assert!(!store.set_plugin_enabled("org.waywallen.pixiv", true));
+    assert_eq!(
+        store.disabled_plugins(),
+        BTreeSet::from(["org.waywallen.video".to_string()])
+    );
 }

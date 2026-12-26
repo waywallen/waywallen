@@ -448,6 +448,7 @@ mod tests {
             has_entry: false,
             system: true,
             incompat: None,
+            disabled: false,
         };
         let manifest = PluginUpdateManifest {
             version: "2.0.0".into(),
@@ -471,6 +472,7 @@ mod tests {
             has_entry: true,
             system: true,
             incompat: None,
+            disabled: false,
         };
         let package = PluginUpdatePackage {
             zip_url: "https://example.invalid/plugin.zip".into(),
@@ -513,6 +515,7 @@ mod tests {
             has_entry: false,
             system: true,
             incompat: None,
+            disabled: false,
         };
         let manifest = PluginUpdateManifest {
             version: "1.0.0".into(),
@@ -537,6 +540,7 @@ mod tests {
             has_entry: false,
             system: true,
             incompat: None,
+            disabled: false,
         };
         let b = PluginPackageMeta {
             id: "org.b".into(),
@@ -546,6 +550,7 @@ mod tests {
             has_entry: false,
             system: true,
             incompat: None,
+            disabled: false,
         };
 
         check_packages(&store, vec![a.clone(), b.clone()], true).await;

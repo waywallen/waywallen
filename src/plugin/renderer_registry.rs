@@ -157,6 +157,11 @@ pub struct PluginScan {
     /// daemon does not implement. Kept so the refusal can be reported once,
     /// with a reason, instead of surfacing as a log line and silence.
     pub incompatible: Vec<PluginIncompat>,
+    /// Plugins the user turned off (see [`PluginScan::disable`]). They stay
+    /// listed; their components are set aside here instead of being loaded.
+    pub disabled: BTreeSet<String>,
+    pub disabled_renderers: Vec<RendererDef>,
+    pub disabled_entries: Vec<EntryRef>,
 }
 
 /// An installed plugin this daemon cannot serve, and why.
@@ -177,6 +182,38 @@ impl PluginScan {
         self.inactive_system.extend(other.inactive_system);
         self.inactive_user.extend(other.inactive_user);
         self.incompatible.extend(other.incompatible);
+        self.disabled.extend(other.disabled);
+        self.disabled_renderers.extend(other.disabled_renderers);
+        self.disabled_entries.extend(other.disabled_entries);
+    }
+
+    /// Set aside every component of the listed plugins so nothing of theirs
+    /// is loaded, while the packages themselves stay in the scan (and in
+    /// [`PluginScan::packages`], marked disabled). Ids that match no scanned
+    /// plugin are ignored.
+    pub fn disable(&mut self, plugin_ids: &BTreeSet<String>) {
+        let off: BTreeSet<String> = self
+            .plugins
+            .iter()
+            .filter(|meta| plugin_ids.contains(&meta.id))
+            .map(|meta| meta.id.clone())
+            .collect();
+        if off.is_empty() {
+            return;
+        }
+        let (renderers, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.renderers)
+            .into_iter()
+            .partition(|def| off.contains(&def.plugin_id));
+        self.renderers = kept;
+        self.disabled_renderers.extend(renderers);
+        let (entries, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| off.contains(&entry.plugin_id));
+        self.entries = kept;
+        self.disabled_entries.extend(entries);
+        self.web_helpers
+            .retain(|helper| !off.contains(&helper.plugin_id));
+        self.disabled.extend(off);
     }
 
     /// Installable-plugin view of the scan.
@@ -189,13 +226,18 @@ impl PluginScan {
                 name: m.name.resolve(&m.id),
                 version: m.version.clone(),
                 update: m.update.clone(),
-                has_entry: self.entries.iter().any(|s| s.plugin_id == m.id),
+                has_entry: self
+                    .entries
+                    .iter()
+                    .chain(&self.disabled_entries)
+                    .any(|s| s.plugin_id == m.id),
                 system: m.system,
                 incompat: self
                     .incompatible
                     .iter()
                     .find(|i| i.plugin_id == m.id)
                     .map(|i| i.reason.clone()),
+                disabled: self.disabled.contains(&m.id),
             })
             .collect()
     }
@@ -225,6 +267,8 @@ pub struct PluginPackageMeta {
     /// `Some(reason)` when the plugin is installed but declares a contract
     /// this daemon does not implement; `None` when it can be served.
     pub incompat: Option<String>,
+    /// Turned off by the user: listed, but none of its components loaded.
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -704,6 +748,9 @@ pub fn setting_default_value(setting: &SettingDef) -> String {
 pub struct RendererRegistry {
     /// type → list of RendererDef sorted by descending priority.
     by_type: HashMap<WallpaperType, Vec<RendererDef>>,
+    /// Renderers of disabled plugins: never resolved, only named when a
+    /// type has no other renderer, so the failure can say why.
+    disabled: Vec<RendererDef>,
 }
 
 impl RendererRegistry {
@@ -711,6 +758,40 @@ impl RendererRegistry {
     pub fn new() -> Self {
         Self {
             by_type: HashMap::new(),
+            disabled: Vec::new(),
+        }
+    }
+
+    /// Keep a disabled plugin's renderer for [`Self::disabled_for_type`].
+    pub fn register_disabled(&mut self, def: RendererDef) {
+        self.disabled.push(def);
+    }
+
+    pub fn disabled_renderers(&self) -> &[RendererDef] {
+        &self.disabled
+    }
+
+    /// The disabled renderer that would serve `wp_type` when no enabled one
+    /// does.
+    pub fn disabled_for_type(&self, wp_type: &str) -> Option<&RendererDef> {
+        if self.by_type.contains_key(wp_type) {
+            return None;
+        }
+        self.disabled
+            .iter()
+            .filter(|def| def.types.iter().any(|ty| ty == wp_type))
+            .max_by_key(|def| def.priority)
+    }
+
+    /// The error for a type [`Self::resolve`] has no renderer for: it names
+    /// the disabled plugin when one would have served it.
+    pub fn unresolved(&self, wp_type: &str) -> crate::error::Error {
+        match self.disabled_for_type(wp_type) {
+            Some(def) => crate::error::Error::RendererPluginDisabled {
+                ty: wp_type.to_string(),
+                plugin_id: def.plugin_id.clone(),
+            },
+            None => crate::error::Error::NoRendererForType(wp_type.to_string()),
         }
     }
 
@@ -2051,5 +2132,109 @@ directory = "../i18n"
         let s = test_setting(SettingType::U32, toml::Value::Integer(0), false);
         let err = coerce_and_validate("fps", "lots", &s).expect_err("must error");
         assert!(matches!(err, ValidationError::BadSettingType { .. }));
+    }
+
+    fn entry(id: &str) -> EntryRef {
+        EntryRef {
+            plugin_id: id.to_string(),
+            plugin_version: "1.0.0".to_string(),
+            plugin_system: true,
+            entry: PathBuf::from("/dev/null"),
+            entry_version: 7,
+            prepare: None,
+            probe: None,
+        }
+    }
+
+    fn scan_of_two() -> PluginScan {
+        PluginScan {
+            plugins: vec![
+                plugin_meta("org.test.source", "1.0.0", true),
+                plugin_meta("org.test.renderer", "1.0.0", true),
+            ],
+            entries: vec![entry("org.test.source")],
+            renderers: vec![renderer("org.test.renderer", "1.0.0", true, "test")],
+            ..PluginScan::default()
+        }
+    }
+
+    #[test]
+    fn disabled_plugins_stay_listed_but_load_nothing() {
+        let mut scan = scan_of_two();
+        scan.disable(&BTreeSet::from([
+            "org.test.source".to_string(),
+            "org.test.renderer".to_string(),
+            "org.test.not-installed".to_string(),
+        ]));
+
+        assert!(scan.entries.is_empty());
+        assert!(scan.renderers.is_empty());
+        assert_eq!(scan.disabled_entries.len(), 1);
+        assert_eq!(scan.disabled_renderers.len(), 1);
+        assert_eq!(
+            scan.disabled.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["org.test.renderer", "org.test.source"]
+        );
+        let packages = scan.packages();
+        assert_eq!(packages.len(), 2);
+        assert!(packages.iter().all(|p| p.disabled));
+        let source = packages.iter().find(|p| p.id == "org.test.source").unwrap();
+        assert!(
+            source.has_entry,
+            "a disabled source still reports its entry"
+        );
+    }
+
+    #[test]
+    fn disabling_one_plugin_leaves_the_others_alone() {
+        let mut scan = scan_of_two();
+        scan.disable(&BTreeSet::from(["org.test.source".to_string()]));
+        assert!(scan.entries.is_empty());
+        assert_eq!(scan.renderers.len(), 1);
+        let packages = scan.packages();
+        let renderer = packages
+            .iter()
+            .find(|p| p.id == "org.test.renderer")
+            .unwrap();
+        assert!(!renderer.disabled);
+
+        let mut untouched = scan_of_two();
+        untouched.disable(&BTreeSet::new());
+        assert_eq!(untouched.entries.len(), 1);
+        assert!(untouched.packages().iter().all(|p| !p.disabled));
+    }
+
+    #[test]
+    fn a_disabled_renderer_is_never_resolved_but_explains_the_miss() {
+        let mut registry = RendererRegistry::new();
+        registry.register_disabled(renderer("org.test.renderer", "1.0.0", true, "test"));
+        assert!(registry.resolve("image").is_none());
+        assert!(registry.all_renderers().is_empty());
+        assert!(matches!(
+            registry.unresolved("image"),
+            crate::error::Error::RendererPluginDisabled { ref ty, ref plugin_id }
+                if ty == "image" && plugin_id == "org.test.renderer"
+        ));
+        assert!(matches!(
+            registry.unresolved("video"),
+            crate::error::Error::NoRendererForType(ref ty) if ty == "video"
+        ));
+
+        // Another enabled renderer for the type wins; nothing to explain.
+        registry.register(renderer("org.test.other", "1.0.0", true, "other"));
+        assert_eq!(registry.resolve("image").unwrap().name, "other");
+        assert!(registry.disabled_for_type("image").is_none());
+    }
+
+    #[test]
+    fn scanned_plugin_can_be_disabled_from_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("plugins");
+        write_test_plugin(&plugins, "org.test.image");
+        let mut scan = scan_plugin_roots(&[PluginRoot::system(plugins)]);
+        assert_eq!(scan.renderers.len(), 1);
+        scan.disable(&BTreeSet::from(["org.test.image".to_string()]));
+        assert!(scan.renderers.is_empty());
+        assert!(scan.packages()[0].disabled);
     }
 }
