@@ -1153,29 +1153,60 @@ fn parse_version(v: &str) -> Option<semver::Version> {
 
 /// Return the standard scan roots (bundled + XDG) for a given subdirectory
 /// name (e.g. `"plugins"` or `"displays"`).
+///
+/// Order is lowest precedence first, so the display registry (where a later
+/// manifest replaces an earlier one) honours it: bundled, then each
+/// `$XDG_DATA_DIRS` entry from least to most important, then the user's
+/// `$XDG_DATA_HOME`, which stays last because the installer writes there.
 pub fn standard_plugin_roots(subdir: &str) -> Vec<PluginRoot> {
-    let mut roots = Vec::new();
-
     // Bundled: <exec>/../share/waywallen/<subdir>/
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            if let Some(prefix) = parent.parent() {
-                roots.push(PluginRoot::system(
-                    prefix.join("share/waywallen").join(subdir),
-                ));
-            }
-        }
-    }
-
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.parent()?.join("share")));
     // User-local: $XDG_DATA_HOME/waywallen/<subdir>/
-    let xdg = std::env::var_os("XDG_DATA_HOME")
+    let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             let home = std::env::var_os("HOME").unwrap_or_default();
             PathBuf::from(home).join(".local/share")
         });
-    roots.push(PluginRoot::user(xdg.join("waywallen").join(subdir)));
+    let data_dirs = std::env::var_os("XDG_DATA_DIRS");
+    plugin_roots_from(bundled, data_dirs.as_deref(), data_home, subdir)
+}
 
+/// System data directories from `$XDG_DATA_DIRS`, most important first.
+/// Unset or empty means the spec's `/usr/local/share:/usr/share`; relative
+/// entries are ignored, as the spec requires.
+fn xdg_data_dirs(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    let value = value.filter(|value| !value.is_empty());
+    match value {
+        Some(value) => std::env::split_paths(value)
+            .filter(|dir| dir.is_absolute())
+            .collect(),
+        None => vec!["/usr/local/share".into(), "/usr/share".into()],
+    }
+}
+
+fn plugin_roots_from(
+    bundled: Option<PathBuf>,
+    data_dirs: Option<&std::ffi::OsStr>,
+    data_home: PathBuf,
+    subdir: &str,
+) -> Vec<PluginRoot> {
+    let user = PluginRoot::user(data_home.join("waywallen").join(subdir));
+    let mut roots: Vec<PluginRoot> = Vec::new();
+    let system = bundled
+        .into_iter()
+        .chain(xdg_data_dirs(data_dirs).into_iter().rev());
+    for share in system {
+        let root = PluginRoot::system(share.join("waywallen").join(subdir));
+        // A directory reached twice is scanned once, at its first place; one
+        // that is also the user's stays a user root.
+        if root.dir != user.dir && roots.iter().all(|seen| seen.dir != root.dir) {
+            roots.push(root);
+        }
+    }
+    roots.push(user);
     roots
 }
 
@@ -2051,5 +2082,98 @@ directory = "../i18n"
         let s = test_setting(SettingType::U32, toml::Value::Integer(0), false);
         let err = coerce_and_validate("fps", "lots", &s).expect_err("must error");
         assert!(matches!(err, ValidationError::BadSettingType { .. }));
+    }
+}
+
+#[cfg(test)]
+mod root_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    fn dirs(roots: &[PluginRoot]) -> Vec<(String, bool)> {
+        roots
+            .iter()
+            .map(|root| (root.dir.display().to_string(), root.system))
+            .collect()
+    }
+
+    #[test]
+    fn data_dirs_are_scanned_between_bundled_and_user() {
+        let roots = plugin_roots_from(
+            Some("/opt/waywallen/share".into()),
+            Some(OsStr::new("/first:/second/")),
+            "/home/u/.local/share".into(),
+            "plugins",
+        );
+        assert_eq!(
+            dirs(&roots),
+            [
+                ("/opt/waywallen/share/waywallen/plugins".into(), true),
+                ("/second/waywallen/plugins".into(), true),
+                ("/first/waywallen/plugins".into(), true),
+                ("/home/u/.local/share/waywallen/plugins".into(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn unset_or_empty_data_dirs_use_the_spec_default() {
+        for value in [None, Some(OsStr::new(""))] {
+            let roots = plugin_roots_from(None, value, "/home/u/.local/share".into(), "displays");
+            assert_eq!(
+                dirs(&roots),
+                [
+                    ("/usr/share/waywallen/displays".into(), true),
+                    ("/usr/local/share/waywallen/displays".into(), true),
+                    ("/home/u/.local/share/waywallen/displays".into(), false),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_relative_and_user_data_dirs_are_dropped() {
+        let roots = plugin_roots_from(
+            Some("/usr/bin/../share".into()),
+            Some(OsStr::new(
+                "relative:/usr/share:/home/u/.local/share:/usr/share/:/extra",
+            )),
+            "/home/u/.local/share".into(),
+            "plugins",
+        );
+        assert_eq!(
+            dirs(&roots),
+            [
+                ("/usr/share/waywallen/plugins".into(), true),
+                ("/extra/waywallen/plugins".into(), true),
+                ("/home/u/.local/share/waywallen/plugins".into(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plugin_in_a_data_dir_is_found() {
+        let data = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let plugin = data.path().join("waywallen/plugins/org.test.shared");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(
+            plugin.join("plugin.toml"),
+            "[plugin]\nid='org.test.shared'\nname='Shared'\nversion='1.0.0'\n",
+        )
+        .unwrap();
+        std::fs::write(plugin.join("files.txt"), "plugin.toml\nfiles.txt\n").unwrap();
+
+        let roots = plugin_roots_from(
+            None,
+            Some(data.path().as_os_str()),
+            home.path().to_path_buf(),
+            "plugins",
+        );
+        let scan = scan_plugin_roots(&roots);
+        let packages = scan.packages();
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].id, "org.test.shared");
+        assert!(packages[0].system);
     }
 }

@@ -42,6 +42,11 @@ install/share/waywallen/plugins/
 install/share/{applications,metainfo,icons/...}/
 ```
 
+The daemon looks for plugins in `share/waywallen/plugins/` next to its own prefix, in
+`waywallen/plugins/` under every `$XDG_DATA_DIRS` entry (`/usr/local/share:/usr/share` when
+unset), so another package can ship a plugin there, and in `$XDG_DATA_HOME/waywallen/plugins/`,
+where installed plugin packages go. Display manifests (`displays/`) are found the same way.
+
 Use `--profile debug` for development artifacts. To build or test a single package, select it
 with `-p`:
 
