@@ -32,6 +32,7 @@ export enum class SettingField {
     HideTray,
     DebugLogging,
     DuplicateRenderers,
+    SystemWallpaper,
     PointerForwarding,
     PluginUpdates,
     Blur,
@@ -54,6 +55,9 @@ export enum class SettingField {
     AddPlaybackExclusion,
     RemovePlaybackExclusion,
 };
+
+export enum class SnapshotAction { Retake,
+                                   Clear };
 
 export struct SettingsEdit {
     SettingField field;
@@ -82,6 +86,7 @@ export struct SettingsValues {
         grow_x { 50 }, grow_y { 50 }, volume { 100 }, audio_fade { 500 }, queue_mode {}, rotation_interval {};
     bool hide_tray {}, debug_log {}, duplicate_renderers {}, pointer_forwarding { true }, plugin_updates { true },
         blur {}, audio { true }, audio_capture { true }, mute_other_audio {};
+    bool system_wallpaper_enabled {}, system_wallpaper_auto { true };
 };
 
 export struct SettingsDevice {
@@ -97,6 +102,7 @@ export struct SettingsSnapshot {
     PlaybackExclusionRules playback_exclusions;
     Streams playback_streams = Streams::make();
     bool playback_exclusions_supported {}, playback_streams_loading {}, playback_streams_available {};
+    bool system_wallpaper_supported {}, snapshot_busy {};
     String playback_streams_error;
     String output, log_directory, autostart_unavailable, error;
     Vec<SettingsDevice> outputs;
@@ -168,6 +174,12 @@ auto preview(SettingsSnapshot &target, const SettingsEdit &edit) -> bool {
         break;
     case SettingField::DuplicateRenderers:
         config.duplicate_renderers = checked;
+        break;
+    case SettingField::SystemWallpaper:
+        if (!target.system_wallpaper_supported)
+            return false;
+        config.system_wallpaper_enabled = checked;
+        config.system_wallpaper_auto = false;
         break;
     case SettingField::PointerForwarding:
         config.pointer_forwarding = checked;
@@ -283,6 +295,8 @@ auto unpack(const control::M_GlobalSettings &g) -> SettingsValues {
     out.hide_tray = g.f_hide_tray_icon;
     out.debug_log = g.f_debug_logging_enabled;
     out.duplicate_renderers = g.f_duplicate_renderers_for_same_wallpaper;
+    out.system_wallpaper_enabled = g.f_system_wallpaper_enabled && *g.f_system_wallpaper_enabled;
+    out.system_wallpaper_auto = g.f_system_wallpaper_auto;
     out.pointer_forwarding = g.f_pointer_forwarding_enabled;
     out.plugin_updates = !g.f_disable_plugin_update_notifications;
     return out;
@@ -365,6 +379,7 @@ auto pack_playback_exclusions(const PlaybackExclusionRules &rules) -> Box<contro
 
 void read_global(SettingsSnapshot &target, const control::M_GlobalSettings &global) {
     target.values = unpack(global);
+    target.system_wallpaper_supported = global.f_system_wallpaper_enabled.is_some();
     target.output = unpack_output(global);
     target.exclusions = unpack_exclusions(global);
     auto rules = unpack_playback_exclusions(global);
@@ -464,6 +479,10 @@ void write_settings(control::M_GlobalSettings &g, SettingsSnapshot &next, slice<
         g.f_debug_logging_enabled = value.debug_log;
     if (wanted(SettingField::DuplicateRenderers))
         g.f_duplicate_renderers_for_same_wallpaper = value.duplicate_renderers;
+    if (next.system_wallpaper_supported && wanted(SettingField::SystemWallpaper)) {
+        g.f_system_wallpaper_auto = value.system_wallpaper_auto;
+        g.f_system_wallpaper_enabled = value.system_wallpaper_auto ? None<bool>() : Some(bool(value.system_wallpaper_enabled));
+    }
     if (wanted(SettingField::PointerForwarding))
         g.f_pointer_forwarding_enabled = value.pointer_forwarding;
     if (wanted(SettingField::PluginUpdates))
@@ -481,7 +500,9 @@ export class SettingsFeed {
         ReadAutostart,
         SetAutostart,
         ReadAudio,
-        ReadPlaybackStreams
+        ReadPlaybackStreams,
+        RetakeSnapshot,
+        ClearSnapshots,
     };
     using Inbox = Arc<Mutex<Option<SettingsReply>>>;
     struct Pending {
@@ -508,6 +529,7 @@ export class SettingsFeed {
     u64 plugin_ticket_ {};
     Option<Pending> pending_;
     Option<bool> login_target_;
+    Option<SnapshotAction> snapshot_action_, snapshot_done_;
     Option<AbortOnDropHandle<void>> debounce_;
     Option<Timer> timer_;
     bool dirty_ { true }, send_edits_ {}, read_settings_ {}, read_autostart_ {}, read_audio_ {}, read_playback_streams_ {},
@@ -548,6 +570,12 @@ export class SettingsFeed {
         } else if (send_edits_ && !queued_.is_empty()) {
             send_edits_ = false;
             request(Op::Prepare, SettingsPayload::make_settings_get(Box<control::M_SettingsGetRequest>::make()));
+        } else if (auto action = snapshot_action_.take()) {
+            auto snapshot = Box<control::M_SystemWallpaperSnapshotsRequest>::make();
+            snapshot->f_retake = *action == SnapshotAction::Retake;
+            snapshot->f_clear = *action == SnapshotAction::Clear;
+            request(snapshot->f_retake ? Op::RetakeSnapshot : Op::ClearSnapshots,
+                    SettingsPayload::make_system_wallpaper_snapshots(rstd::move(snapshot)));
         } else if (plugin_write_) {
             request(Op::PreparePlugin, SettingsPayload::make_settings_get(Box<control::M_SettingsGetRequest>::make()));
         } else if (rstd::exchange(read_settings_, false)) {
@@ -595,6 +623,14 @@ export class SettingsFeed {
 
     void complete(Op op, u64 sequence, SettingsReply reply) {
         publish();
+        if (op == Op::RetakeSnapshot || op == Op::ClearSnapshots) {
+            view_.snapshot_busy = false;
+            if (reply)
+                snapshot_done_ = Some(op == Op::RetakeSnapshot ? SnapshotAction::Retake : SnapshotAction::Clear);
+            else
+                view_.error = rstd::move(reply).unwrap_err().message;
+            return;
+        }
         if (op == Op::ReadPlaybackStreams) {
             complete_playback_streams(rstd::move(reply));
             return;
@@ -717,6 +753,8 @@ export class SettingsFeed {
         debounce_ = None();
         timer_ = None();
         login_target_ = None();
+        snapshot_action_ = None();
+        snapshot_done_ = None();
         queued_.clear();
         writing_.clear();
         plugin_write_ = None();
@@ -791,6 +829,19 @@ export class SettingsFeed {
         pump();
     }
 
+    void manage_snapshots(SnapshotAction action) {
+        if (!session_ || !view_.system_wallpaper_supported || view_.snapshot_busy ||
+            (action == SnapshotAction::Retake && !view_.values.system_wallpaper_enabled))
+            return;
+        view_.snapshot_busy = true;
+        view_.error.clear();
+        snapshot_action_ = Some(action);
+        flush();
+        publish();
+    }
+
+    auto take_snapshot_done() -> Option<SnapshotAction> { return snapshot_done_.take(); }
+
     auto set_plugin(String component, PluginSettingValues edits) -> u64 {
         if (!session_ || plugin_write_ || component.is_empty() || edits.is_empty())
             return {};
@@ -836,6 +887,8 @@ export class SettingsFeed {
         if (!rstd::exchange(dirty_, false))
             return None();
         SettingsSnapshot snapshot { .values = view_.values, .exclusions = view_.exclusions.clone(), .playback_exclusions = view_.playback_exclusions.clone(), .playback_streams = view_.playback_streams.clone(), .playback_exclusions_supported = view_.playback_exclusions_supported, .playback_streams_loading = view_.playback_streams_loading, .playback_streams_available = view_.playback_streams_available, .playback_streams_error = view_.playback_streams_error.clone(), .output = view_.output.clone(), .log_directory = view_.log_directory.clone(), .autostart_unavailable = view_.autostart_unavailable.clone(), .error = view_.error.clone(), .loaded = view_.loaded, .ww_log_active = view_.ww_log_active, .autostart_supported = view_.autostart_supported, .autostart = view_.autostart, .autostart_busy = view_.autostart_busy };
+        snapshot.system_wallpaper_supported = view_.system_wallpaper_supported;
+        snapshot.snapshot_busy = view_.snapshot_busy;
         for (const auto &device : view_.outputs)
             snapshot.outputs.push({ device.id.clone(), device.label.clone() });
         return Some(SettingsSnapshot::Ptr::make(rstd::move(snapshot)));

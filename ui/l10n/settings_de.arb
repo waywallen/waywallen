@@ -162,5 +162,14 @@
   "pref_local_thumbnail_cache_cleared": "Zwischenspeicher für lokale Vorschaubilder geleert",
   "pref_local_thumbnail_cache_operation_failed": "Zwischenspeicher für lokale Vorschaubilder konnte nicht aktualisiert werden",
   "pref_maximum_cache_size": "Maximale Größe des Zwischenspeichers",
-  "pref_cancel": "Abbrechen"
+  "pref_cancel": "Abbrechen",
+  "pref_system_wallpaper": "Systemhintergrund aktualisieren",
+  "pref_system_wallpaper_hint": "Verwendet eine Aufnahme des aktuellen Hintergrundbilds als Systemhintergrund.",
+  "pref_retake_snapshot": "Neu aufnehmen",
+  "pref_clear_snapshots": "Alle Aufnahmen löschen",
+  "pref_confirm_clear_snapshots": "Hintergrundaufnahmen löschen?",
+  "pref_clear_snapshots_message": "Alle Aufnahmen werden gelöscht. Deine Hintergrundbilder bleiben erhalten. Bis zur nächsten Aufnahme kann der Systemhintergrund verschwinden.",
+  "pref_snapshot_requested": "Neue Hintergrundaufnahme angefordert",
+  "pref_snapshots_cleared": "Hintergrundaufnahmen gelöscht",
+  "pref_system_wallpaper_failed": "Systemhintergrund konnte nicht aktualisiert werden: {error}"
 }

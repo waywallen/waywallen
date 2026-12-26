@@ -162,5 +162,14 @@
   "pref_local_thumbnail_cache_cleared": "Caché de miniaturas locales vaciada",
   "pref_local_thumbnail_cache_operation_failed": "No se pudo actualizar la caché de miniaturas locales",
   "pref_maximum_cache_size": "Tamaño máximo de la caché",
-  "pref_cancel": "Cancelar"
+  "pref_cancel": "Cancelar",
+  "pref_system_wallpaper": "Actualizar el fondo de pantalla del sistema",
+  "pref_system_wallpaper_hint": "Usa una captura del fondo de pantalla actual como fondo del sistema.",
+  "pref_retake_snapshot": "Volver a capturar",
+  "pref_clear_snapshots": "Borrar todas las capturas",
+  "pref_confirm_clear_snapshots": "¿Borrar las capturas de los fondos de pantalla?",
+  "pref_clear_snapshots_message": "Se borrarán todas las capturas. Tus fondos de pantalla se conservarán. El fondo del sistema puede desaparecer hasta que se guarde una nueva captura.",
+  "pref_snapshot_requested": "Se ha solicitado una nueva captura del fondo de pantalla",
+  "pref_snapshots_cleared": "Se han borrado las capturas de los fondos de pantalla",
+  "pref_system_wallpaper_failed": "No se pudo actualizar el fondo de pantalla del sistema: {error}"
 }

@@ -27,6 +27,7 @@ export struct SettingsOverlayInputs {
     cx::Action<void(AppearancePreferences)> save;
     vui::state::Value<SettingsSnapshot::Ptr> global;
     cx::Action<void(SettingsEdit)> edit;
+    cx::Action<void(SnapshotAction)> manage_snapshots;
     cx::Action<void()> refresh, flush, refresh_playback_streams;
     cx::Action<void(bool)> set_autostart;
     cx::Action<void(ref<str>)> open_log;

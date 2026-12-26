@@ -141,5 +141,14 @@
   "pref_local_thumbnail_cache_cleared": "Cache delle miniature locali svuotata",
   "pref_local_thumbnail_cache_operation_failed": "Impossibile aggiornare la cache delle miniature locali",
   "pref_maximum_cache_size": "Dimensione massima della cache",
-  "pref_cancel": "Annulla"
+  "pref_cancel": "Annulla",
+  "pref_system_wallpaper": "Aggiorna lo sfondo di sistema",
+  "pref_system_wallpaper_hint": "Usa un'istantanea dello sfondo attuale come sfondo di sistema.",
+  "pref_retake_snapshot": "Ripeti acquisizione",
+  "pref_clear_snapshots": "Elimina tutte le istantanee",
+  "pref_confirm_clear_snapshots": "Eliminare le istantanee degli sfondi?",
+  "pref_clear_snapshots_message": "Tutte le istantanee verranno eliminate. I tuoi sfondi verranno conservati. Lo sfondo di sistema potrebbe scomparire finché non viene salvata una nuova istantanea.",
+  "pref_snapshot_requested": "Richiesta una nuova istantanea dello sfondo",
+  "pref_snapshots_cleared": "Istantanee degli sfondi eliminate",
+  "pref_system_wallpaper_failed": "Impossibile aggiornare lo sfondo di sistema: {error}"
 }

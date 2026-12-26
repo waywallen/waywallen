@@ -1297,6 +1297,9 @@ auto run_window(WindowOptions options) -> int {
                                                .edit = cx::Action<void(SettingsEdit)> { [settings_feed](SettingsEdit edit) mutable {
                                                    settings_feed.get()->edit(rstd::move(edit));
                                                } },
+                                               .manage_snapshots = cx::Action<void(SnapshotAction)> { [settings_feed](SnapshotAction action) mutable {
+                                                   settings_feed.get()->manage_snapshots(action);
+                                               } },
                                                .refresh = cx::Action<void()> { [settings_feed, &thumbnails]() mutable {
                                                    settings_feed.get()->refresh();
                                                    thumbnails.refresh_network_cache();
@@ -1504,6 +1507,14 @@ auto run_window(WindowOptions options) -> int {
                 for (const auto &event : update.events) {
                     playlists.get()->event(event);
                     playlist_editor.get()->event(event);
+                    if (event.o_payload && event.o_payload->is_system_wallpaper_failed()) {
+                        const auto locale = vui::state::read(language.value());
+                        if (!locale)
+                            return Err(vui::UiError::InvalidValue);
+                        const auto words = l10n::settings::messages(locale->value().message_locale.as_str());
+                        const auto &failure = *event.o_payload->as_system_wallpaper_failed();
+                        show_error_notice(words.pref_system_wallpaper_failed(failure.f_error.as_str()).as_str());
+                    }
                 }
             if (auto snapshot = playlists.get()->drain())
                 if (playlist_state.set(rstd::move(snapshot).unwrap()).is_err())
@@ -1619,6 +1630,12 @@ auto run_window(WindowOptions options) -> int {
             if (auto snapshot = settings_feed.get()->drain())
                 if (settings_state.set(rstd::move(snapshot).unwrap()).is_err())
                     return Err(vui::UiError::InvalidValue);
+            if (auto action = settings_feed.get()->take_snapshot_done()) {
+                (void)window_notices.show({ .message_content = [action = *action](const cx::LocaleContext &context) {
+                    const auto words = l10n::settings::messages(context.message_locale.as_str());
+                    return action == SnapshotAction::Retake ? words.pref_snapshot_requested() : words.pref_snapshots_cleared();
+                } });
+            }
             for (const auto &receipt : settings_feed.get()->take_plugin_receipts())
                 plugin_settings.get()->accept(receipt);
             if (auto snapshot = plugin_settings.get()->drain())

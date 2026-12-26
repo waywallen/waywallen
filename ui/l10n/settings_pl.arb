@@ -141,5 +141,14 @@
   "pref_local_thumbnail_cache_cleared": "Wyczyszczono pamięć podręczną lokalnych miniatur",
   "pref_local_thumbnail_cache_operation_failed": "Nie udało się zaktualizować pamięci podręcznej lokalnych miniatur",
   "pref_maximum_cache_size": "Maksymalny rozmiar pamięci podręcznej",
-  "pref_cancel": "Anuluj"
+  "pref_cancel": "Anuluj",
+  "pref_system_wallpaper": "Aktualizuj tapetę systemową",
+  "pref_system_wallpaper_hint": "Używa zrzutu bieżącej tapety jako tła systemowego.",
+  "pref_retake_snapshot": "Zrób nowy zrzut",
+  "pref_clear_snapshots": "Usuń wszystkie zrzuty",
+  "pref_confirm_clear_snapshots": "Usunąć zrzuty tapet?",
+  "pref_clear_snapshots_message": "Wszystkie zrzuty zostaną usunięte. Tapety zostaną zachowane. Tło systemowe może zniknąć do czasu zapisania nowego zrzutu.",
+  "pref_snapshot_requested": "Zlecono wykonanie nowego zrzutu tapety",
+  "pref_snapshots_cleared": "Usunięto zrzuty tapet",
+  "pref_system_wallpaper_failed": "Nie udało się zaktualizować tapety systemowej: {error}"
 }

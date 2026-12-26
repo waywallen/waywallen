@@ -162,5 +162,14 @@
   "pref_local_thumbnail_cache_cleared": "已清除本地缩略图缓存",
   "pref_local_thumbnail_cache_operation_failed": "无法更新本地缩略图缓存",
   "pref_maximum_cache_size": "最大缓存大小",
-  "pref_cancel": "取消"
+  "pref_cancel": "取消",
+  "pref_system_wallpaper": "更新系统壁纸",
+  "pref_system_wallpaper_hint": "将当前壁纸的快照设为系统背景。",
+  "pref_retake_snapshot": "重新截图",
+  "pref_clear_snapshots": "清除所有快照",
+  "pref_confirm_clear_snapshots": "清除壁纸快照？",
+  "pref_clear_snapshots_message": "所有快照将被删除，原始壁纸将保留。保存新快照之前，系统背景可能会消失。",
+  "pref_snapshot_requested": "已请求重新截取壁纸快照",
+  "pref_snapshots_cleared": "壁纸快照已清除",
+  "pref_system_wallpaper_failed": "系统壁纸更新失败：{error}"
 }

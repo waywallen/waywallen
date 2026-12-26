@@ -33,6 +33,7 @@ dependencies:
   # FFmpeg 7.1 uses VK_KHR_portability_subset, removed in Vulkan SDK 1.4.370.
   - libvulkan-headers<1.4.370
   - libvulkan-loader
+  - libegl-devel
   - libgles-devel
   - lz4-c
   - libva-utils

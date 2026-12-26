@@ -132,5 +132,14 @@
   "pref_local_thumbnail_cache_cleared": "Cache de miniaturas locais limpo",
   "pref_local_thumbnail_cache_operation_failed": "Não foi possível atualizar o cache de miniaturas locais",
   "pref_maximum_cache_size": "Tamanho máximo do cache",
-  "pref_cancel": "Cancelar"
+  "pref_cancel": "Cancelar",
+  "pref_system_wallpaper": "Atualizar o papel de parede do sistema",
+  "pref_system_wallpaper_hint": "Usa uma captura do papel de parede atual como plano de fundo do sistema.",
+  "pref_retake_snapshot": "Refazer captura",
+  "pref_clear_snapshots": "Apagar todas as capturas",
+  "pref_confirm_clear_snapshots": "Apagar as capturas dos papéis de parede?",
+  "pref_clear_snapshots_message": "Todas as capturas serão apagadas. Seus papéis de parede serão mantidos. O plano de fundo do sistema pode desaparecer até que uma nova captura seja salva.",
+  "pref_snapshot_requested": "Nova captura do papel de parede solicitada",
+  "pref_snapshots_cleared": "Capturas dos papéis de parede apagadas",
+  "pref_system_wallpaper_failed": "Não foi possível atualizar o papel de parede do sistema: {error}"
 }

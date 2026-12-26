@@ -249,6 +249,67 @@ auto toggle_edit(const SettingsOverlayInputs &inputs, SettingField field) -> cx:
     } };
 }
 
+[[vui::compose]] auto system_wallpaper(const SettingsOverlayInputs &inputs, const SettingsSnapshot &settings,
+                                       const mat::Theme &theme) -> cx::Element {
+    const auto confirm = cx::state(false);
+    const auto manage = inputs.manage_snapshots;
+    const bool enabled = settings.values.system_wallpaper_enabled;
+    const bool available = settings.loaded && !settings.snapshot_busy;
+    auto controls = cx::elements({
+        toggle(tr::pref_system_wallpaper(), enabled, available, toggle_edit(inputs, SettingField::SystemWallpaper), theme, tr::pref_system_wallpaper_hint()),
+        cx::row({ .gap = 8 },
+                cx::elements({
+                    mat::button({
+                        .label = tr::pref_retake_snapshot(),
+                        .on_click = mat::ClickAction { [manage] {
+                            manage(SnapshotAction::Retake);
+                        } },
+                        .enabled = available && enabled,
+                        .variant = mat::ButtonVariant::Text,
+                    }),
+                    mat::button({
+                        .label = tr::pref_clear_snapshots(),
+                        .on_click = mat::ClickAction { [confirm] {
+                            (void)confirm.set(true);
+                        } },
+                        .enabled = available,
+                        .variant = mat::ButtonVariant::Text,
+                    }),
+                })),
+    });
+    if (confirm.get()) {
+        const auto dismiss = mat::ClickAction { [confirm] {
+            (void)confirm.set(false);
+        } };
+        controls.push(mat::alert_dialog({
+            .on_dismiss_request = cx::Action<void(vui::PopupCloseReason)> { [dismiss](vui::PopupCloseReason) {
+                dismiss();
+            } },
+            .title = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+                return mat::text({ .value = tr::pref_confirm_clear_snapshots() });
+            } }),
+            .text = Some(mat::DialogSlot { [](const mat::DialogContentStyle &) {
+                return mat::text({ .value = tr::pref_clear_snapshots_message() });
+            } }),
+            .dismiss_button = [dismiss] {
+                return mat::button({ .label = tr::pref_cancel(), .on_click = dismiss, .variant = mat::ButtonVariant::Text });
+            },
+            .confirm_button = [dismiss, manage, available] {
+                return mat::button({
+                    .label = tr::pref_clear_snapshots(),
+                    .on_click = mat::ClickAction { [dismiss, manage] {
+                        dismiss();
+                        manage(SnapshotAction::Clear);
+                    } },
+                    .enabled = available,
+                    .variant = mat::ButtonVariant::Text,
+                });
+            },
+        }));
+    }
+    return cx::column({ .gap = 4 }, rstd::move(controls));
+}
+
 [[vui::compose]] auto slider_row(String title, String units, u32 value, unsigned low, unsigned high, unsigned step,
                                  const SettingsOverlayInputs &inputs, SettingField field, bool enabled, Scalar width,
                                  const mat::Theme &theme) -> cx::Element {
@@ -587,67 +648,67 @@ template <class View>
             { .passive_hover = true });
         login_label = rstd::move(login_label).modifier(reason);
     }
-    section(rows,
-            tr::pref_behavior(),
-            cx::elements({
-                toggle(tr::pref_auto_expand_sidebar(),
-                       prefs.sidebar_auto_expand,
-                       true,
-                       cx::Action<void(bool)> { [inputs](bool checked) {
-                           set_preference(inputs, &AppearancePreferences::sidebar_auto_expand, checked);
-                       } },
-                       theme,
-                       tr::pref_auto_expand_hint()),
-                toggle(tr::pref_single_ui_instance(),
-                       cx::read(inputs.single_ui_instance),
-                       inputs.single_ui_supported,
-                       inputs.set_single_ui_instance,
-                       theme,
-                       tr::pref_single_ui_hint()),
-                toggle(tr::pref_quit_ui_with_daemon(),
-                       cx::read(inputs.quit_with_daemon),
-                       true,
-                       inputs.set_quit_with_daemon,
-                       theme,
-                       tr::pref_quit_ui_hint()),
+    auto behavior = cx::elements({
+        toggle(tr::pref_auto_expand_sidebar(),
+               prefs.sidebar_auto_expand,
+               true,
+               cx::Action<void(bool)> { [inputs](bool checked) {
+                   set_preference(inputs, &AppearancePreferences::sidebar_auto_expand, checked);
+               } },
+               theme,
+               tr::pref_auto_expand_hint()),
+        toggle(tr::pref_single_ui_instance(),
+               cx::read(inputs.single_ui_instance),
+               inputs.single_ui_supported,
+               inputs.set_single_ui_instance,
+               theme,
+               tr::pref_single_ui_hint()),
+        toggle(tr::pref_quit_ui_with_daemon(),
+               cx::read(inputs.quit_with_daemon),
+               true,
+               inputs.set_quit_with_daemon,
+               theme,
+               tr::pref_quit_ui_hint()),
 #if LITO_FEAT_UPDATE_CHECK
-                toggle(tr::pref_check_for_updates(),
-                       cx::read(inputs.updates)->enabled,
-                       true,
-                       inputs.set_update_check,
-                       theme,
-                       tr::pref_check_updates_hint()),
+        toggle(tr::pref_check_for_updates(),
+               cx::read(inputs.updates)->enabled,
+               true,
+               inputs.set_update_check,
+               theme,
+               tr::pref_check_updates_hint()),
 #endif
-                preference_row(rstd::move(login_label),
-                               cx::elements({ mat::switch_control({
-                                   .label = tr::pref_start_at_login(),
-                                   .checked = settings->autostart,
-                                   .on_change = inputs.set_autostart,
-                                   .enabled = settings->autostart_supported && !settings->autostart_busy,
-                               }) })),
-                toggle(tr::pref_hide_tray_icon(),
-                       global.hide_tray,
-                       ready,
-                       toggle_edit(inputs, SettingField::HideTray),
-                       theme,
-                       tr::pref_hide_tray_hint()),
-                toggle(tr::pref_allow_duplicate_renderers(),
-                       global.duplicate_renderers,
-                       ready,
-                       toggle_edit(inputs, SettingField::DuplicateRenderers),
-                       theme),
-                toggle(tr::pref_mouse_forwarding(),
-                       global.pointer_forwarding,
-                       ready,
-                       toggle_edit(inputs, SettingField::PointerForwarding),
-                       theme),
-                toggle(tr::pref_plugin_update_notifications(),
-                       global.plugin_updates,
-                       ready,
-                       toggle_edit(inputs, SettingField::PluginUpdates),
-                       theme),
-            }),
-            theme);
+        preference_row(rstd::move(login_label),
+                       cx::elements({ mat::switch_control({
+                           .label = tr::pref_start_at_login(),
+                           .checked = settings->autostart,
+                           .on_change = inputs.set_autostart,
+                           .enabled = settings->autostart_supported && !settings->autostart_busy,
+                       }) })),
+        toggle(tr::pref_hide_tray_icon(),
+               global.hide_tray,
+               ready,
+               toggle_edit(inputs, SettingField::HideTray),
+               theme,
+               tr::pref_hide_tray_hint()),
+        toggle(tr::pref_allow_duplicate_renderers(),
+               global.duplicate_renderers,
+               ready,
+               toggle_edit(inputs, SettingField::DuplicateRenderers),
+               theme),
+        toggle(tr::pref_mouse_forwarding(),
+               global.pointer_forwarding,
+               ready,
+               toggle_edit(inputs, SettingField::PointerForwarding),
+               theme),
+        toggle(tr::pref_plugin_update_notifications(),
+               global.plugin_updates,
+               ready,
+               toggle_edit(inputs, SettingField::PluginUpdates),
+               theme),
+    });
+    if (settings->system_wallpaper_supported)
+        behavior.push(system_wallpaper(inputs, *settings, theme));
+    section(rows, tr::pref_behavior(), rstd::move(behavior), theme);
 
     constexpr Label transition_modes[] { &tr::Messages::pref_none,
                                          &tr::Messages::pref_fade,

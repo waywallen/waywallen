@@ -162,5 +162,14 @@
   "pref_local_thumbnail_cache_cleared": "Кеш локальних мініатюр очищено",
   "pref_local_thumbnail_cache_operation_failed": "Не вдалося оновити кеш локальних мініатюр",
   "pref_maximum_cache_size": "Максимальний розмір кешу",
-  "pref_cancel": "Скасувати"
+  "pref_cancel": "Скасувати",
+  "pref_system_wallpaper": "Оновлювати системні шпалери",
+  "pref_system_wallpaper_hint": "Використовує знімок поточних шпалер як системне тло.",
+  "pref_retake_snapshot": "Зробити новий знімок",
+  "pref_clear_snapshots": "Видалити всі знімки",
+  "pref_confirm_clear_snapshots": "Видалити знімки шпалер?",
+  "pref_clear_snapshots_message": "Усі знімки буде видалено. Ваші шпалери буде збережено. Системне тло може зникнути, доки не буде збережено новий знімок.",
+  "pref_snapshot_requested": "Запитано новий знімок шпалер",
+  "pref_snapshots_cleared": "Знімки шпалер видалено",
+  "pref_system_wallpaper_failed": "Не вдалося оновити системні шпалери: {error}"
 }

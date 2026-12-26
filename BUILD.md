@@ -17,6 +17,7 @@
 | ICU, OpenSSL | - | Translation codegen (host ICU), TLS |
 | glslang, protoc | - | Shader and protobuf build tools |
 | GBM | - | Development package |
+| EGL / GLES2 headers | - | Wallpaper frame capture: `libegl-dev` and `libgles-dev` (Debian/Ubuntu), or the corresponding development packages |
 | ffmpeg | - | Development packages used by the renderer plugins |
 
 ## Build, install, run
@@ -97,6 +98,11 @@ lito install --prefix package-root/usr --profile release
 
 Packages should consume the staged install tree. Lito is the public project build interface; CMake
 is only used internally by source dependency providers.
+
+For a paired local build of the system background provider, set `WAYWALLEN_DISPLAY_SRC`
+to the local waywallen-display checkout, or set `WAYWALLEN_DISPLAY_REPO` and
+`WAYWALLEN_DISPLAY_REF` to the repository and revision to build. Update the default
+AppImage pin after the display provider lands in waywallen-display.
 
 The protocol XMLs (`protocol/*.xml`) and `proto/control.proto` / `proto/filter.proto` are build-time
 codegen inputs and are not shipped in the package. Read them from the source tree if you need to
