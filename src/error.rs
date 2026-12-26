@@ -73,6 +73,11 @@ pub enum Error {
     #[error("no renderer for wallpaper type '{0}'")]
     NoRendererForType(String),
 
+    /// The only renderers for this wallpaper type belong to a plugin the
+    /// user turned off. Reported with the `NoRendererForType` code.
+    #[error("wallpaper type '{ty}' is only handled by the disabled plugin '{plugin_id}'")]
+    RendererPluginDisabled { ty: String, plugin_id: String },
+
     /// The caller named a specific renderer but the wallpaper's type
     /// is not in the manifest's `types` list.
     #[error("renderer '{renderer}' does not support wallpaper type '{ty}'")]
@@ -239,7 +244,9 @@ impl Error {
             Self::NoDisplayRegistered => E::NoDisplayRegistered,
             Self::WallpaperNotFound(_) => E::WallpaperNotFound,
             Self::RendererNotFound(_) => E::RendererNotFound,
-            Self::NoRendererForType(_) => E::NoRendererForType,
+            Self::NoRendererForType(_) | Self::RendererPluginDisabled { .. } => {
+                E::NoRendererForType
+            }
             Self::RendererTypeMismatch { .. } => E::RendererTypeMismatch,
             Self::RendererSpawnFailed(_) => E::RendererSpawnFailed,
             Self::RendererControlFailed(_) => E::RendererControlFailed,

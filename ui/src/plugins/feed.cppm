@@ -26,7 +26,8 @@ export enum class PluginManageOperation { List,
                                           Install,
                                           Delete,
                                           CheckUpdates,
-                                          InstallUpdate };
+                                          InstallUpdate,
+                                          SetEnabled };
 
 export struct PluginManageNotice {
     PluginManageOperation operation;
@@ -40,7 +41,7 @@ export struct PluginPackage {
     PluginText name;
     Vec<String> renderers;
     PluginUpdateStatus update { PluginUpdateStatus::Unknown };
-    bool system {}, incompatible {}, can_update {};
+    bool system {}, incompatible {}, can_update {}, disabled {};
 };
 
 export struct PluginPackagePreview {
@@ -55,7 +56,7 @@ export struct PluginManageSnapshot {
     Vec<PluginPackage::Ptr> packages;
     Vec<String> inactive_user, inactive_system;
     Option<PluginPackagePreview::Ptr> preview;
-    String updating, deleting;
+    String updating, deleting, toggling;
     Option<vui::Scalar> update_progress;
     bool connected {}, inspecting {}, installing {}, checking {};
 
@@ -106,6 +107,7 @@ auto project_package(const control::M_PluginInfo &wire) -> PluginPackage::Ptr {
         .version = wire.f_version.clone(),
         .name = read_plugin_text(wire.f_name_text, fallback),
         .system = wire.f_system,
+        .disabled = wire.f_disabled,
     };
     for (const auto &renderer : wire.f_renderers)
         if (!renderer->f_name.is_empty())
@@ -295,6 +297,8 @@ export class PluginManageFeed {
             view_.installing = false;
         if (op == Op::Delete)
             view_.deleting.clear();
+        if (op == Op::SetEnabled)
+            view_.toggling.clear();
         if (op == Op::Inspect && preview_generation != preview_generation_)
             return;
         if (!reply) {
@@ -336,6 +340,9 @@ export class PluginManageFeed {
             refresh();
             return;
         }
+        case Op::SetEnabled:
+            refresh();
+            return;
         case Op::CheckUpdates:
             accept_progress(op, {}, payload.as_plugin_update_check()->f_query_id.clone());
             return;
@@ -427,6 +434,21 @@ export class PluginManageFeed {
         }
     }
 
+    void set_enabled(ref<str> id, bool enabled) {
+        if (!session_ || !view_.toggling.is_empty())
+            return;
+        for (const auto &row : view_.packages) {
+            if (row->id.as_str() != id || row->disabled != enabled)
+                continue;
+            auto request = Box<control::M_PluginSetEnabledRequest>::make();
+            request->f_plugin_id = String::make(id);
+            request->f_enabled = enabled;
+            view_.toggling = String::make(id);
+            start(Op::SetEnabled, PluginManagePayload::make_plugin_set_enabled(rstd::move(request)), String::make(id));
+            return;
+        }
+    }
+
     void inspect(ref<str> path) {
         if (!view_.can_inspect() || path.is_empty())
             return;
@@ -481,6 +503,7 @@ export class PluginManageFeed {
             .inactive_system = view_.inactive_system.clone(),
             .updating = view_.updating.clone(),
             .deleting = view_.deleting.clone(),
+            .toggling = view_.toggling.clone(),
             .update_progress = view_.update_progress,
             .connected = view_.connected,
             .inspecting = view_.inspecting,

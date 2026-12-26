@@ -163,7 +163,7 @@ pub(super) async fn dispatch_inner(
             let registry = state.renderer_manager.registry_snapshot();
             let renderer = registry
                 .resolve(&wp_type)
-                .ok_or_else(|| Error::NoRendererForType(wp_type.clone()))?;
+                .ok_or_else(|| registry.unresolved(&wp_type))?;
             state
                 .settings
                 .apply_global_renderer_settings(renderer, &mut settings);
@@ -331,7 +331,12 @@ pub(super) async fn dispatch_inner(
 
         Req::PluginList(_) => {
             let registry = state.renderer_manager.registry_snapshot();
-            let renderer_defs: Vec<_> = registry.all_renderers().into_iter().cloned().collect();
+            let renderer_defs: Vec<_> = registry
+                .all_renderers()
+                .into_iter()
+                .chain(registry.disabled_renderers())
+                .cloned()
+                .collect();
             let packages = state.plugins.read().await.clone();
             let inactive_system = state.inactive_system.read().await.clone();
             let inactive_user = state.inactive_user.read().await.clone();
@@ -358,6 +363,7 @@ pub(super) async fn dispatch_inner(
                         compatible: pkg.incompat.is_none(),
                         reason: pkg.incompat.clone().unwrap_or_default(),
                     }),
+                    disabled: pkg.disabled,
                 });
             }
             Res::PluginList(pb::PluginListResponse {
@@ -366,6 +372,16 @@ pub(super) async fn dispatch_inner(
                 inactive_user,
                 supported_entry_versions: crate::plugin::source::SUPPORTED_ENTRY_VERSIONS.to_vec(),
                 spawn_version: crate::wallframe::renderer_manager::SPAWN_VERSION,
+            })
+        }
+
+        Req::PluginSetEnabled(r) => {
+            let enabled =
+                crate::application::set_plugin_enabled(state, r.plugin_id.clone(), r.enabled)
+                    .await?;
+            Res::PluginSetEnabled(pb::PluginSetEnabledResponse {
+                plugin_id: r.plugin_id,
+                enabled,
             })
         }
 

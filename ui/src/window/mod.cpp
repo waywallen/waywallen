@@ -1259,6 +1259,9 @@ auto run_window(WindowOptions options) -> int {
                                                    .install_update = cx::Action<void(ref<str>)> { [plugins](ref<str> id) mutable {
                                                        plugins.get()->install_update(id);
                                                    } },
+                                                   .set_enabled = cx::Action<void(ref<str>, bool)> { [plugins](ref<str> id, bool enabled) mutable {
+                                                       plugins.get()->set_enabled(id, enabled);
+                                                   } },
                                                    .can_pick_zip = true,
                                                },
                                                .picking_file = picking_file.value(),

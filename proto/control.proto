@@ -115,6 +115,7 @@ message Request {
     RemoteWallpaperLookupRequest remote_wallpaper_lookup = 101;
     PlaybackStreamListRequest playback_stream_list = 102;
     PlaybackStepRequest playback_step = 103;
+    PluginSetEnabledRequest plugin_set_enabled = 104;
   }
 }
 
@@ -217,6 +218,7 @@ message Response {
     RemoteWallpaperLookupResponse remote_wallpaper_lookup = 101;
     PlaybackStreamListResponse playback_stream_list = 102;
     Empty                      playback_step = 103;
+    PluginSetEnabledResponse   plugin_set_enabled = 104;
   }
 }
 
@@ -2480,6 +2482,23 @@ message PluginInfo {
   PluginUpdateInfo update_info = 8;
   PluginCompat compat = 9;
   PluginMessage name_text = 10;
+  // Turned off with `PluginSetEnabledRequest`: still installed and listed,
+  // but none of its components are loaded. Absent (false) means enabled.
+  bool disabled = 11;
+}
+
+// Turn an installed plugin off without uninstalling it, or back on. While
+// off, its sources are not offered or queried and its renderers are not
+// used to apply wallpapers; it stays in `PluginListResponse` with
+// `disabled` set. Persisted by the daemon and applied at once, announced by
+// `plugin_changed`; no restart. Wallpapers already playing keep playing.
+message PluginSetEnabledRequest {
+  string plugin_id = 1;
+  bool enabled = 2;
+}
+message PluginSetEnabledResponse {
+  string plugin_id = 1;
+  bool enabled = 2;
 }
 
 message PluginListRequest {}

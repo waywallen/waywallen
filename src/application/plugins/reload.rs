@@ -13,6 +13,9 @@ fn registry_from_scan(scan: &PluginScan) -> RendererRegistry {
     for definition in &scan.renderers {
         registry.register(definition.clone());
     }
+    for definition in &scan.disabled_renderers {
+        registry.register_disabled(definition.clone());
+    }
     registry
 }
 
@@ -115,9 +118,10 @@ async fn reload_source_entries(
 
 pub(super) async fn apply_scan(
     app: &Arc<DaemonContext>,
-    scan: PluginScan,
+    mut scan: PluginScan,
     installed_plugin_id: &str,
 ) -> Result<Vec<PluginPackageMeta>> {
+    scan.disable(&app.settings.disabled_plugins());
     let registry = registry_from_scan(&scan);
     let packages = scan.packages();
     let translation_documents = scan.translation_documents().map_err(|error| {

@@ -28,6 +28,7 @@ export struct PluginManageInputs {
     vui::state::Value<PluginTranslations::Ptr> translations;
     cx::Action<void()> check_updates, pick_zip, confirm_install, dismiss_inspect;
     cx::Action<void(ref<str>)> remove, install_update;
+    cx::Action<void(ref<str>, bool)> set_enabled;
     bool can_pick_zip {};
 };
 
@@ -173,6 +174,19 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
     return cx::window_popup_host(cx::row({ rstd::move(button), rstd::move(more) }), cx::elements({ rstd::move(menu) }));
 }
 
+[[vui::compose]] auto enabled_switch(PluginPackage::Ptr row, PluginManageSnapshot::Ptr state,
+                                     const PluginManageInputs &inputs) -> cx::Element {
+    const bool idle = state->connected && state->toggling.is_empty() && state->updating.as_str() != row->id.as_str() && state->deleting.as_str() != row->id.as_str();
+    return mat::switch_control({
+        .label = tr::enabled(),
+        .checked = !row->disabled,
+        .on_change = cx::Action<void(bool)> { [action = inputs.set_enabled, row = row.clone()](bool enabled) {
+            action(row->id.as_str(), enabled);
+        } },
+        .enabled = idle,
+    });
+}
+
 [[vui::compose]] auto package_row(PluginPackage::Ptr row, PluginManageSnapshot::Ptr state, String label,
                                   Scalar tag_width, const PluginManageInputs &inputs, const mat::Theme &theme) -> cx::Element {
     auto colors = mat::list_item_colors(theme);
@@ -194,6 +208,8 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
             [row = row.clone(), state = state.clone(), tag_width, theme, inputs] [[vui::compose]] (
                 const mat::ListItemScope &) {
                 Vec<cx::Element> tags;
+                if (row->disabled)
+                    tags.push(badge(tr::disabled(), theme.colors.surface_container_highest, theme.colors.on_surface_variant));
                 if (row->incompatible)
                     tags.push(
                         reason_badge(tr::incompatible(), row->incompatibility.as_str(), theme));
@@ -205,10 +221,13 @@ auto badge_list(slice<String> values, const mat::Theme &theme) -> cx::Element {
                                 { .column_spacing = 6, .row_spacing = 6, .row_alignment = Alignment::End })
                                 .max_width(tag_width)
                                 .align_x(Alignment::End);
-                if (row->system && !row->can_update && state->updating.as_str() != row->id.as_str())
-                    return cx::column({ rstd::move(info) }).align_x(Alignment::End).align_y(Alignment::Start);
-                auto actions = package_actions(row.clone(), state.clone(), inputs).align_x(Alignment::End);
-                return cx::column({ rstd::move(info), rstd::move(actions) })
+                const bool no_actions = row->system && !row->can_update && state->updating.as_str() != row->id.as_str();
+                auto controls = cx::row({ .gap = 4, .vertical = Some(Alignment::Center) }, [&](cx::RowScope &line) {
+                    line.add(enabled_switch(row.clone(), state.clone(), inputs));
+                    if (!no_actions)
+                        line.add(package_actions(row.clone(), state.clone(), inputs));
+                });
+                return cx::column({ .gap = 4 }, { rstd::move(info), rstd::move(controls).align_x(Alignment::End) })
                     .align_x(Alignment::End)
                     .align_y(Alignment::Start);
             } }),
@@ -374,6 +393,8 @@ export auto plugin_manage_notice_text(const PluginManageNotice &notice, ref<str>
             return messages.install_failed();
         case Op::InstallUpdate:
             return messages.update_failed();
+        case Op::SetEnabled:
+            return messages.toggle_failed();
         default:
             return {};
         }

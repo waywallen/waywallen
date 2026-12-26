@@ -114,7 +114,12 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
             plugin_dir.join("plugins"),
         ));
     }
+    // Loaded before the plugin scan: plugins the user turned off are left
+    // out of everything built from it.
+    let settings_store =
+        settings::SettingsStore::load_or_default(settings::default_config_path()).await;
     let mut plugin_scan = plugin::renderer_registry::scan_plugin_roots(&plugin_roots);
+    plugin_scan.disable(&settings_store.disabled_plugins());
     let plugin_translations = plugin_scan
         .translation_documents()
         .map_err(|error| anyhow::anyhow!("load plugin translations: {error}"))?;
@@ -133,6 +138,9 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
     for def in &plugin_scan.renderers {
         registry.register(def.clone());
     }
+    for def in &plugin_scan.disabled_renderers {
+        registry.register_disabled(def.clone());
+    }
 
     // Create an empty source manager now; Lua loading and source scans
     // run later in a background task.
@@ -146,8 +154,6 @@ pub async fn run(cli: DaemonConfig) -> anyhow::Result<()> {
         .expect("renderer process exit receiver already taken");
     router.start_process_exit_listener(process_exits);
     renderer_mgr.start_reaper();
-    let settings_store =
-        settings::SettingsStore::load_or_default(settings::default_config_path()).await;
     crate::logging::apply_debug_setting(settings_store.global().debug_logging_enabled);
     renderer_mgr
         .initialize_renderer_log_level(settings_store.global().debug_logging_enabled)
