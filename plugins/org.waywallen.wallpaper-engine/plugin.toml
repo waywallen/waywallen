@@ -1,0 +1,23 @@
+# Wallpaper Engine — the Steam Workshop source.
+#
+# Browsing, downloading and subscribing live here rather than in the renderer
+# plugins: a wallpaper is found, downloaded and listed without any renderer
+# installed, and rendering a type is a separate, optional package.
+
+[plugin]
+id = "org.waywallen.wallpaper-engine"
+name = "Wallpaper Engine"
+version = "0.6.3"
+entry = "main.lua"
+entry_version = 5
+
+# Reads the resolution out of a scene package. It lives with the source
+# rather than the renderer: probe programs are registered through a plugin's
+# Lua entry, and a renderer-only package has none.
+[plugin.probe]
+entry = "probe.lua"
+version = 1
+types = ["scene"]
+
+[plugin.i18n]
+directory = "i18n"

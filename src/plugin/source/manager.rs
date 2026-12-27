@@ -301,6 +301,15 @@ impl LuaPluginRegistry {
     }
 
     pub fn load_entry(&self, entry: &crate::plugin::renderer_registry::EntryRef) -> Result<String> {
+        // Runs once per install (the marker makes it a no-op afterwards) and
+        // only for the built-in Workshop source. Require the packaged plugin:
+        // the migration copies saved Steam cookies, and a user-supplied package
+        // that claims the same id must never receive them.
+        if entry.plugin_system {
+            if let Err(error) = self.state_store.migrate_workshop_session(&entry.plugin_id) {
+                log::warn!("could not migrate Workshop session: {error:#}");
+            }
+        }
         let mut runtime = LuaPluginRuntime::new()?;
         runtime.set_state_store(self.state_store.clone());
         if let Some(db) = self.db.read().expect("plugin DB lock poisoned").clone() {
@@ -339,9 +348,7 @@ impl LuaPluginRegistry {
         });
         let mut plugins = self.plugins.write().expect("plugin registry lock poisoned");
         if plugins.contains_key(&name) {
-            return Err(Error::Internal(anyhow!(
-                "duplicate Lua plugin name '{name}'"
-            )));
+            return Err(Error::SourceNameTaken(name));
         }
         plugins.insert(name.clone(), handle);
         Ok(name)

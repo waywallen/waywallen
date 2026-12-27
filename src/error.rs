@@ -73,6 +73,13 @@ pub enum Error {
     #[error("no renderer for wallpaper type '{0}'")]
     NoRendererForType(String),
 
+    /// Two packages expose a source plugin under the same Lua name. The one
+    /// loaded first wins; the other package still contributes its renderers.
+    /// This is expected while an older package still carries a source that
+    /// the daemon now ships itself.
+    #[error("another installed package already provides a source plugin named '{0}'")]
+    SourceNameTaken(String),
+
     /// The caller named a specific renderer but the wallpaper's type
     /// is not in the manifest's `types` list.
     #[error("renderer '{renderer}' does not support wallpaper type '{ty}'")]
@@ -245,6 +252,7 @@ impl Error {
             Self::RendererControlFailed(_) => E::RendererControlFailed,
             Self::RendererFrameFailed(_) => E::RendererFrameFailed,
             Self::SourcePluginNotFound(_) => E::SourcePluginNotFound,
+            Self::SourceNameTaken(_) => E::PluginInstallFailed,
             Self::SourceApplyFailed { .. } => E::SourceApplyFailed,
             Self::SourceItemRemoveUnsupported(_) => E::SourceItemRemoveUnsupported,
             Self::SourceItemRemoveFailed { .. } => E::SourceItemRemoveFailed,

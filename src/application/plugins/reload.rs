@@ -46,11 +46,40 @@ impl Drop for SourcePluginSuspendGuard {
     }
 }
 
+/// One entry that failed to load during a scan.
+struct SourceLoadFailure {
+    plugin_id: String,
+    message: String,
+    /// The package ships a source whose Lua name is already taken. Expected
+    /// while an older package still carries the source the daemon now ships;
+    /// the package is still useful for its renderers.
+    shadowed: bool,
+}
+
+/// Whether a failure should fail the install. A shadowed source does not:
+/// another package already provides it, and the new package's renderers are
+/// independent of it.
+fn installed_source_problem(failures: &[SourceLoadFailure], installed: &str) -> Option<String> {
+    let fatal: Vec<&str> = failures
+        .iter()
+        .filter(|failure| !failure.shadowed && failure.plugin_id == installed)
+        .map(|failure| failure.message.as_str())
+        .collect();
+    if fatal.is_empty() {
+        return None;
+    }
+    Some(fatal.join("; "))
+}
+
 async fn reload_source_entries(
     app: &Arc<DaemonContext>,
-    entries: Vec<crate::plugin::renderer_registry::EntryRef>,
+    mut entries: Vec<crate::plugin::renderer_registry::EntryRef>,
     installed_plugin_id: &str,
 ) -> Result<()> {
+    // A root is read in directory order, which is not defined. Load the
+    // built-in Workshop source first so it always owns its name and the legacy
+    // package is the one that gets shadowed, whichever root each came from.
+    entries.sort_by_key(crate::plugin::renderer_registry::source_load_rank);
     app.qr_login.cancel_all_and_wait().await?;
     app.browser_login.cancel_all_and_wait().await?;
     let mut suspended = SourcePluginSuspendGuard::new(app.source_manager.clone());
@@ -63,12 +92,38 @@ async fn reload_source_entries(
         source_manager.attach_db(db);
         source_manager.attach_settings(settings);
 
-        let mut failures = Vec::new();
+        let mut failures: Vec<SourceLoadFailure> = Vec::new();
         for entry in &entries {
-            if let Err(error) = source_manager.load_entry(entry) {
-                let message = format!("load entry {}: {error:#}", entry.entry.display());
-                log::warn!("{message}");
-                failures.push((entry.plugin_id.clone(), message));
+            match source_manager.load_entry(entry) {
+                Ok(_) => {}
+                // The one package that may legitimately ship a source the
+                // daemon now provides itself: the old Workshop bundle, whose
+                // renderers are still worth keeping. Any other duplicate name
+                // is a real conflict and must fail the install.
+                Err(Error::SourceNameTaken(name))
+                    if entry.plugin_id == crate::plugin::LEGACY_WORKSHOP_PACKAGE =>
+                {
+                    log::warn!(
+                        "package '{}' ships source '{}' which is already provided; \
+                         its source is skipped and its renderers are still used",
+                        entry.plugin_id,
+                        name
+                    );
+                    failures.push(SourceLoadFailure {
+                        plugin_id: entry.plugin_id.clone(),
+                        message: name.to_string(),
+                        shadowed: true,
+                    });
+                }
+                Err(error) => {
+                    let message = format!("load entry {}: {error:#}", entry.entry.display());
+                    log::warn!("{message}");
+                    failures.push(SourceLoadFailure {
+                        plugin_id: entry.plugin_id.clone(),
+                        message,
+                        shadowed: false,
+                    });
+                }
             }
         }
         Ok((source_manager, failures))
@@ -80,22 +135,15 @@ async fn reload_source_entries(
         Ok(Err(error)) => return Err(error),
         Err(error) => return Err(Error::Internal(anyhow!("source reload join: {error}"))),
     };
-    if failures
-        .iter()
-        .any(|(plugin_id, _)| plugin_id == &installed_plugin_id)
-    {
-        let messages = failures
-            .into_iter()
-            .map(|(_, message)| message)
-            .collect::<Vec<_>>()
-            .join("; ");
+    if let Some(message) = installed_source_problem(&failures, &installed_plugin_id) {
         return Err(Error::PluginInstallFailed(format!(
-            "installed source plugin reload failed: {messages}"
+            "installed source plugin reload failed: {message}"
         )));
     }
     let failed_plugin_ids = failures
         .into_iter()
-        .map(|(plugin_id, _)| plugin_id)
+        .filter(|failure| !failure.shadowed)
+        .map(|failure| failure.plugin_id)
         .collect::<std::collections::HashSet<_>>();
     replacement.retain_plugins_from(&app.source_manager, &failed_plugin_ids)?;
     app.source_manager.replace_plugins(replacement)?;
@@ -146,4 +194,61 @@ pub(super) async fn apply_scan(
 
     app.events.publish(GlobalEvent::PluginChanged);
     Ok(packages)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failure(plugin_id: &str, shadowed: bool) -> SourceLoadFailure {
+        SourceLoadFailure {
+            plugin_id: plugin_id.to_string(),
+            message: "duplicate name".to_string(),
+            shadowed,
+        }
+    }
+
+    fn entry(plugin_id: &str, system: bool) -> crate::plugin::renderer_registry::EntryRef {
+        crate::plugin::renderer_registry::EntryRef {
+            plugin_id: plugin_id.to_string(),
+            plugin_version: "1.0.0".to_string(),
+            plugin_system: system,
+            entry: std::path::PathBuf::from("main.lua"),
+            entry_version: 4,
+            prepare: None,
+            probe: None,
+        }
+    }
+
+    #[test]
+    fn the_builtin_source_loads_before_the_legacy_package() {
+        // Same directory, listed in the wrong order: the built-in source must
+        // still own its name so the legacy package is the shadowed one.
+        let mut entries = vec![
+            entry(crate::plugin::LEGACY_WORKSHOP_PACKAGE, true),
+            entry("org.example.other", false),
+            entry(crate::plugin::BUILTIN_WORKSHOP_PLUGIN, false),
+        ];
+        entries.sort_by_key(crate::plugin::renderer_registry::source_load_rank);
+        assert_eq!(entries[0].plugin_id, crate::plugin::BUILTIN_WORKSHOP_PLUGIN);
+        assert_eq!(entries[1].plugin_id, crate::plugin::LEGACY_WORKSHOP_PACKAGE);
+        assert_eq!(entries[2].plugin_id, "org.example.other");
+    }
+
+    #[test]
+    fn a_shadowed_source_does_not_fail_the_install() {
+        let failures = vec![failure("org.example.old", true)];
+        assert!(installed_source_problem(&failures, "org.example.old").is_none());
+    }
+
+    #[test]
+    fn a_broken_source_still_fails_the_install() {
+        let failures = vec![failure("org.example.new", false)];
+        assert!(installed_source_problem(&failures, "org.example.new").is_some());
+    }
+
+    #[test]
+    fn another_plugins_failure_is_not_the_installs_problem() {
+        let failures = vec![failure("org.example.other", false)];
+        assert!(installed_source_problem(&failures, "org.example.new").is_none());
+    }
 }

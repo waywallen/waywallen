@@ -13,6 +13,29 @@ pub struct PluginArchiveInfo {
     pub renderers: Vec<String>,
 }
 
+/// The download is capped at 1 GiB, but a ZIP can declare far more than it
+/// carries. Refuse an archive whose contents would expand past this.
+const MAX_EXTRACTED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+/// Copy at most `budget` bytes. The declared entry size is not trusted: a
+/// deflate stream may inflate past it, so the limit has to be enforced on what
+/// is actually written.
+fn copy_bounded<R: std::io::Read, W: std::io::Write>(
+    reader: &mut R,
+    writer: &mut W,
+    budget: u64,
+) -> Result<u64> {
+    let mut limited = std::io::Read::take(reader, budget.saturating_add(1));
+    let copied = std::io::copy(&mut limited, writer).map_err(|e| install_fail(e.to_string()))?;
+    if copied > budget {
+        return Err(install_fail(format!(
+            "archive expands past the {} byte limit",
+            MAX_EXTRACTED_BYTES
+        )));
+    }
+    Ok(copied)
+}
+
 fn install_fail(msg: impl Into<String>) -> Error {
     Error::PluginInstallFailed(msg.into())
 }
@@ -235,6 +258,19 @@ pub fn prepare_install_zip(zip_path: &str) -> Result<PreparedPluginInstall> {
     };
 
     let result = (|| {
+        let mut written: u64 = 0;
+        let mut declared: u64 = 0;
+        for i in 0..archive.len() {
+            let entry = archive
+                .by_index_raw(i)
+                .map_err(|e| install_fail(e.to_string()))?;
+            declared = declared.saturating_add(entry.size());
+        }
+        if declared > MAX_EXTRACTED_BYTES {
+            return Err(install_fail(format!(
+                "archive expands to {declared} bytes; the limit is {MAX_EXTRACTED_BYTES}"
+            )));
+        }
         for i in 0..archive.len() {
             let mut entry = archive
                 .by_index(i)
@@ -261,7 +297,8 @@ pub fn prepare_install_zip(zip_path: &str) -> Result<PreparedPluginInstall> {
                     std::fs::create_dir_all(parent).map_err(|e| install_fail(e.to_string()))?;
                 }
                 let mut f = std::fs::File::create(&out).map_err(|e| install_fail(e.to_string()))?;
-                std::io::copy(&mut entry, &mut f).map_err(|e| install_fail(e.to_string()))?;
+                let remaining = MAX_EXTRACTED_BYTES.saturating_sub(written);
+                written = written.saturating_add(copy_bounded(&mut entry, &mut f, remaining)?);
                 apply_zip_mode(&entry, &out)?;
             }
         }
@@ -427,6 +464,16 @@ name = "Test"
 version = "1.0.0"
 "#
         )
+    }
+
+    #[test]
+    fn extraction_stops_when_a_stream_outgrows_the_budget() {
+        // A ZIP can declare a small size and inflate past it, so the limit
+        // has to be enforced on the bytes actually written.
+        let mut source = std::io::repeat(0u8);
+        let mut sink = std::io::sink();
+        let error = copy_bounded(&mut source, &mut sink, 1024).expect_err("must stop");
+        assert!(error.to_string().contains("expands past"), "{error}");
     }
 
     #[test]

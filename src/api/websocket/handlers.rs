@@ -1039,6 +1039,33 @@ pub(super) async fn dispatch_inner(
             })
         }
 
+        Req::PluginCatalog(_) => {
+            let (plugins, error) = match crate::plugin::catalog::fetch().await {
+                Ok((entries, error)) => {
+                    let installed = state.plugins.read().await;
+                    let plugins = entries
+                        .into_iter()
+                        .map(|entry| pb::PluginCatalogEntry {
+                            id: entry.id.clone(),
+                            name: entry.name,
+                            types: entry.types,
+                            installed: installed.iter().any(|pkg| pkg.id == entry.id),
+                        })
+                        .collect();
+                    (plugins, error)
+                }
+                Err(error) => (Vec::new(), error),
+            };
+            Res::PluginCatalog(pb::PluginCatalogResponse { plugins, error })
+        }
+
+        Req::PluginCatalogInstall(r) => {
+            let submission = crate::application::spawn_plugin_catalog_install(state, r.plugin_id)?;
+            Res::PluginCatalogInstall(pb::PluginCatalogInstallResponse {
+                query_id: submission.query_id,
+            })
+        }
+
         Req::PluginUpdateInstall(r) => {
             let submission = crate::application::spawn_plugin_update_install(state, r.plugin_id)?;
             Res::PluginUpdateInstall(pb::PluginUpdateInstallResponse {
