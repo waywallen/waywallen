@@ -877,34 +877,112 @@ fn player_snapshot_from_properties(
     })
 }
 
+#[derive(Debug, Clone, Default)]
+struct PlayerActivity {
+    owner: String,
+    last_state: u32,
+    last_played_seq: u64,
+}
+
 struct SelectedPlayer {
+    name: Option<String>,
     snapshot: PlayerSnapshot,
     since: std::time::Instant,
+    activity: HashMap<String, PlayerActivity>,
+    next_seq: u64,
 }
 
 impl SelectedPlayer {
     fn new() -> Self {
         Self {
+            name: None,
             snapshot: PlayerSnapshot::default(),
             since: std::time::Instant::now(),
+            activity: HashMap::new(),
+            next_seq: 0,
         }
     }
 
+    fn bump_seq(&mut self) -> u64 {
+        self.next_seq = self.next_seq.saturating_add(1);
+        self.next_seq
+    }
+
     fn select(&mut self, players: &BTreeMap<String, PlayerSnapshot>) -> bool {
+        self.activity.retain(|name, _| players.contains_key(name));
+        let mut playing_seq = None;
+        for (name, snapshot) in players {
+            let state = snapshot.media.state;
+            let entered_playing = match self.activity.get(name) {
+                Some(entry) if entry.owner == snapshot.owner => {
+                    entry.last_state != STATE_PLAYING && state == STATE_PLAYING
+                }
+                _ => state == STATE_PLAYING,
+            };
+            let seq = entered_playing.then(|| *playing_seq.get_or_insert_with(|| self.bump_seq()));
+            let entry = self.activity.entry(name.clone()).or_default();
+            if entry.owner != snapshot.owner {
+                entry.owner = snapshot.owner.clone();
+                entry.last_played_seq = 0;
+            }
+            entry.last_state = state;
+            if let Some(seq) = seq {
+                entry.last_played_seq = seq;
+            }
+        }
+
+        let current_name = self.name.as_deref();
         let next = players
-            .values()
-            .find(|s| s.media.state == STATE_PLAYING)
-            .or_else(|| players.values().find(|s| snapshot_has_media(&s.media)))
-            .or_else(|| players.values().next())
-            .cloned()
-            .unwrap_or_default();
-        if self.snapshot == next {
+            .iter()
+            .max_by_key(|(name, snapshot)| {
+                let tier = if snapshot.media.state == STATE_PLAYING {
+                    2u8
+                } else if snapshot_has_media(&snapshot.media) {
+                    1u8
+                } else {
+                    0u8
+                };
+                let last_played_seq = self
+                    .activity
+                    .get(name.as_str())
+                    .map_or(0, |entry| entry.last_played_seq);
+                let is_current = current_name == Some(name.as_str());
+                (
+                    tier,
+                    last_played_seq,
+                    is_current,
+                    std::cmp::Reverse(name.as_str()),
+                )
+            })
+            .map(|(name, snapshot)| (name.clone(), snapshot.clone()));
+
+        let (next_name, next_snapshot) = match next {
+            Some((name, snapshot)) => {
+                if snapshot.media.state == STATE_PLAYING {
+                    let current_seq = self
+                        .activity
+                        .get(&name)
+                        .map_or(0, |entry| entry.last_played_seq);
+                    if self.name.as_deref() != Some(name.as_str()) || current_seq < self.next_seq {
+                        let seq = self.bump_seq();
+                        if let Some(entry) = self.activity.get_mut(&name) {
+                            entry.last_played_seq = seq;
+                        }
+                    }
+                }
+                (Some(name), snapshot)
+            }
+            None => (None, PlayerSnapshot::default()),
+        };
+
+        self.name = next_name;
+        if self.snapshot == next_snapshot {
             return false;
         }
-        if self.snapshot.owner != next.owner {
+        if self.snapshot.owner != next_snapshot.owner {
             self.since = std::time::Instant::now();
         }
-        self.snapshot = next;
+        self.snapshot = next_snapshot;
         true
     }
 
@@ -1484,6 +1562,113 @@ mod tests {
             selected.control_method(MediaControl::Next, std::time::Instant::now()),
             None
         );
+    }
+
+    fn test_player(owner: &str, state: u32, title: &str) -> PlayerSnapshot {
+        PlayerSnapshot {
+            owner: owner.to_string(),
+            media: MprisSnapshot {
+                state,
+                title: title.to_string(),
+                ..MprisSnapshot::default()
+            },
+            ..PlayerSnapshot::default()
+        }
+    }
+
+    #[test]
+    fn prefers_most_recently_started_playing_player() {
+        let mut selected = SelectedPlayer::new();
+        let mut players = BTreeMap::new();
+        players.insert(
+            "org.mpris.MediaPlayer2.chromium.instance1".to_string(),
+            test_player(":1.1", STATE_PLAYING, "Video"),
+        );
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Video");
+
+        players.insert(
+            "org.mpris.MediaPlayer2.sonora".to_string(),
+            test_player(":1.2", STATE_PLAYING, "Track"),
+        );
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+
+        // Updates from an already-playing background player must not steal selection.
+        players
+            .get_mut("org.mpris.MediaPlayer2.chromium.instance1")
+            .unwrap()
+            .media
+            .title = "Video 2".to_string();
+        assert!(!selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+    }
+
+    #[test]
+    fn keeps_last_played_player_when_all_players_pause() {
+        let chrome = "org.mpris.MediaPlayer2.chromium.instance1".to_string();
+        let sonora = "org.mpris.MediaPlayer2.sonora".to_string();
+        let mut selected = SelectedPlayer::new();
+        let mut players = BTreeMap::new();
+
+        players.insert(chrome.clone(), test_player(":1.1", STATE_PLAYING, "Video"));
+        assert!(selected.select(&players));
+        players.insert(sonora.clone(), test_player(":1.2", STATE_PLAYING, "Track"));
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+
+        // Pause Chrome, then pause Sonora: Sonora should remain selected.
+        players.get_mut(&chrome).unwrap().media.state = STATE_PAUSED;
+        assert!(!selected.select(&players));
+        players.get_mut(&sonora).unwrap().media.state = STATE_PAUSED;
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+        assert_eq!(selected.snapshot.media.state, STATE_PAUSED);
+
+        // Reverse order: Sonora plays, Chrome interrupts and pauses while Sonora keeps
+        // playing, then Sonora pauses. Sonora was the last active player and should stay.
+        players.get_mut(&sonora).unwrap().media.state = STATE_PLAYING;
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+
+        players.get_mut(&chrome).unwrap().media.state = STATE_PLAYING;
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Video");
+
+        players.get_mut(&chrome).unwrap().media.state = STATE_PAUSED;
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+
+        players.get_mut(&sonora).unwrap().media.state = STATE_PAUSED;
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+        assert_eq!(selected.snapshot.media.state, STATE_PAUSED);
+
+        // Paused background updates must not take over either.
+        players.get_mut(&chrome).unwrap().media.title = "Another Video".to_string();
+        assert!(!selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+    }
+
+    #[test]
+    fn keeps_current_paused_player_when_earlier_paused_player_appears() {
+        let chrome = "org.mpris.MediaPlayer2.chromium.instance1".to_string();
+        let sonora = "org.mpris.MediaPlayer2.sonora".to_string();
+        let mut selected = SelectedPlayer::new();
+        let mut players = BTreeMap::new();
+
+        players.insert(sonora.clone(), test_player(":1.2", STATE_PAUSED, "Track"));
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+
+        players.insert(chrome.clone(), test_player(":1.1", STATE_PAUSED, "Video"));
+        assert!(!selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Track");
+
+        // Losing metadata drops the current player below another player with media.
+        players.insert(sonora.clone(), test_player(":1.2", STATE_STOPPED, ""));
+        assert!(selected.select(&players));
+        assert_eq!(selected.snapshot.media.title, "Video");
     }
 
     #[test]
