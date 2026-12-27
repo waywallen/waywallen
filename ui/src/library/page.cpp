@@ -1,4 +1,5 @@
 module waywallen.vui_ui;
+import :presentation.error_text;
 import :library.page;
 import :icons.slots;
 import :images.thumbnails;
@@ -390,7 +391,7 @@ auto library_status(const LibrarySnapshot::Ptr &data, bool filtered, Size size,
                          { .extent = Some(Scalar(24)), .label = strings::loading_wallpapers() })
                          .align_x(Alignment::Center));
     } else {
-        auto message = failed                   ? data->error.clone()
+        auto message = failed                   ? error_text(data->error.as_str())
                        : data && data->filtered ? strings::no_filter_results()
                        : filtered               ? strings::no_search_results()
                                                 : strings::no_wallpapers();

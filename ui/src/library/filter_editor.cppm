@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:library.filter_editor;
+import :presentation.error_text;
 import :icons.slots;
 import :l10n.filters;
 import :library.filter_rules;
@@ -735,7 +736,7 @@ auto rules_view(vui::Size size, DraftState draft, FilterRules seed, FilterOption
         }
         if (configuration->panel && !configuration->panel->error.is_empty()) {
             items.push(
-                wrapped_text(configuration->panel->error.clone(), mat::TypographyRole::BodySmall, theme.colors.error));
+                wrapped_text(error_text(configuration->panel->error.as_str()), mat::TypographyRole::BodySmall, theme.colors.error));
         }
         return cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 2 }, rstd::move(items));
     } };

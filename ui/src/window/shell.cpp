@@ -1,4 +1,5 @@
 module waywallen.vui_ui;
+import :presentation.error_text;
 import :window.shell;
 import :icons.slots;
 import :backend.connection;
@@ -549,7 +550,7 @@ auto page_content(Page page, vui::Size size, bool compact_window, vui::state::Va
                               .color = Some(vui::Color(theme.colors.on_surface_variant)),
                               .wrap = Some(vui::TextWrap::WordOrCharacter) }));
         if (!status.message.is_empty())
-            lines.add(mat::text({ .value = status.message.clone(),
+            lines.add(mat::text({ .value = error_text(status.message.as_str()),
                                   .role = mat::TypographyRole::BodyMedium,
                                   .color = Some(vui::Color(theme.colors.on_surface_variant)),
                                   .wrap = Some(vui::TextWrap::WordOrCharacter) }));

@@ -1,4 +1,5 @@
 module waywallen.vui_ui;
+import :presentation.error_text;
 import :status.page;
 import :backend.connection;
 import :backend.plugin_translation;
@@ -481,7 +482,7 @@ auto status_page(Size size, bool compact, const StatusPageInputs &inputs) -> cx:
                                renderer_pane(snapshot.clone(), ready, daemon.value().muted, daemon.value().paused, daemon.value().stopped, theme, inputs),
                                components_pane(rstd::move(registry), rstd::move(translations), locale.as_str(), theme, inputs) });
     if (!snapshot->error.is_empty())
-        rows.push(status_text(snapshot->error.clone(), Role::BodyMedium, theme.colors.error));
+        rows.push(status_text(error_text(snapshot->error.as_str()), Role::BodyMedium, theme.colors.error));
     const auto header = compact ? mat::top_app_bar_collapsed_height() : Scalar(0);
     const auto scroll_ref = cx::node();
     auto content = cx::column({ .modifier = cx::Modifier {}.padding(12), .gap = 12 }, rstd::move(rows))

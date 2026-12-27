@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:settings.exclusions;
+import :presentation.error_text;
 import :icons.slots;
 import :l10n.settings_exclusions;
 import :presentation.targets;
@@ -312,7 +313,7 @@ auto window_exclusions_content(vui::state::Value<SettingsSnapshot::Ptr> settings
                       .align_x(Alignment::Stretch));
     }
     if (!view->error.is_empty())
-        rows.push(wrapped_text(view->error.clone(), Role::BodyMedium, theme.colors.error));
+        rows.push(wrapped_text(error_text(view->error.as_str()), Role::BodyMedium, theme.colors.error));
     return cx::column({ .gap = 16 }, rstd::move(rows)).align_x(Alignment::Stretch);
 }
 
@@ -348,7 +349,7 @@ auto playback_exclusions_content(vui::state::Value<SettingsSnapshot::Ptr> settin
     else
         rows.push(cx::column({ .gap = 2 }, rstd::move(entries)).align_x(Alignment::Stretch));
     if (!view->error.is_empty())
-        rows.push(wrapped_text(view->error.clone(), Role::BodyMedium, theme.colors.error));
+        rows.push(wrapped_text(error_text(view->error.as_str()), Role::BodyMedium, theme.colors.error));
 
     rows.push(cx::row([&](cx::RowScope &row) {
                   row.add(wrapped_text(

@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:discover.manage_page;
+import :presentation.error_text;
 import :backend.plugin_translation;
 import :desktop.external_link;
 import :discover.browser_login_button;
@@ -47,7 +48,7 @@ export auto remote_manage_notice(RemoteManageNotice notice, const PluginTranslat
     if (notice.kind == RemoteManageNoticeKind::SignedIn)
         return text.is_empty() ? messages.signed_in() : messages.signed_in_as(text.as_str());
     if (!text.is_empty())
-        return text;
+        return error_text(text.as_str(), locale);
     switch (notice.kind) {
     case RemoteManageNoticeKind::LoadFailed:
         return messages.load_failed();

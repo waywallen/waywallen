@@ -43,7 +43,6 @@ export struct AcquisitionNotice {
     String error, source_id, id;
     PluginText localized;
     Option<DiscoverSnapshot::Source> source;
-    Option<ControlErrorKind> failure;
 };
 
 export struct AcquisitionIntent {
@@ -194,8 +193,8 @@ export class AcquisitionFeed {
     }
 
     void notify(Notice kind, const AcquisitionEntry &entry, String error = {}, PluginText localized = {},
-                Option<DiscoverSnapshot::Source> source = {}, Option<ControlErrorKind> failure = {}) {
-        notices_.push({ kind, rstd::move(error), entry.source_id.clone(), entry.id.clone(), rstd::move(localized), rstd::move(source), failure });
+                Option<DiscoverSnapshot::Source> source = {}) {
+        notices_.push({ kind, rstd::move(error), entry.source_id.clone(), entry.id.clone(), rstd::move(localized), rstd::move(source) });
     }
 
     auto item_for(ref<str> source, ref<str> id) -> Item & {
@@ -225,7 +224,7 @@ export class AcquisitionFeed {
             const bool may_have_changed = uncertain(error.kind);
             if (command == Command::Download) {
                 view.phase = may_have_changed ? Phase::Unknown : Phase::Idle;
-                notify(Notice::DownloadRejected, view, rstd::move(error.message), {}, {}, Some(error.kind));
+                notify(Notice::DownloadRejected, view, rstd::move(error.message));
                 return;
             }
             if (command == Command::Remove) {
@@ -233,16 +232,16 @@ export class AcquisitionFeed {
                     view.installed = None();
                     view.phase = Phase::Unknown;
                 }
-                notify(Notice::RemoveFailed, view, rstd::move(error.message), {}, {}, Some(error.kind));
+                notify(Notice::RemoveFailed, view, rstd::move(error.message));
                 return;
             }
             if (command == Command::RefreshSubscription) {
                 view.subscribed = None();
                 view.phase = Phase::Unknown;
-                notify(Notice::SubscriptionStatusFailed, view, rstd::move(error.message), {}, {}, Some(error.kind));
+                notify(Notice::SubscriptionStatusFailed, view, rstd::move(error.message));
             } else {
                 view.phase = Phase::Failed;
-                notify(Notice::SubscriptionChangedFailed, view, rstd::move(error.message), {}, {}, Some(error.kind));
+                notify(Notice::SubscriptionChangedFailed, view, rstd::move(error.message));
             }
             return;
         }

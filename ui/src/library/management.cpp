@@ -1,4 +1,5 @@
 module waywallen.vui_ui;
+import :presentation.error_text;
 import :library.management;
 import :backend.plugin_translation;
 import :desktop.external_link;
@@ -556,7 +557,7 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
     if (!hint.is_empty())
         rows.push(wrapped_text(rstd::move(hint), mat::TypographyRole::BodySmall, theme.colors.on_surface_variant));
     if (adding && !view->source_error.is_empty())
-        rows.push(wrapped_text(view->source_error.clone(), mat::TypographyRole::BodySmall, theme.colors.error));
+        rows.push(wrapped_text(error_text(view->source_error.as_str()), mat::TypographyRole::BodySmall, theme.colors.error));
     if (source && !(*source)->settings.is_empty())
         rows.push(setting_fields(source.clone(), draft.to_const(), save, translations.clone(), locale.clone(), revision.value(), enabled));
     if (adding)
@@ -570,7 +571,7 @@ auto form_fields(const LibraryManagementInputs &inputs, bool compact, mat::Click
                                   })
                       .align_x(Alignment::Stretch));
     else if (!error.is_empty())
-        rows.push(wrapped_text(error.clone(), mat::TypographyRole::BodyMedium, theme.colors.error));
+        rows.push(wrapped_text(error_text(error.as_str()), mat::TypographyRole::BodyMedium, theme.colors.error));
     rows.push(mat::busy_button({
                                    .label = adding ? words::manage_add_title() : words::manage_apply(),
                                    .on_click = submit,

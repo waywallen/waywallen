@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:library.detail_page;
+import :presentation.error_text;
 import :backend.renderer_plugins;
 import :desktop.external_link;
 import :images.thumbnails;
@@ -314,7 +315,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
         body.push(mat::circular_progress_indicator(
             { .extent = Some(Scalar(20)), .label = strings::loading_details() }));
     } else if (!detail->error.is_empty()) {
-        body.push(label(detail->error.as_str(), theme, mat::TypographyRole::BodyMedium));
+        body.push(label(error_text(detail->error.as_str()).as_str(), theme, mat::TypographyRole::BodyMedium));
         if (connected)
             body.push(mat::button({
                 .label = strings::retry_details(),

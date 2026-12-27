@@ -1,4 +1,5 @@
 module waywallen.vui_ui;
+import :presentation.error_text;
 import :settings.overlay;
 import :l10n.settings;
 import :l10n.remote;
@@ -859,6 +860,7 @@ auto settings_page(PageStackLayout layout, const SettingsOverlayInputs &inputs, 
         auto error = cx::read(inputs.error);
         if (error.is_empty())
             error = settings->error.clone();
+        error = error_text(error.as_str());
         auto items = cx::elements({ settings_body(inputs, prefs, settings.clone(), theme, min(Scalar(480), layout.width()), navigation) });
         if (!error.is_empty())
             items.push(wrapped_text(rstd::move(error), Role::BodyMedium, theme.colors.error));

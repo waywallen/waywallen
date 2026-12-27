@@ -1,4 +1,5 @@
 export module waywallen.vui_ui:playlists.sheet;
+import :presentation.error_text;
 import :icons.slots;
 import :images.thumbnails;
 import :l10n.library;
@@ -57,7 +58,7 @@ export auto playlist_notice(PlaylistNotice notice, ref<str> locale) -> String {
     case Kind::Unhidden:
         return messages.unhidden();
     case Kind::UnhideFailed:
-        return notice.error.is_empty() ? messages.unhide_failed() : rstd::move(notice.error);
+        return notice.error.is_empty() ? messages.unhide_failed() : error_text(notice.error.as_str(), locale);
     }
     return {};
 }
@@ -391,7 +392,7 @@ auto hidden_list(PlaylistSnapshot::Ptr state, ThumbnailStore *images, Scalar sca
                  Scalar body_width, const PlaylistActions &actions) -> cx::Element {
     const auto theme = mat::current_theme();
     if (!state->hidden_error.is_empty())
-        return cx::stack({ center_text(state->hidden_error.clone(), theme, body_width - 48, true) });
+        return cx::stack({ center_text(error_text(state->hidden_error.as_str()), theme, body_width - 48, true) });
     if (!state->hidden_loaded && state->hidden_loading)
         return cx::stack({ mat::loading_indicator({ .label = Some(words::hidden()) })
                                .align_x(Alignment::Center)
