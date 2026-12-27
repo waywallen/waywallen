@@ -1,5 +1,6 @@
 export module waywallen.vui_ui;
 import :window;
+import :window.start_page;
 import :backend.probe;
 import rstd;
 import rstd.argparse;
@@ -37,6 +38,11 @@ extern "C++" int main(int argc, char **argv) {
         Arg<u32>::value("smoke-library"_str, rstd::argparse::from_str_parser<u32>())
             .long_name("smoke-library"_str)
             .help("Exit after presenting a frame with the given number of indexed wallpapers"_str));
+    const auto page = command.add_arg(
+        Arg<String>::value("page"_str, rstd::argparse::string_parser())
+            .long_name("page"_str)
+            .value_name("PAGE"_str)
+            .help("Open on a page: wallpapers, discover, displays, status, plugins, settings or about. A running window in single-instance mode switches to it"_str));
 
     rstd::env::args_init(argc, argv);
     static const auto logger = rstd::env::var("RSTD_LOG"_str).is_ok()
@@ -81,10 +87,17 @@ extern "C++" int main(int argc, char **argv) {
         rstd::io::eprintln("--smoke-library requires a nonzero wallpaper count");
         return 2;
     }
+    Option<waywallen::vui_ui::StartPage> start_page;
+    if (auto name = matches.get_one(page).unwrap()) {
+        start_page = waywallen::vui_ui::parse_start_page((*name)->as_str());
+        if (!start_page)
+            rstd::io::eprintln("Unknown page \"{}\"; expected one of: {}. Opening the default page", (*name)->as_str(), waywallen::vui_ui::start_page_list);
+    }
     return waywallen::vui_ui::run_window({ .ws_port = ws_port,
                                            .smoke = run_smoke || run_connected,
                                            .require_connection = run_connected,
                                            .library_count = library_count,
+                                           .page = start_page,
                                            .diagnostics = matches.get_one(diagnostics).unwrap().is_some_and([](auto value) {
                                                return *value;
                                            }) });

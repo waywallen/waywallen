@@ -74,6 +74,16 @@ With Flatpak, prefix the CLI arguments with `flatpak run --command=waywallen-swi
 
 Run `waywallen-switch --help` for all commands and options.
 
+`waywallen-ui --page PAGE` opens the window on a page: `wallpapers`, `discover`, `displays`, `status`, `plugins`, `settings` or `about`. With **Single UI instance** enabled in Settings, running it again switches the open window to that page; a launcher, a script or a host application can also call the UI over D-Bus:
+
+```bash
+waywallen-ui --page settings
+gdbus call --session --dest org.waywallen.waywallen.UI --object-path /org/waywallen/waywallen/UI \
+    --method org.waywallen.waywallen.UI1.ShowPage discover ""
+```
+
+The second argument of `ShowPage` is an XDG activation token, or an empty string.
+
 ## Known issue
 - Web wallpapers on NVIDIA GPUs require `shared_texture_enabled` to be disabled in the web renderer settings.
 - Flatpak requires the `--talk-name=org.mpris.MediaPlayer2.*` D-Bus permission to read information about the currently playing track. Grant it for the current user with:

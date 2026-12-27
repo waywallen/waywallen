@@ -2,6 +2,7 @@ module waywallen.vui_ui;
 import :window;
 import :window.brand;
 import :window.shell;
+import :window.start_page;
 import :backend.connection;
 import :backend.plugin_translation;
 import :backend.plugin_translation_feed;
@@ -405,7 +406,7 @@ auto run_window(WindowOptions options) -> int {
     const bool single_instance = saved_instance ? saved_instance.unwrap() : default_single_ui_instance;
     auto startup_token = rstd::env::var("XDG_ACTIVATION_TOKEN"_str).unwrap_or(String {});
     UiInstance ui_instance(runtime->handle());
-    if (single_ui_supported && !runtime->block_on(ui_instance.claim(single_instance, startup_token.clone())))
+    if (single_ui_supported && !runtime->block_on(ui_instance.claim(single_instance, startup_token.clone(), options.page)))
         return 0;
     auto initial_activation = interactive && !startup_token.is_empty()
                                   ? Some(rstd::move(startup_token))
@@ -558,6 +559,8 @@ auto run_window(WindowOptions options) -> int {
     };
     host::WindowCaption caption(app, state, decoration);
     auto viewport = state.cell(caption.update(preferred_size, 0)).unwrap();
+    u64 page_serial = options.page ? u64(1) : u64();
+    auto page_request = state.cell(PageRequest { page_serial, options.page.unwrap_or(StartPage::Wallpapers) }).unwrap();
     auto daemon = state.cell(DaemonView {}).unwrap();
     auto scan_pending = state.cell(false).unwrap();
     auto scale = state.cell(vui::Scalar(1)).unwrap();
@@ -1372,7 +1375,8 @@ auto run_window(WindowOptions options) -> int {
                                                    (void)preferences_error.set(String {});
                                                } },
                                            },
-                                           window_notices)))
+                                           window_notices,
+                                           page_request.value())))
             .is_err())
         return 1;
 
@@ -1389,6 +1393,8 @@ auto run_window(WindowOptions options) -> int {
         [&](const host::HostEvents &events) -> Result<empty, vui::UiError> {
             composing_surface = events.surface;
             window_state.observe(app.window());
+            if (auto page = ui_instance.take_page())
+                (void)page_request.set(PageRequest { ++page_serial, *page });
             if (app.window().configured()) {
                 auto activation = ui_instance.take_raise();
                 auto startup = initial_activation.take();
