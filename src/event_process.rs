@@ -42,7 +42,7 @@ pub fn spawn(state: Arc<DaemonContext>, restore_last: bool) {
                             let body = display_connection_notification_body(&client_name, &reason);
                             if let Err(e) = crate::system::notifications::notify(
                                 DISPLAY_CONNECTION_NOTIFICATION_ID,
-                                "Display connection failed",
+                                crate::system::tray::tr("Display connection failed"),
                                 &body,
                             )
                             .await

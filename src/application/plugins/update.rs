@@ -8,6 +8,7 @@ use anyhow::anyhow;
 use crate::error::{Error, Result};
 use crate::events::GlobalEvent;
 use crate::plugin::update::{PluginUpdateInfo, PluginUpdateState};
+use crate::system::tray::tr;
 use crate::DaemonContext;
 
 use super::install::install_plugin_archive;
@@ -113,8 +114,8 @@ fn plugin_update_notification_text(
 ) -> (String, String) {
     if let [info] = updates {
         return (
-            "Plugin update available".into(),
-            format!("{} is available.", plugin_update_label(info, plugin_names)),
+            tr("Plugin update available").to_string(),
+            tr("%1 is available.").replace("%1", &plugin_update_label(info, plugin_names)),
         );
     }
 
@@ -125,11 +126,11 @@ fn plugin_update_notification_text(
         .collect::<Vec<_>>();
     if updates.len() > labels.len() {
         let remaining = updates.len() - labels.len();
-        labels.push(format!("{remaining} more"));
+        labels.push(tr("%1 more").replace("%1", &remaining.to_string()));
     }
     (
-        format!("{} plugin updates available", updates.len()),
-        format!("Available: {}.", labels.join(", ")),
+        tr("%1 plugin updates available").replace("%1", &updates.len().to_string()),
+        tr("Available: %1.").replace("%1", &labels.join(", ")),
     )
 }
 
