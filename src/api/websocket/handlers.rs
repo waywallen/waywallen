@@ -103,6 +103,36 @@ async fn presentation_display_ids(
         .collect())
 }
 
+pub(super) async fn wallpaper_display_edit(
+    db: &sea_orm::DatabaseConnection,
+    item_id: i64,
+    request: &pb::WallpaperLayoutSetRequest,
+) -> Result<repo::WallpaperDisplayEdit, Error> {
+    use repo::WallpaperDisplayEdit::{Colors, Layout};
+
+    match (&request.color_adjustments, request.clear, &request.layout) {
+        (Some(colors), false, None) => Ok(Colors(color_adjustments_from_pb(colors))),
+        (Some(_), _, _) => Err(Error::InvalidArgument(
+            "edit wallpaper colors separately from layout".to_string(),
+        )),
+        // Older clients can send a layout along with clear. Clear takes precedence.
+        (None, true, _) => Ok(Layout(None)),
+        (None, false, Some(layout)) => {
+            let mut resolved = resolved_layout_from_pb(layout);
+            if flip_from_pb(layout.flip).is_none() {
+                resolved.flip = repo::get_wallpaper_layout_override_with_legacy(db, item_id)
+                    .await?
+                    .and_then(|existing| existing.flip)
+                    .unwrap_or_default();
+            }
+            Ok(Layout(Some(resolved)))
+        }
+        (None, false, None) => Err(Error::InvalidArgument(
+            "wallpaper_layout_set requires layout, clear or color_adjustments".to_string(),
+        )),
+    }
+}
+
 pub(super) async fn dispatch(state: &Arc<DaemonContext>, req: pb::Request) -> pb::Response {
     let rid = req.request_id;
     build_response(rid, dispatch_inner(state, req).await)
@@ -560,8 +590,7 @@ pub(super) async fn dispatch_inner(
             let overrides = repo::get_user_property_overrides_raw(&state.db, entry.item_id)
                 .await?
                 .unwrap_or_default();
-            let layout_override =
-                repo::get_wallpaper_layout_override_with_legacy(&state.db, entry.item_id).await?;
+            let (_, display) = repo::get_wallpaper_presentation(&state.db, entry.item_id).await?;
 
             Res::WallpaperGet(pb::WallpaperGetResponse {
                 entry: Some(entry_to_pb(
@@ -569,7 +598,7 @@ pub(super) async fn dispatch_inner(
                     tags,
                     schema,
                     overrides,
-                    layout_override,
+                    Some(display),
                     removal,
                     supports_item_unsubscribe,
                 )),
@@ -701,22 +730,15 @@ pub(super) async fn dispatch_inner(
             let wallpaper_id = entry.item_id.to_string();
             let persist_tag = format!("item={}", entry.item_id);
             let push_tag = if is_daemon_display_property_key(&r.key) {
-                let retained_renderer_ids =
-                    state.router.renderer_ids_by_wallpaper(&wallpaper_id).await;
+                let (_, layout) =
+                    repo::get_wallpaper_render_properties(&state.db, entry.item_id).await?;
+                let retained_renderer_ids = state
+                    .router
+                    .update_wallpaper_layout(&wallpaper_id, layout)
+                    .await;
                 if retained_renderer_ids.is_empty() {
                     String::from("offline")
                 } else {
-                    let (_, wallpaper_layout_override) =
-                        repo::get_wallpaper_render_properties(&state.db, entry.item_id).await?;
-                    for renderer_id in &retained_renderer_ids {
-                        state
-                            .router
-                            .update_renderer_assignment_layout(
-                                renderer_id,
-                                wallpaper_layout_override,
-                            )
-                            .await;
-                    }
                     format!("display-layout={}", retained_renderer_ids.join(","))
                 }
             } else {
@@ -825,38 +847,23 @@ pub(super) async fn dispatch_inner(
                 Err(_) => None,
             };
             let entry = entry.ok_or_else(|| Error::WallpaperNotFound(r.wallpaper_id.clone()))?;
-            let layout = if r.clear {
-                None
-            } else {
-                let Some(layout) = r.layout.as_ref() else {
-                    return Err(Error::InvalidArgument(
-                        "wallpaper_layout_set requires layout unless clear=true".to_string(),
-                    ));
-                };
-                let mut resolved = resolved_layout_from_pb(layout);
-                if flip_from_pb(layout.flip).is_none() {
-                    resolved.flip =
-                        repo::get_wallpaper_layout_override_with_legacy(&state.db, entry.item_id)
-                            .await?
-                            .and_then(|existing| existing.flip)
-                            .unwrap_or_default();
-                }
-                Some(resolved)
-            };
-            repo::set_wallpaper_layout_override(&state.db, entry.item_id, layout).await?;
-
-            let override_layout = layout
-                .map(WallpaperLayoutOverride::from_resolved)
-                .unwrap_or_default();
+            let edit = wallpaper_display_edit(&state.db, entry.item_id, &r).await?;
+            let display = repo::edit_wallpaper_display(&state.db, entry.item_id, edit).await?;
             let wallpaper_id = entry.item_id.to_string();
-            for renderer_id in state.router.renderer_ids_by_wallpaper(&wallpaper_id).await {
-                state
-                    .router
-                    .update_renderer_assignment_layout(&renderer_id, override_layout)
-                    .await;
+            match edit {
+                repo::WallpaperDisplayEdit::Colors(_) => {
+                    state
+                        .router
+                        .update_wallpaper_colors(&wallpaper_id, display.colors)
+                        .await;
+                }
+                repo::WallpaperDisplayEdit::Layout(_) => {
+                    state
+                        .router
+                        .update_wallpaper_layout(&wallpaper_id, display.layout)
+                        .await;
+                }
             }
-
-            let layout_override = layout.map(WallpaperLayoutOverride::from_resolved);
             let removal = state.source_manager.entry_removal(&entry);
             let supports_item_unsubscribe = state.source_manager.supports_item_unsubscribe(&entry);
             Res::WallpaperLayoutSet(pb::WallpaperLayoutSetResponse {
@@ -865,7 +872,7 @@ pub(super) async fn dispatch_inner(
                     entry.tags.clone(),
                     String::new(),
                     String::new(),
-                    layout_override,
+                    Some(display),
                     removal,
                     supports_item_unsubscribe,
                 )),

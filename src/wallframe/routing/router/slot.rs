@@ -210,6 +210,7 @@ pub(super) struct RendererSlot {
     pub spawn_request: crate::wallframe::renderer_manager::SpawnRequest,
     pub name: String,
     pub wallpaper_id: Option<String>,
+    pub wallpaper_colors: ColorAdjustments,
     pub spec_revision: u64,
     pub state: RendererLifecycleState,
     pub pending_start: Option<PendingRendererStart>,
@@ -222,6 +223,7 @@ impl RendererSlot {
             spawn_request: handle.spawn_request(),
             name: handle.name.clone(),
             wallpaper_id: None,
+            wallpaper_colors: ColorAdjustments::default(),
             spec_revision: 1,
             state: RendererLifecycleState::Running {
                 generation: handle.process_generation,
@@ -240,6 +242,7 @@ impl RendererSlot {
             spawn_request,
             name,
             wallpaper_id: None,
+            wallpaper_colors: ColorAdjustments::default(),
             spec_revision: 1,
             state: RendererLifecycleState::Stopped {
                 keep: true,
@@ -425,6 +428,7 @@ mod tests {
             spawn_request: Default::default(),
             name: "image".into(),
             wallpaper_id: None,
+            wallpaper_colors: ColorAdjustments::default(),
             spec_revision: 1,
             state,
             pending_start: None,

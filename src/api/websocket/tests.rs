@@ -226,6 +226,75 @@ fn auto_replay_resume_delay_round_trips_defaults_and_clamps() {
     );
 }
 
+#[tokio::test]
+async fn wallpaper_display_edits_keep_color_and_layout_requests_separate() {
+    use repo::WallpaperDisplayEdit::{Colors, Layout};
+
+    let db = crate::model::connect_url("sqlite::memory:").await.unwrap();
+    let mut request = pb::WallpaperLayoutSetRequest::default();
+    assert!(matches!(
+        wallpaper_display_edit(&db, 1, &request).await,
+        Err(Error::InvalidArgument(_))
+    ));
+    request.color_adjustments = Some(pb::ColorAdjustments::default());
+    assert!(matches!(
+        wallpaper_display_edit(&db, 1, &request).await,
+        Ok(Colors(colors)) if colors == Default::default()
+    ));
+    request.clear = true;
+    assert!(matches!(
+        wallpaper_display_edit(&db, 1, &request).await,
+        Err(Error::InvalidArgument(_))
+    ));
+    request.clear = false;
+    request.layout = Some(pb::LayoutPrefs::default());
+    assert!(matches!(
+        wallpaper_display_edit(&db, 1, &request).await,
+        Err(Error::InvalidArgument(_))
+    ));
+    request.color_adjustments = None;
+    request.clear = true;
+    assert!(matches!(
+        wallpaper_display_edit(&db, 1, &request).await,
+        Ok(Layout(None))
+    ));
+}
+
+#[test]
+fn color_adjustments_roundtrip_preserves_disabled_values_and_zeroes() {
+    use crate::settings::ColorAdjustments;
+    use prost::Message;
+    let value = ColorAdjustments {
+        enabled: false,
+        tint_rgb: 0,
+        hue: 120,
+        saturation: 0,
+        brightness: 75,
+        contrast: 0,
+    };
+    let bytes = color_adjustments_to_pb(value).encode_to_vec();
+    let decoded = pb::ColorAdjustments::decode(bytes.as_slice()).unwrap();
+    assert_eq!(color_adjustments_from_pb(&decoded), value);
+    assert_eq!(
+        color_adjustments_from_pb(&Default::default()),
+        ColorAdjustments::default()
+    );
+    let clamped = color_adjustments_from_pb(&pb::ColorAdjustments {
+        enabled: true,
+        tint_rgb: Some(0xff102030),
+        hue: 720,
+        saturation: Some(250),
+        brightness: Some(u32::MAX),
+        contrast: Some(300),
+    });
+    assert_eq!(clamped.tint_rgb, 0x102030);
+    assert_eq!(clamped.hue, 360);
+    assert_eq!(
+        (clamped.saturation, clamped.brightness, clamped.contrast),
+        (200, 200, 200)
+    );
+}
+
 #[test]
 fn pause_effect_settings_round_trip_and_clamp() {
     use crate::settings::{BlurEffectConfig, PauseEffectConfig, PauseEffectKind};

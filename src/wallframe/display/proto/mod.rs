@@ -73,6 +73,7 @@ mod tests {
             window_observation: None,
             pause_effect: None,
             transition: None,
+            color_transform: None,
         };
         roundtrip_req(request.clone());
         let mut body = Vec::new();
@@ -82,7 +83,7 @@ mod tests {
         assert!(Request::decode(request.opcode(), &invalid_type).is_err());
         let field = body[8..].to_vec();
         let mut future_field = field.clone();
-        future_field[..4].copy_from_slice(&5u32.to_le_bytes());
+        future_field[..4].copy_from_slice(&u32::MAX.to_le_bytes());
         body.extend(future_field);
         let payload_size = (body.len() - 8) as u32;
         body[4..8].copy_from_slice(&payload_size.to_le_bytes());
@@ -112,9 +113,17 @@ mod tests {
                     window_observation: None,
                     pause_effect: pause_effect.clone(),
                     transition,
+                    color_transform: Some(true),
                 });
             }
         }
+    }
+
+    #[test]
+    fn color_transform_roundtrip() {
+        roundtrip_evt(Event::SetColorTransform {
+            matrix: vec![1., 0., -0.5, 0.25, 0., 1., 0., 0., 0., 0., 1., 0.],
+        });
     }
 
     #[test]

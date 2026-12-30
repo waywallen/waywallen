@@ -18,6 +18,14 @@ const LEGACY_SCHEME_COLOR_KEY: &str = "schemecolor";
 const DAEMON_LAYOUT_SCHEMA_KEYS: &[&str] =
     &[FILL_MODE_KEY, ROTATION_KEY, LOCATION_X_KEY, LOCATION_Y_KEY];
 
+/// Both groups belong to the library item, independently of its renderer.
+/// A color edit alone must never override a display's position.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WallpaperDisplayOverrides {
+    pub layout: WallpaperLayoutOverride,
+    pub colors: crate::settings::ColorAdjustments,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct WallpaperLayoutOverride {
@@ -89,15 +97,43 @@ pub fn wallpaper_layout_override_from_json(raw: &str) -> Option<WallpaperLayoutO
     (!parsed.is_empty()).then_some(parsed)
 }
 
+impl From<ResolvedLayout> for PersistedWallpaperLayoutOverride {
+    fn from(layout: ResolvedLayout) -> Self {
+        Self {
+            fillmode: layout.fillmode,
+            location: layout.location,
+            rotation: layout.rotation,
+            flip: layout.flip,
+        }
+    }
+}
+
 pub fn wallpaper_layout_override_to_json(
     layout: ResolvedLayout,
 ) -> Result<String, serde_json::Error> {
-    serde_json::to_string(&PersistedWallpaperLayoutOverride {
-        fillmode: layout.fillmode,
-        location: layout.location,
-        rotation: layout.rotation,
-        flip: layout.flip,
-    })
+    serde_json::to_string(&PersistedWallpaperLayoutOverride::from(layout))
+}
+
+pub(crate) fn update_wallpaper_layout_fields(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+    layout: Option<ResolvedLayout>,
+) -> Result<(), serde_json::Error> {
+    match layout {
+        Some(layout) => {
+            let serde_json::Value::Object(values) =
+                serde_json::to_value(PersistedWallpaperLayoutOverride::from(layout))?
+            else {
+                unreachable!("wallpaper layouts serialize as objects")
+            };
+            fields.extend(values);
+        }
+        None => {
+            for key in ["fillmode", "location", "rotation", "flip"] {
+                fields.remove(key);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn is_media_shortcut(key: &str) -> bool {

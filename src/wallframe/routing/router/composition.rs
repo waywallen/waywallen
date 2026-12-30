@@ -6,7 +6,7 @@ pub struct ApplyAssignment {
     pub spawn_request: crate::wallframe::renderer_manager::SpawnRequest,
     pub targets: Vec<AssignmentTarget>,
     pub duplicate_renderers: bool,
-    pub wallpaper_layout_override: WallpaperLayoutOverride,
+    pub wallpaper_display: WallpaperDisplayOverrides,
     pub preempt_pending_start: bool,
 }
 
@@ -208,17 +208,18 @@ impl Router {
                             request.preempt_pending_start,
                         );
                 }
-                inner
+                let slot = inner
                     .renderer_slots
                     .get_mut(&renderer_id)
-                    .expect("selected renderer slot disappeared")
-                    .wallpaper_id = Some(request.wallpaper_id.clone());
-                if request.wallpaper_layout_override.is_empty() {
+                    .expect("selected renderer slot disappeared");
+                slot.wallpaper_id = Some(request.wallpaper_id.clone());
+                slot.wallpaper_colors = request.wallpaper_display.colors;
+                if request.wallpaper_display.layout.is_empty() {
                     inner.wallpaper_layout_overrides.remove(&renderer_id);
                 } else {
                     inner
                         .wallpaper_layout_overrides
-                        .insert(renderer_id.clone(), request.wallpaper_layout_override);
+                        .insert(renderer_id.clone(), request.wallpaper_display.layout);
                 }
                 for display_id in group {
                     if !inner.displays.contains_key(&display_id) {
@@ -413,16 +414,10 @@ impl Router {
         self: &Arc<Self>,
         wallpaper_id: &str,
     ) -> Vec<RendererId> {
-        let inner = self.inner.lock().await;
-        let mut ids = inner
-            .renderer_slots
-            .iter()
-            .filter_map(|(id, slot)| {
-                (slot.wallpaper_id.as_deref() == Some(wallpaper_id)).then(|| id.clone())
-            })
-            .collect::<Vec<_>>();
-        ids.sort();
-        ids
+        self.inner
+            .lock()
+            .await
+            .renderer_ids_by_wallpaper(wallpaper_id)
     }
 
     pub(crate) async fn update_wallpaper_assignment_properties(
@@ -513,15 +508,6 @@ impl Router {
         renderer_id: &str,
         layout: WallpaperLayoutOverride,
     ) -> bool {
-        let exists = self
-            .inner
-            .lock()
-            .await
-            .renderer_slots
-            .contains_key(renderer_id);
-        if !exists {
-            return false;
-        }
         self.set_renderer_wallpaper_layout_override(renderer_id, layout)
             .await
     }

@@ -34,12 +34,15 @@ pub(super) fn entry_to_pb(
     tags: Vec<String>,
     user_properties_schema: String,
     user_property_overrides: String,
-    wallpaper_layout_override: Option<WallpaperLayoutOverride>,
+    display: Option<WallpaperDisplayOverrides>,
     removal: Option<ItemRemoval>,
     supports_item_unsubscribe: bool,
 ) -> pb::WallpaperEntry {
     // `e` is reconstructed from the DB (the source of truth), so its
     // fields are already the freshest values — no overlay needed.
+    let wallpaper_layout_override = display
+        .map(|prefs| prefs.layout)
+        .filter(|layout| !layout.is_empty());
     let wallpaper_layout_override_set = wallpaper_layout_override.is_some();
     pb::WallpaperEntry {
         id: e.item_id.to_string(),
@@ -67,6 +70,7 @@ pub(super) fn entry_to_pb(
         wallpaper_layout_override: wallpaper_layout_override
             .map(|layout| layout_prefs_to_pb_resolved(&layout.materialize())),
         wallpaper_layout_override_set,
+        color_adjustments: display.map(|prefs| color_adjustments_to_pb(prefs.colors)),
         supports_item_remove: removal.is_some(),
         removal: match removal {
             Some(ItemRemoval::Trash) => pb::WallpaperRemoval::Trash,
