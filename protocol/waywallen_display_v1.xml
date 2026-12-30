@@ -373,6 +373,8 @@
     <arg name="transition" type="transition_capabilities" tag="3" optional="true"/>
     <!-- Registration metadata, not a capability bit. Immutable until reconnect. -->
     <arg name="identity" type="display_identity" tag="4" optional="true"/>
+    <!-- True only if the client can apply set_color_transform. -->
+    <arg name="color_transform" type="bool" tag="5" optional="true"/>
   </request>
 
   <request name="set_window_observation_state" opcode="15" encoding="tagged">
@@ -461,6 +463,17 @@
        Complete replacement; reply immediately even when flags do not change. -->
   <event name="set_window_observation_config" opcode="10" encoding="tagged">
     <arg name="config" type="window_observation_config" tag="1"/>
+  </event>
+
+  <!-- Only sent to clients declaring color_transform. Use identity until
+       received. While bound, update the current wallpaper immediately.
+       Between unbind and the next bind, cache the transform for the incoming
+       wallpaper. Retain the outgoing frame's own colors during transitions.
+       Exactly 12 finite floats, three row-major RGBA dot products
+       on premultiplied display RGB. Clamp RGB to [0, alpha], preserve alpha.
+       This change does not advance the pool or presentation generations. -->
+  <event name="set_color_transform" opcode="11" encoding="tagged">
+    <arg name="matrix" type="array" element="f32" tag="1"/>
   </event>
 
 </protocol>

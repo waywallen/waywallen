@@ -337,14 +337,17 @@ async fn handshake_steps(
     let mut window_observation_caps = None;
     let mut pause_effect_caps = None;
     let mut transition_caps = None;
+    let mut supports_color_transform = false;
     let mut role = crate::wallframe::scheduler::DisplayRole::Desktop;
     if let Request::ClientCapabilities {
         window_observation,
         pause_effect,
         transition,
         identity,
+        color_transform,
     } = reg
     {
+        supports_color_transform = color_transform.unwrap_or(false);
         if let Some(identity) = identity {
             role = match identity.role {
                 0 => crate::wallframe::scheduler::DisplayRole::Desktop,
@@ -455,6 +458,7 @@ async fn handshake_steps(
         },
         pause_effect_caps: pause_effect_caps.unwrap_or(presentation_caps.flags & 1),
         transition_caps: transition_caps.unwrap_or((presentation_caps.flags >> 1) & 7),
+        supports_color_transform,
         consumer_caps,
         window_state_flags,
     })
@@ -555,7 +559,13 @@ async fn run_frame_loop(
                         excluded_application_id_patterns: (!config.exclusions.application_id_patterns.is_empty()).then_some(config.exclusions.application_id_patterns),
                         excluded_title_patterns: (!config.exclusions.title_patterns.is_empty()).then_some(config.exclusions.title_patterns),
                     } };
-                    if let Err(error) = send_window_observation_config(&stream, event).await {
+                    if let Err(error) = send_display_config(&stream, event).await {
+                        break Err(error);
+                    }
+                }
+                Some(DisplayOutEvent::SetColorTransform(matrix)) => {
+                    let event = Event::SetColorTransform { matrix: matrix.to_vec() };
+                    if let Err(error) = send_display_config(&stream, event).await {
                         break Err(error);
                     }
                 }
@@ -1062,12 +1072,13 @@ async fn send_error(
     Ok(())
 }
 
-async fn send_window_observation_config(stream: &StdUnixStream, event: Event) -> Result<()> {
-    let stream = stream.try_clone().context("clone for observation config")?;
+async fn send_display_config(stream: &StdUnixStream, event: Event) -> Result<()> {
+    let stream = stream.try_clone().context("clone for display config")?;
+    let opcode = event.opcode();
     tokio::task::spawn_blocking(move || codec::send_event(&stream, &event, &[]))
         .await
-        .context("observation config join")?
-        .map_err(|error| Error::Internal(anyhow!("send window observation config: {error}")))?;
+        .context("display config join")?
+        .map_err(|error| Error::Internal(anyhow!("send display config {opcode}: {error}")))?;
     Ok(())
 }
 
@@ -1518,6 +1529,7 @@ mod tests {
                                 &client,
                                 &Request::ClientCapabilities {
                                     identity: role.map(|role| wire::DisplayIdentity { role }),
+                                    color_transform: role.map(|role| role == 0),
                                     window_observation: caps.flatten(),
                                     pause_effect: pause_effect
                                         .map(|flags| wire::PauseEffectCapabilities { flags }),
@@ -1564,6 +1576,7 @@ mod tests {
                     let (_shutdown_tx, mut shutdown) = tokio::sync::watch::channel(false);
                     let registration = do_handshake(&server, &events, &mut shutdown).await.unwrap();
                     assert_eq!(registration.window_observation_caps, expected_caps);
+                    assert_eq!(registration.supports_color_transform, role == Some(0));
                     assert_eq!(
                         registration.role,
                         if role == Some(1) {

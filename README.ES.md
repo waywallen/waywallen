@@ -51,6 +51,14 @@ Waywallen se construye con [Lito](https://github.com/litocpp/lito) (por favor, d
 | **COSMIC** | [waywallen-display/layer_shell](https://github.com/waywallen/waywallen-display/tree/main/src/bin/layer_shell) | ✅ | ✅ |
 | **Sway** | [waywallen-display/layer_shell](https://github.com/waywallen/waywallen-display/tree/main/src/bin/layer_shell) | ✅ | ❌ |
 
+### Colores del fondo
+
+Elige un fondo de tu biblioteca. En sus detalles, **Colores del fondo** aparece justo debajo de **Disposición específica**. Selecciona **Activar ajustes de color** para cambiar el tinte, el tono, la saturación, el brillo y el contraste.
+
+Los cambios solo afectan a ese fondo en todas las pantallas que lo muestran. Funcionan con escenas, vídeos e imágenes aunque no tengan controles de color propios.
+
+Desactiva los ajustes para ver los colores originales sin perder los valores elegidos. **Restablecer colores** devuelve los cinco ajustes de este fondo a sus valores predeterminados. Si el cliente no admite ajustes de color, actualiza `waywallen-display`.
+
 ### Control desde la línea de comandos
 
 `waywallen-switch` controla el daemon de Waywallen en ejecución. No hace falta abrir la interfaz gráfica.

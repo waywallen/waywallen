@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::application;
 use crate::catalog::properties::{
     canonical_user_property_key, dedupe_predefined_schema, is_daemon_display_property_key,
-    WallpaperLayoutOverride,
+    WallpaperDisplayOverrides,
 };
 use crate::control_proto as pb;
 use crate::error::{ok_response, Error};

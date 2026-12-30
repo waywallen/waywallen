@@ -426,8 +426,17 @@ pub async fn apply_wallpaper_selected(
         .call_apply(&entry.plugin_name, &entry)
         .await?;
     let spawn_settings = app.settings.resolved_renderer_settings(&renderer);
-    let (user_property_overrides, wallpaper_layout_override) =
-        repo::get_wallpaper_render_properties(&app.db, entry.item_id).await?;
+    let stopped_playlists = if request.source == ApplySource::UserWallpaper {
+        super::playlist::stop_for_wallpaper_override(app, &target_ids, request.targets.is_none())
+            .await?
+    } else {
+        Vec::new()
+    };
+    // Serialize reading the item and assigning its renderer with live display
+    // edits. Never acquire the playlist lock while holding this guard.
+    let mutation = app.wallpaper_property_mutation.lock().await;
+    let (user_property_overrides, wallpaper_display) =
+        repo::get_wallpaper_presentation(&app.db, entry.item_id).await?;
     let spawn_req = renderer_manager::SpawnRequest {
         wp_type: entry.wp_type.clone(),
         extras: apply.extras,
@@ -437,19 +446,14 @@ pub async fn apply_wallpaper_selected(
         user_property_overrides,
         default_user_properties: apply.default_user_properties,
     };
-    let stopped_playlists = if request.source == ApplySource::UserWallpaper {
-        super::playlist::stop_for_wallpaper_override(app, &target_ids, request.targets.is_none())
-            .await?
-    } else {
-        Vec::new()
-    };
     let duplicate_renderers = should_duplicate_renderers(
         app.settings.global().duplicate_renderers_for_same_wallpaper,
         !target_ids.is_empty(),
         request.sharing,
     );
-    let inherited_layout =
-        wallpaper_layout_override.apply_to(app.settings.resolved_global_layout());
+    let inherited_layout = wallpaper_display
+        .layout
+        .apply_to(app.settings.resolved_global_layout());
     let assignment_targets = resolved_targets
         .iter()
         .map(|target| {
@@ -504,10 +508,11 @@ pub async fn apply_wallpaper_selected(
             spawn_request: spawn_req,
             targets: assignment_targets,
             duplicate_renderers,
-            wallpaper_layout_override,
+            wallpaper_display,
             preempt_pending_start: request.source.preempts_pending_start(),
         })
         .await?;
+    drop(mutation);
     let deferred = receipt.activation == crate::wallframe::routing::AssignmentActivation::Deferred;
     log::debug!(
         "wallpaper apply: id={} source={} targets={:?} sharing={} activation={}",

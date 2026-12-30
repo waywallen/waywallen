@@ -31,9 +31,10 @@ pub use libraries::*;
 pub use plugins::*;
 pub use probe::*;
 pub use render_properties::{
-    get_user_property_overrides, get_user_property_overrides_raw,
-    get_wallpaper_layout_override_with_legacy, get_wallpaper_render_properties,
-    set_user_property_override, set_wallpaper_layout_override, PropertyOverridesChange,
+    edit_wallpaper_display, get_user_property_overrides, get_user_property_overrides_raw,
+    get_wallpaper_layout_override_with_legacy, get_wallpaper_presentation,
+    get_wallpaper_render_properties, set_user_property_override, set_wallpaper_layout_override,
+    PropertyOverridesChange, WallpaperDisplayEdit,
 };
 pub use tags::*;
 pub use wallpaper_presets::{

@@ -19,18 +19,65 @@ using rstd::sync::Arc;
 using rstd::sync::Mutex;
 
 namespace waywallen::vui_ui {
-export struct WallpaperLayoutEdit {
+export struct WallpaperColors {
+    bool enabled {};
+    u32 tint_rgb { 0xffffff }, hue {}, saturation { 100 }, brightness { 100 }, contrast { 100 };
+
+    bool operator==(const WallpaperColors &) const = default;
+};
+
+export struct WallpaperColorEdit {
+    enum class Field { Enable,
+                       Tint,
+                       Hue,
+                       Saturation,
+                       Brightness,
+                       Contrast,
+                       Reset };
+    Field field {};
+    u32 value {};
+
+    void apply(WallpaperColors &colors) const {
+        switch (field) {
+        case Field::Enable:
+            colors.enabled = value != u32();
+            break;
+        case Field::Tint:
+            colors.tint_rgb = value;
+            break;
+        case Field::Hue:
+            colors.hue = value;
+            break;
+        case Field::Saturation:
+            colors.saturation = value;
+            break;
+        case Field::Brightness:
+            colors.brightness = value;
+            break;
+        case Field::Contrast:
+            colors.contrast = value;
+            break;
+        case Field::Reset:
+            colors = { .enabled = colors.enabled };
+            break;
+        }
+    }
+};
+
+export struct WallpaperDisplayEdit {
     enum class Field { Clear,
                        Fill,
                        Horizontal,
                        Vertical,
                        Rotation,
-                       Flip };
+                       Flip,
+                       Colors };
     Field field;
     FillMode fill_mode {};
     Rotation rotation {};
     Flip flip {};
     u32 percent {};
+    WallpaperColorEdit color {};
 };
 
 export auto wallpaper_layout_defaults() -> LayoutPreferences {
@@ -94,6 +141,7 @@ export struct DetailSnapshot {
     WallpaperPresetView::Ptr presets = WallpaperPresetView::Ptr::make();
     i64 size {};
     Option<LayoutPreferences> wallpaper_layout;
+    Option<WallpaperColors> wallpaper_colors;
 };
 
 export enum class WallpaperDetailOperation { Remove,
@@ -129,15 +177,17 @@ export class DetailFeed {
         u64 selection;
     };
 
-    struct LayoutJob {
+    struct DisplayJob {
         String wallpaper_id;
         u64 generation, selection;
         Option<LayoutPreferences> layout;
+        // A colors-only job never changes or clears the position.
+        Option<WallpaperColors> colors;
     };
 
-    struct LayoutWrite {
+    struct DisplayWrite {
         Active request;
-        LayoutJob job;
+        DisplayJob job;
     };
 
     struct DetailEditJob {
@@ -157,13 +207,13 @@ export class DetailFeed {
     const ControlSession *session_ {};
     u64 generation_ {};
     u64 selection_ {};
-    u64 layout_revision_ {}, read_layout_revision_ {};
+    u64 display_revision_ {}, read_display_revision_ {};
     Option<Active> active_;
     Option<Retiring> retiring_;
     Option<Mutation> removing_;
     Option<Mutation> unsubscribing_;
-    Option<LayoutWrite> layout_write_;
-    Vec<LayoutJob> layout_queue_;
+    Option<DisplayWrite> display_write_;
+    Vec<DisplayJob> display_queue_;
     Option<DetailEditWrite> edit_write_;
     Vec<DetailEditJob> edit_queue_;
     WallpaperPresetView presets_;
@@ -172,7 +222,7 @@ export class DetailFeed {
     Option<String> property_failure_;
     DetailSnapshot view_;
     bool unsubscribe_accepted_ {};
-    bool layout_failed_ {};
+    bool display_failed_ {};
     bool dirty_ { true };
     bool closed_ {};
 
@@ -211,8 +261,8 @@ export class DetailFeed {
         property_failure_ = None();
         edit_readback_ = false;
         ++edit_revision_;
-        layout_failed_ = false;
-        ++layout_revision_;
+        display_failed_ = false;
+        ++display_revision_;
         if (row) {
             view_.row = rstd::move(row);
             view_.loading = session_ != nullptr;
@@ -240,7 +290,7 @@ export class DetailFeed {
         wire.o_payload = Some(Payload::make_wallpaper_get(rstd::move(get)));
 
         active_.insert(start(rstd::move(wire)));
-        read_layout_revision_ = layout_revision_;
+        read_display_revision_ = display_revision_;
         read_edit_revision_ = edit_revision_;
     }
 
@@ -400,30 +450,64 @@ export class DetailFeed {
         }
     }
 
-    static auto entry_layout(const control::M_WallpaperEntry &entry) -> Option<LayoutPreferences> {
-        if (!entry.f_wallpaper_layout_override_set)
-            return None();
-        return project_layout_preferences(entry.f_wallpaper_layout_override);
+    void read_display_settings(const control::M_WallpaperEntry &entry) {
+        view_.wallpaper_layout = entry.f_wallpaper_layout_override_set
+                                     ? project_layout_preferences(entry.f_wallpaper_layout_override)
+                                     : None<LayoutPreferences>();
+        view_.wallpaper_colors = None();
+        if (!entry.f_color_adjustments)
+            return;
+        const auto &source = **entry.f_color_adjustments;
+        WallpaperColors colors;
+        colors.enabled = source.f_enabled;
+        colors.hue = source.f_hue;
+        if (source.f_tint_rgb)
+            colors.tint_rgb = *source.f_tint_rgb;
+        if (source.f_saturation)
+            colors.saturation = *source.f_saturation;
+        if (source.f_brightness)
+            colors.brightness = *source.f_brightness;
+        if (source.f_contrast)
+            colors.contrast = *source.f_contrast;
+        view_.wallpaper_colors = Some(colors);
     }
 
-    auto current_layout_job(const LayoutJob &job) const -> bool {
+    auto current_display_job(const DisplayJob &job) const -> bool {
         return job.generation == generation_ && view_.row && (*view_.row)->id.as_str() == job.wallpaper_id.as_str();
     }
 
     auto optimistic_layout() const -> Option<LayoutPreferences> {
-        for (const auto &job : layout_queue_)
-            if (current_layout_job(job))
+        for (const auto &job : display_queue_)
+            if (!job.colors && current_display_job(job))
                 return job.layout;
-        if (layout_write_ && current_layout_job(layout_write_->job))
-            return layout_write_->job.layout;
+        if (display_write_ && !display_write_->job.colors && current_display_job(display_write_->job))
+            return display_write_->job.layout;
         return view_.wallpaper_layout;
     }
 
-    static auto layout_request(const LayoutJob &job) -> control::M_Request {
+    auto optimistic_colors() const -> Option<WallpaperColors> {
+        for (const auto &job : display_queue_)
+            if (job.colors && current_display_job(job))
+                return job.colors;
+        if (display_write_ && display_write_->job.colors && current_display_job(display_write_->job))
+            return display_write_->job.colors;
+        return view_.wallpaper_colors;
+    }
+
+    static auto display_request(const DisplayJob &job) -> control::M_Request {
         auto request = Box<control::M_WallpaperLayoutSetRequest>::make();
         request->f_wallpaper_id = job.wallpaper_id.clone();
-        request->f_clear = !job.layout;
-        if (job.layout) {
+        if (job.colors) {
+            const auto &value = *job.colors;
+            auto colors = Box<control::M_ColorAdjustments>::make();
+            colors->f_enabled = value.enabled;
+            colors->f_tint_rgb = Some(u32(value.tint_rgb));
+            colors->f_hue = value.hue;
+            colors->f_saturation = Some(u32(value.saturation));
+            colors->f_brightness = Some(u32(value.brightness));
+            colors->f_contrast = Some(u32(value.contrast));
+            request->f_color_adjustments = Some(rstd::move(colors));
+        } else if (job.layout) {
             const auto &value = *job.layout;
             auto layout = Box<control::M_LayoutPrefs>::make();
             layout->f_fillmode = encode_fill_mode(value.fill_mode == FillMode::Unknown ? FillMode::Crop : value.fill_mode);
@@ -433,37 +517,49 @@ export class DetailFeed {
             layout->f_location_x = value.location.x;
             layout->f_location_y = value.location.y;
             request->f_layout = Some(rstd::move(layout));
+        } else {
+            request->f_clear = true;
         }
         control::M_Request wire;
         wire.o_payload = Some(control::M_Request::C_o_payload::make_wallpaper_layout_set(rstd::move(request)));
         return wire;
     }
 
-    void drain_layout() {
-        if (layout_write_) {
-            auto reply = layout_write_->request.inbox->lock().unwrap()->take();
+    void drain_display_edits() {
+        if (display_write_) {
+            auto reply = display_write_->request.inbox->lock().unwrap()->take();
             if (!reply)
                 return;
-            auto sent = layout_write_.take().unwrap();
-            if (current_layout_job(sent.job)) {
+            auto sent = display_write_.take().unwrap();
+            if (current_display_job(sent.job)) {
                 const auto *response = *reply && (*reply)->o_payload && (*reply)->o_payload->is_wallpaper_layout_set()
                                            ? rstd::addressof(*(*reply)->o_payload->as_wallpaper_layout_set())
                                            : nullptr;
                 if (response && response->f_entry && (*response->f_entry)->f_id.as_str() == sent.job.wallpaper_id.as_str()) {
-                    view_.wallpaper_layout = entry_layout(**response->f_entry);
-                    ++layout_revision_;
+                    read_display_settings(**response->f_entry);
+                    ++display_revision_;
                 } else if (sent.job.selection == selection_) {
-                    layout_failed_ = true;
+                    display_failed_ = true;
                     // The daemon may have written the override before the acknowledgement was lost.
                     refresh();
                 }
                 dirty_ = true;
             }
         }
-        if (session_ && !layout_queue_.is_empty()) {
-            auto next = layout_queue_.remove(usize(0));
-            layout_write_ = Some(LayoutWrite { start(layout_request(next)), rstd::move(next) });
+        if (session_ && !display_queue_.is_empty()) {
+            auto next = display_queue_.remove(usize(0));
+            display_write_ = Some(DisplayWrite { start(display_request(next)), rstd::move(next) });
         }
+    }
+
+    // A slider can finish between the last window frame and shutdown. Wait
+    // for the earlier write before sending each coalesced value in order.
+    auto flush_display_edits() -> coro<void> {
+        if (auto pending = display_write_.take())
+            (void)co_await rstd::move(pending->request.task);
+        for (const auto &job : display_queue_)
+            if (session_ && job.generation == generation_)
+                (void)co_await session_->request(display_request(job));
     }
 
     void complete(Reply reply) {
@@ -485,8 +581,8 @@ export class DetailFeed {
         }
 
         auto &result = **entry;
-        if (read_layout_revision_ == layout_revision_)
-            view_.wallpaper_layout = entry_layout(result);
+        if (read_display_revision_ == display_revision_)
+            read_display_settings(result);
         view_.row = Some(LibrarySnapshot::Row::make(take_wallpaper_record(result)));
         if (view_.description != result.f_description) {
             view_.description = rstd::move(result.f_description);
@@ -532,8 +628,8 @@ export class DetailFeed {
             return;
         if (generation_ != generation)
             unsubscribe_accepted_ = false;
-        layout_write_ = None();
-        layout_queue_.clear();
+        display_write_ = None();
+        display_queue_.clear();
         edit_write_ = None();
         edit_queue_.clear();
         ++selection_;
@@ -644,10 +740,20 @@ export class DetailFeed {
 
     auto take_property_failure() -> Option<String> { return property_failure_.take(); }
 
-    void edit_layout(ref<str> wallpaper_id, WallpaperLayoutEdit edit) {
+    void edit_display(ref<str> wallpaper_id, WallpaperDisplayEdit edit) {
         if (!session_ || !view_.loaded || !view_.row || (*view_.row)->id.as_str() != wallpaper_id)
             return;
-        using Field = WallpaperLayoutEdit::Field;
+        using Field = WallpaperDisplayEdit::Field;
+        if (edit.field == Field::Colors) {
+            const auto existing = optimistic_colors();
+            if (!existing)
+                return;
+            auto colors = *existing;
+            edit.color.apply(colors);
+            if (colors != *existing)
+                queue_display_edit(wallpaper_id, None(), Some(colors));
+            return;
+        }
         auto existing = optimistic_layout();
         Option<LayoutPreferences> replacement;
         if (edit.field != Field::Clear) {
@@ -678,28 +784,35 @@ export class DetailFeed {
                 layout.flip = edit.flip;
                 break;
             case Field::Clear:
+            case Field::Colors:
                 break;
             }
             replacement = Some(layout);
         }
-        if (replacement == existing)
-            return;
+        if (replacement != existing)
+            queue_display_edit(wallpaper_id, replacement, None());
+    }
+
+  private:
+    void queue_display_edit(ref<str> wallpaper_id, Option<LayoutPreferences> layout, Option<WallpaperColors> colors) {
         bool coalesced = false;
-        for (auto &job : layout_queue_) {
-            if (!current_layout_job(job))
+        for (auto &job : display_queue_) {
+            if (!current_display_job(job) || bool(job.colors) != bool(colors))
                 continue;
-            job.layout = replacement;
+            job.layout = layout;
+            job.colors = colors;
             job.selection = selection_;
             coalesced = true;
             break;
         }
         if (!coalesced)
-            layout_queue_.push(LayoutJob { String::make(wallpaper_id), generation_, selection_, replacement });
+            display_queue_.push(DisplayJob { String::make(wallpaper_id), generation_, selection_, layout, colors });
         dirty_ = true;
         (void)wake_.request();
     }
 
-    auto take_layout_failed() -> bool { return rstd::exchange(layout_failed_, false); }
+  public:
+    auto take_display_failed() -> bool { return rstd::exchange(display_failed_, false); }
 
     void mutate(const ControlSession *session, u64 generation, WallpaperDetailOperation operation, ref<str> id) {
         auto &slot = pending(operation);
@@ -781,7 +894,7 @@ export class DetailFeed {
         }
         drain_edits();
         start_queued();
-        drain_layout();
+        drain_display_edits();
         if (!rstd::exchange(dirty_, false))
             return None();
         WallpaperPresetView preset_view { .loaded = presets_.loaded, .list_failed = presets_.list_failed, .busy = pending_edit(true) };
@@ -814,11 +927,18 @@ export class DetailFeed {
             .presets = WallpaperPresetView::Ptr::make(rstd::move(preset_view)),
             .size = view_.size,
             .wallpaper_layout = optimistic_layout(),
+            .wallpaper_colors = optimistic_colors(),
         }));
     }
 
     auto close() -> coro<void> {
         closed_ = true;
+        if (display_write_ || !display_queue_.is_empty()) {
+            (void)co_await rstd::async::timeout(
+                rstd::async::into_future(flush_display_edits()),
+                rstd::time::Duration::from_millis(u64(750)));
+            display_queue_.clear();
+        }
         session_ = nullptr;
         view_ = {};
         if (auto active = active_.take()) {
@@ -834,10 +954,6 @@ export class DetailFeed {
         if (auto unsubscribing = unsubscribing_.take()) {
             unsubscribing->request.task.abort();
             (void)co_await rstd::move(unsubscribing->request.task);
-        }
-        if (auto layout = layout_write_.take()) {
-            layout->request.task.abort();
-            (void)co_await rstd::move(layout->request.task);
         }
         if (auto edit = edit_write_.take()) {
             edit->request.task.abort();

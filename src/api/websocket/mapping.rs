@@ -582,6 +582,7 @@ pub(super) fn display_snapshot_to_pb(
             pb::WindowExclusionSupport::Supported
         } as i32,
         unsupported_window_exclusions: s.unsupported_window_exclusions,
+        supports_color_transform: s.supports_color_transform,
     }
 }
 
@@ -1015,6 +1016,35 @@ pub(super) fn pause_effect_from_pb(
             ),
         },
     }
+}
+
+pub(super) fn color_adjustments_to_pb(
+    value: crate::settings::ColorAdjustments,
+) -> pb::ColorAdjustments {
+    let value = value.normalized();
+    pb::ColorAdjustments {
+        enabled: value.enabled,
+        tint_rgb: Some(value.tint_rgb),
+        hue: value.hue,
+        saturation: Some(value.saturation),
+        brightness: Some(value.brightness),
+        contrast: Some(value.contrast),
+    }
+}
+
+pub(super) fn color_adjustments_from_pb(
+    value: &pb::ColorAdjustments,
+) -> crate::settings::ColorAdjustments {
+    let defaults = crate::settings::ColorAdjustments::default();
+    crate::settings::ColorAdjustments {
+        enabled: value.enabled,
+        tint_rgb: value.tint_rgb.unwrap_or(defaults.tint_rgb),
+        hue: value.hue,
+        saturation: value.saturation.unwrap_or(defaults.saturation),
+        brightness: value.brightness.unwrap_or(defaults.brightness),
+        contrast: value.contrast.unwrap_or(defaults.contrast),
+    }
+    .normalized()
 }
 
 pub(super) fn transition_kind_to_pb(kind: crate::settings::TransitionKind) -> pb::TransitionKind {

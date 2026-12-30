@@ -619,6 +619,9 @@ message WallpaperEntry {
   bool update_available = 22;
   WallpaperSubType sub_type = 23;
   WallpaperRemoval removal = 24;
+  // Present on wallpaper details, even for a neutral wallpaper. Older
+  // daemons omit it, so clients can hide the per-wallpaper color editor.
+  ColorAdjustments color_adjustments = 25;
 }
 
 message WallpaperLibraryVisibility {
@@ -750,13 +753,25 @@ message WallpaperPresetResponse {
   bool confirmation_required = 3;
 }
 
-// Commit or clear the per-wallpaper display layout override. Unlike
-// `WallpaperPropertySetRequest`, this is daemon-owned data and is
-// persisted outside renderer user-property overrides.
+// Display-side adjustments for this wallpaper. Disabling keeps the values.
+message ColorAdjustments {
+  bool enabled = 1;
+  optional uint32 tint_rgb = 2;   // 0xRRGGBB, defaults to white
+  uint32 hue = 3;                 // 0..360 degrees
+  optional uint32 saturation = 4; // 0..200%, default 100
+  optional uint32 brightness = 5; // 0..200%, default 100
+  optional uint32 contrast = 6;   // 0..200%, default 100
+}
+
+// Update one aspect of this wallpaper's presentation. These values are
+// owned by the daemon and stored separately from renderer properties.
 message WallpaperLayoutSetRequest {
   string wallpaper_id = 1;
   bool clear = 2;
   LayoutPrefs layout = 3;
+  // A colors-only edit leaves layout and legacy positioning untouched.
+  // Send just one of clear, layout or color_adjustments.
+  ColorAdjustments color_adjustments = 4;
 }
 message WallpaperLayoutSetResponse {
   WallpaperEntry entry = 1;
@@ -1031,6 +1046,8 @@ message DisplayInfo {
   WindowExclusionSupport window_exclusion_support = 23;
   uint32 unsupported_window_exclusions = 24;
   DisplayRole role = 25;
+  // True for clients that opted into per-wallpaper color adjustments.
+  bool supports_color_transform = 26;
 }
 
 enum DisplayRole {

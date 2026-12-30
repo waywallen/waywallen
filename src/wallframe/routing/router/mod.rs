@@ -21,12 +21,13 @@ const RUNTIME_WAITING_SOFT: Duration = Duration::from_secs(2);
 const RUNTIME_PROGRESS_HARD: Duration = Duration::from_secs(10);
 const RUNTIME_HEALTH_POLL: Duration = Duration::from_millis(500);
 
-use crate::catalog::properties::WallpaperLayoutOverride;
+use crate::catalog::properties::{WallpaperDisplayOverrides, WallpaperLayoutOverride};
 use crate::plugin::renderer_registry::RendererActivityMode;
 use crate::settings::{
-    AutoReplayPolicy, PauseEffectConfig as StoredPauseEffectConfig, PauseEffectKind,
-    ResolvedLayout, SettingsStore, TransitionConfig, TransitionKind,
+    AutoReplayPolicy, ColorAdjustments, PauseEffectConfig as StoredPauseEffectConfig,
+    PauseEffectKind, ResolvedLayout, SettingsStore, TransitionConfig, TransitionKind,
 };
+use crate::wallframe::display::color::{color_transform, ColorTransform, IDENTITY};
 use crate::wallframe::display::layout::FillMode;
 use crate::wallframe::display::placement::{CanvasRect, CanvasSize};
 use crate::wallframe::ipc::proto::{
@@ -68,6 +69,7 @@ use snapshot::project_link;
 /// The endpoint owns translation to the on-the-wire `Event`.
 pub enum DisplayOutEvent {
     SetWindowObservationConfig(window_observation::Config),
+    SetColorTransform(ColorTransform),
     /// Bind this exact immutable pool using the display-local generation.
     Bind {
         renderer: Arc<RendererHandle>,
@@ -264,6 +266,7 @@ pub struct DisplayRegistration {
     pub metrics: DisplayMetrics,
     pub pause_effect_caps: u32,
     pub transition_caps: u32,
+    pub supports_color_transform: bool,
     pub consumer_caps: crate::wallframe::dma::negotiate::PeerCaps,
     pub window_state_flags: u32,
 }
@@ -410,6 +413,7 @@ pub struct RendererSnapshot {
 #[derive(Debug, Clone)]
 pub struct DisplaySnapshot {
     pub role: DisplayRole,
+    pub supports_color_transform: bool,
     pub window_observation_caps: Option<u32>,
     pub unsupported_window_exclusions: u32,
     pub id: DisplayId,
@@ -498,6 +502,8 @@ struct DisplayBinding {
     wire_generation: u64,
     content_token: ContentToken,
     awaiting_initial_frame: bool,
+    // Delivery only. A color change must never create playback demand.
+    awaiting_color_frame: bool,
     // A cached bind replay can precede its queued FrameReady event.
     last_frame_seq: Option<u64>,
 }
@@ -516,6 +522,8 @@ struct DisplayState {
     failed_binding_generation: Option<u64>,
     pause_effect_caps: u32,
     transition_caps: u32,
+    /// Last published matrix, or None for clients without the capability.
+    color_transform: Option<ColorTransform>,
     presentation: PresentationSnapshot,
     accepted: bool,
     /// Per-display auto replay machine driven by display facts and
@@ -537,6 +545,18 @@ struct ReleaseWaitFact {
 }
 
 impl DisplayState {
+    fn send_colors(&mut self, matrix: ColorTransform) -> bool {
+        let Some(current) = self.color_transform.as_mut() else {
+            return false;
+        };
+        if *current == matrix {
+            return false;
+        }
+        *current = matrix;
+        let _ = self.tx.send(DisplayOutEvent::SetColorTransform(matrix));
+        true
+    }
+
     fn consumption_permit(&self) -> DisplayConsumptionPermit {
         DisplayConsumptionPermit {
             current: Arc::clone(&self.consumption_epoch),
@@ -678,6 +698,37 @@ struct Inner {
 }
 
 impl Inner {
+    fn renderer_ids_by_wallpaper(&self, wallpaper_id: &str) -> Vec<RendererId> {
+        let mut ids = self
+            .renderer_slots
+            .iter()
+            .filter(|(_, slot)| slot.wallpaper_id.as_deref() == Some(wallpaper_id))
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids
+    }
+
+    // A replacement starts unassigned. Snapshot both groups after startup so
+    // edits made while the renderer was starting survive the handover.
+    fn inherit_wallpaper_settings(&mut self, old_id: &str, new_id: &str) {
+        let Some(old) = self.renderer_slots.get(old_id) else {
+            return;
+        };
+        let (wallpaper_id, colors) = (old.wallpaper_id.clone(), old.wallpaper_colors);
+        let Some(new) = self.renderer_slots.get_mut(new_id) else {
+            return;
+        };
+        new.wallpaper_id = wallpaper_id;
+        new.wallpaper_colors = colors;
+        if let Some(layout) = self.wallpaper_layout_overrides.get(old_id).copied() {
+            self.wallpaper_layout_overrides
+                .insert(new_id.to_owned(), layout);
+        } else {
+            self.wallpaper_layout_overrides.remove(new_id);
+        }
+    }
+
     fn auto_stops_renderer(&self, renderer_id: &str) -> bool {
         self.auto_effects.stop
             || self
@@ -1728,21 +1779,54 @@ impl Router {
         renderer_id: &str,
         layout: WallpaperLayoutOverride,
     ) -> bool {
-        let display_ids: Vec<DisplayId> = {
-            let mut inner = self.inner.lock().await;
-            if !inner.renderer_slots.contains_key(renderer_id) {
-                return false;
-            }
-            if layout.is_empty() {
-                inner.wallpaper_layout_overrides.remove(renderer_id);
-            } else {
+        !self
+            .update_assignment_layouts(layout, |inner| {
                 inner
-                    .wallpaper_layout_overrides
-                    .insert(renderer_id.to_string(), layout);
+                    .renderer_slots
+                    .get_key_value(renderer_id)
+                    .map(|(id, _)| vec![id.clone()])
+                    .unwrap_or_default()
+            })
+            .await
+            .is_empty()
+    }
+
+    pub async fn update_wallpaper_layout(
+        self: &Arc<Self>,
+        wallpaper_id: &str,
+        layout: WallpaperLayoutOverride,
+    ) -> Vec<RendererId> {
+        self.update_assignment_layouts(layout, |inner| {
+            inner.renderer_ids_by_wallpaper(wallpaper_id)
+        })
+        .await
+    }
+
+    // Select and edit under one lock. Recovery can replace a renderer between
+    // separate lookups, and a wallpaper may have several active copies.
+    async fn update_assignment_layouts(
+        self: &Arc<Self>,
+        layout: WallpaperLayoutOverride,
+        select: impl FnOnce(&Inner) -> Vec<RendererId>,
+    ) -> Vec<RendererId> {
+        let (renderer_ids, display_ids) = {
+            let mut inner = self.inner.lock().await;
+            let renderer_ids = select(&inner);
+            if renderer_ids.is_empty() {
+                return renderer_ids;
             }
-            let canvas_ids = inner
-                .table
-                .links_for_renderer(renderer_id)
+            let mut links = Vec::new();
+            for renderer_id in &renderer_ids {
+                if layout.is_empty() {
+                    inner.wallpaper_layout_overrides.remove(renderer_id);
+                } else {
+                    inner
+                        .wallpaper_layout_overrides
+                        .insert(renderer_id.clone(), layout);
+                }
+                links.extend(inner.table.links_for_renderer(renderer_id));
+            }
+            let canvas_ids = links
                 .iter()
                 .filter_map(Self::canvas_id_for_link)
                 .collect::<HashSet<_>>();
@@ -1773,13 +1857,12 @@ impl Router {
                 }
                 self.refresh_canvas_locked(&mut inner, &canvas_id);
             }
-            inner
-                .table
-                .links_for_renderer(renderer_id)
+            let display_ids = links
                 .into_iter()
                 .filter(|l| l.enabled)
                 .map(|l| l.display_id)
-                .collect()
+                .collect::<Vec<_>>();
+            (renderer_ids, display_ids)
         };
         self.resync_display_compositions(display_ids.iter().copied())
             .await;
@@ -1790,7 +1873,7 @@ impl Router {
                 self.publish_canvas_snapshot().await;
             }
         }
-        true
+        renderer_ids
     }
 
     /// Arm `ack_unbind` tracking for `renderer_id`. MUST be called
@@ -1944,6 +2027,10 @@ impl Router {
             }
             let pause_effect = self.resolved_pause_effect(reg.pause_effect_caps);
             let transition = self.resolved_transition(reg.transition_caps);
+            let color_transform = reg.supports_color_transform.then_some(IDENTITY);
+            if let Some(matrix) = color_transform {
+                let _ = tx.send(DisplayOutEvent::SetColorTransform(matrix));
+            }
             let presentation = PresentationSnapshot {
                 config: PresentationConfig {
                     generation: 1,
@@ -1982,6 +2069,7 @@ impl Router {
                     failed_binding_generation: None,
                     pause_effect_caps: reg.pause_effect_caps,
                     transition_caps: reg.transition_caps,
+                    color_transform,
                     presentation,
                     accepted: false,
                     auto_replay: auto_replay::State::new(),
@@ -2620,7 +2708,7 @@ impl Router {
         renderer_id: &'a str,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
-            let (spawn_request, layout, wallpaper_id) = {
+            let spawn_request = {
                 let inner = self.inner.lock().await;
                 if !inner.generation_recoveries.contains(renderer_id) {
                     return;
@@ -2628,14 +2716,7 @@ impl Router {
                 let Some(handle) = inner.table.get_renderer(renderer_id) else {
                     return;
                 };
-                (
-                    handle.spawn_request(),
-                    inner.wallpaper_layout_overrides.get(renderer_id).copied(),
-                    inner
-                        .renderer_slots
-                        .get(renderer_id)
-                        .and_then(|slot| slot.wallpaper_id.clone()),
-                )
+                handle.spawn_request()
             };
 
             log::warn!("renderer {renderer_id}: rebuilding poisoned release generation");
@@ -2648,18 +2729,10 @@ impl Router {
                     return;
                 }
             };
-            if let Some(wallpaper_id) = wallpaper_id {
-                if let Some(slot) = self.inner.lock().await.renderer_slots.get_mut(&new_id) {
-                    slot.wallpaper_id = Some(wallpaper_id);
-                }
-            }
-            if let Some(layout) = layout {
-                self.set_renderer_wallpaper_layout_override(&new_id, layout)
-                    .await;
-            }
             self.begin_unbind_ack_tracking(renderer_id).await;
             let affected = {
                 let mut inner = self.inner.lock().await;
+                inner.inherit_wallpaper_settings(renderer_id, &new_id);
                 inner.table.retarget_renderer_links(renderer_id, &new_id)
             };
             for display_id in &affected {
@@ -3170,6 +3243,7 @@ impl Router {
         Some(DisplaySnapshot {
             role: s.info.role,
             window_observation_caps: s.window_observation.capabilities,
+            supports_color_transform: s.color_transform.is_some(),
             unsupported_window_exclusions: s.window_observation.unsupported,
             id,
             name: s.info.name.clone(),
@@ -3330,6 +3404,7 @@ impl Router {
                 Some(DisplaySnapshot {
                     role: s.info.role,
                     window_observation_caps: s.window_observation.capabilities,
+                    supports_color_transform: s.color_transform.is_some(),
                     unsupported_window_exclusions: s.window_observation.unsupported,
                     id,
                     name: s.info.name.clone(),
@@ -3582,10 +3657,13 @@ impl Router {
             .table
             .links_for_renderer(renderer_id)
             .into_iter()
-            .filter(|link| inner.has_frame_demand(link))
-            .filter_map(|link| inner.displays.get(&link.display_id))
-            .filter_map(|state| {
+            .filter(|link| link.enabled)
+            .filter_map(|link| {
+                let state = inner.displays.get(&link.display_id)?;
                 let binding = state.binding.as_ref()?;
+                if !binding.awaiting_color_frame && !inner.has_frame_demand(&link) {
+                    return None;
+                }
                 (binding.pool.generation == producer_generation
                     && Arc::ptr_eq(&binding.renderer, &renderer))
                 .then_some(binding)
@@ -3654,6 +3732,7 @@ impl Router {
                     .as_mut()
                     .expect("matching frame recipient lost its binding");
                 binding.last_frame_seq = Some(seq);
+                binding.awaiting_color_frame = false;
                 if completes_initial_frame {
                     binding.awaiting_initial_frame = false;
                     fulfilled_initial_frame = true;
@@ -4122,6 +4201,8 @@ impl Router {
 
 #[cfg(test)]
 mod tests {
+    mod wallpaper_colors;
+
     use super::*;
     use crate::wallframe::renderer_manager::RendererManager;
 
@@ -4314,6 +4395,7 @@ mod tests {
             },
             pause_effect_caps: 0,
             transition_caps: 0,
+            supports_color_transform: false,
             consumer_caps: build_caps(N::DRM_FORMAT_ABGR8888, &[(N::DRM_FORMAT_MOD_LINEAR, 1)], 0),
             window_state_flags: 0,
         }
@@ -4627,7 +4709,7 @@ mod tests {
                 spawn_request,
                 targets: assignment_targets(vec![display_id]),
                 duplicate_renderers: false,
-                wallpaper_layout_override: WallpaperLayoutOverride::default(),
+                wallpaper_display: WallpaperDisplayOverrides::default(),
                 preempt_pending_start: false,
             })
             .await
@@ -4664,7 +4746,7 @@ mod tests {
                 },
                 targets: assignment_targets(vec![display_id]),
                 duplicate_renderers: false,
-                wallpaper_layout_override: WallpaperLayoutOverride::default(),
+                wallpaper_display: WallpaperDisplayOverrides::default(),
                 preempt_pending_start: true,
             })
             .await;
@@ -4706,7 +4788,7 @@ mod tests {
                 },
                 targets: assignment_targets(vec![display_id]),
                 duplicate_renderers: false,
-                wallpaper_layout_override: WallpaperLayoutOverride::default(),
+                wallpaper_display: WallpaperDisplayOverrides::default(),
                 preempt_pending_start: true,
             })
             .await
@@ -5735,7 +5817,7 @@ mod tests {
             spawn_request,
             targets: assignment_targets(vec![display.id]),
             duplicate_renderers: false,
-            wallpaper_layout_override: WallpaperLayoutOverride::default(),
+            wallpaper_display: WallpaperDisplayOverrides::default(),
             preempt_pending_start: true,
         };
 
@@ -8357,7 +8439,7 @@ mod tests {
                 spawn_request: request,
                 targets: assignment_targets(vec![h.id]),
                 duplicate_renderers: false,
-                wallpaper_layout_override: WallpaperLayoutOverride::default(),
+                wallpaper_display: WallpaperDisplayOverrides::default(),
                 preempt_pending_start: false,
             })
             .await
@@ -8496,7 +8578,7 @@ mod tests {
                 spawn_request: request,
                 targets: assignment_targets(vec![display.id]),
                 duplicate_renderers: false,
-                wallpaper_layout_override: WallpaperLayoutOverride::default(),
+                wallpaper_display: WallpaperDisplayOverrides::default(),
                 preempt_pending_start: false,
             })
             .await
@@ -8953,7 +9035,7 @@ mod tests {
                 spawn_request: request,
                 targets: assignment_targets(vec![display.id]),
                 duplicate_renderers: false,
-                wallpaper_layout_override: WallpaperLayoutOverride::default(),
+                wallpaper_display: WallpaperDisplayOverrides::default(),
                 preempt_pending_start: true,
             })
             .await;
@@ -9005,7 +9087,7 @@ mod tests {
                 spawn_request: request,
                 targets: assignment_targets(Vec::new()),
                 duplicate_renderers: false,
-                wallpaper_layout_override: WallpaperLayoutOverride::default(),
+                wallpaper_display: WallpaperDisplayOverrides::default(),
                 preempt_pending_start: false,
             })
             .await

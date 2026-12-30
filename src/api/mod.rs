@@ -19,6 +19,8 @@ pub const CONTROL_CAPABILITIES: &[&str] = &[
     "log-read",
     "tray-language",
     "wallpaper-apply-selector",
+    // WallpaperEntry.color_adjustments and WallpaperLayoutSetRequest.color_adjustments.
+    "per-wallpaper-colors",
 ];
 
 #[cfg(test)]

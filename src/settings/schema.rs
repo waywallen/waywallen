@@ -108,6 +108,44 @@ impl ResolvedLayout {
     }
 }
 
+/// Display adjustments attached to a single library item. Keep the chosen values when switched off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColorAdjustments {
+    pub enabled: bool,
+    pub tint_rgb: u32,
+    pub hue: u32,
+    pub saturation: u32,
+    pub brightness: u32,
+    pub contrast: u32,
+}
+
+impl Default for ColorAdjustments {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            tint_rgb: 0xffffff,
+            hue: 0,
+            saturation: 100,
+            brightness: 100,
+            contrast: 100,
+        }
+    }
+}
+
+impl ColorAdjustments {
+    pub fn normalized(self) -> Self {
+        Self {
+            tint_rgb: self.tint_rgb & 0xffffff,
+            hue: self.hue.min(360),
+            saturation: self.saturation.min(200),
+            brightness: self.brightness.min(200),
+            contrast: self.contrast.min(200),
+            ..self
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AutoCondition {

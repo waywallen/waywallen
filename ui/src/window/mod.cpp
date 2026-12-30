@@ -872,8 +872,8 @@ auto run_window(WindowOptions options) -> int {
                                                    } },
                                                    .open_web = open_link,
                                                    .open_folder = open_folder,
-                                                   .edit_layout = cx::Action<void(ref<str>, WallpaperLayoutEdit)> { [detail](ref<str> id, WallpaperLayoutEdit edit) mutable {
-                                                       detail.get()->edit_layout(id, edit);
+                                                   .edit_display = cx::Action<void(ref<str>, WallpaperDisplayEdit)> { [detail](ref<str> id, WallpaperDisplayEdit edit) mutable {
+                                                       detail.get()->edit_display(id, edit);
                                                    } },
                                                    .edit_property = cx::Action<void(ref<str>, WallpaperPropertyEdit)> { [detail](ref<str> id, WallpaperPropertyEdit edit) mutable {
                                                        detail.get()->edit_property(id, rstd::move(edit));
@@ -1782,12 +1782,12 @@ auto run_window(WindowOptions options) -> int {
             }
             if (can_pick_texture.set(!texture_picker.get()->busy()).is_err())
                 return Err(vui::UiError::InvalidValue);
-            if (detail.get()->take_layout_failed())
+            if (detail.get()->take_display_failed())
                 (void)window_notices.show({ .message_content =
                                                 [](const cx::LocaleContext &context) {
                                                     return l10n::library::messages(
                                                                context.message_locale.as_str())
-                                                        .wallpaper_layout_update_failed();
+                                                        .wallpaper_display_update_failed();
                                                 },
                                             .duration = Some(mat::SnackbarDuration::Long),
                                             .with_dismiss_action = true });

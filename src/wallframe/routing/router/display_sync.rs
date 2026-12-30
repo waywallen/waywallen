@@ -1,6 +1,51 @@
 use super::*;
 
 impl Router {
+    /// Update retained renderer slots as well as every live copy, including
+    /// duplicate renderers for the same wallpaper and shared canvas members.
+    pub async fn update_wallpaper_colors(&self, wallpaper_id: &str, colors: ColorAdjustments) {
+        let matrix = color_transform(colors);
+        let mut refresh = HashSet::new();
+        {
+            let mut inner = self.inner.lock().await;
+            let Inner {
+                renderer_slots,
+                displays,
+                ..
+            } = &mut *inner;
+            for slot in renderer_slots.values_mut() {
+                if slot.wallpaper_id.as_deref() == Some(wallpaper_id) {
+                    slot.wallpaper_colors = colors;
+                }
+            }
+            for state in displays.values_mut() {
+                let Some(binding) = &state.binding else {
+                    continue;
+                };
+                let Some(slot) = renderer_slots.get(&binding.renderer.id) else {
+                    continue;
+                };
+                if slot.wallpaper_id.as_deref() != Some(wallpaper_id) || !state.send_colors(matrix)
+                {
+                    continue;
+                }
+                // Only a static image can be republished safely while paused.
+                // A shared video may have advanced past this display's pause.
+                if let Some(binding) = &mut state.binding {
+                    binding.awaiting_color_frame = binding.renderer.activity_mode
+                        == RendererActivityMode::OnDemand
+                        && binding.renderer.wp_type.eq_ignore_ascii_case("image");
+                    refresh.insert(binding.renderer.id.clone());
+                }
+            }
+        }
+        for id in refresh {
+            if let Err(error) = self.mgr.request_frame(&id).await {
+                log::warn!("router: request frame from {id} after color change: {error}");
+            }
+        }
+    }
+
     /// Bring `display_id`'s sent state in line with its current link
     /// target (renderer + generation). Idempotent.
     pub(super) async fn sync_display(self: &Arc<Self>, display_id: DisplayId) {
@@ -91,7 +136,15 @@ impl Router {
                 .presentation
                 .config
                 .generation;
+            let colors = inner
+                .renderer_slots
+                .get(&link.renderer_id)
+                .map(|slot| slot.wallpaper_colors)
+                .unwrap_or_default();
             let s = inner.displays.get_mut(&display_id).unwrap();
+            // Retire the old binding before changing its matrix; the next
+            // bind and even a replayed static frame must see the new one.
+            s.send_colors(color_transform(colors));
             s.next_wire_buffer_generation = s
                 .next_wire_buffer_generation
                 .checked_add(1)
@@ -135,12 +188,14 @@ impl Router {
                 wire_generation,
                 content_token,
                 awaiting_initial_frame: !replayed,
+                awaiting_color_frame: false,
                 last_frame_seq,
             });
             s.failed_binding_generation = None;
         } else {
             let s = inner.displays.get_mut(&display_id).unwrap();
             s.binding = None;
+            s.send_colors(IDENTITY);
         }
     }
 }

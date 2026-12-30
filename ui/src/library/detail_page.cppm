@@ -48,7 +48,7 @@ export struct DetailPageInputs {
     cx::Action<void(WallpaperDetailOperation, ref<str>)> mutate;
     cx::Action<void(ref<str>)> open_web;
     cx::Action<void(String)> open_folder;
-    cx::Action<void(ref<str>, WallpaperLayoutEdit)> edit_layout;
+    cx::Action<void(ref<str>, WallpaperDisplayEdit)> edit_display;
     cx::Action<void(ref<str>, WallpaperPropertyEdit)> edit_property;
     PickSceneTexture pick_texture;
     vui::state::Value<bool> can_pick_texture;
@@ -323,7 +323,7 @@ auto detail_panel(Size size, Scalar scale, ThumbnailStore *images, DetailSnapsho
             }));
     }
     if (!row->id.is_empty())
-        body.push(wallpaper_detail_layout(detail.clone(), panel_w, connected, inputs.edit_layout));
+        body.push(wallpaper_detail_layout(detail.clone(), panel_w, connected, targets.clone(), inputs.edit_display));
     if (!detail->property_schema.is_empty()) {
         auto edit = cx::Action<void(WallpaperPropertyEdit)> { [send = inputs.edit_property, row = row.clone()](WallpaperPropertyEdit value) {
             send(row->id.as_str(), rstd::move(value));

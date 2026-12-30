@@ -51,6 +51,14 @@ Waywallen 使用 [Lito](https://github.com/litocpp/lito) 构建（请为它点�
 | **COSMIC** | [waywallen-display/layer_shell](https://github.com/waywallen/waywallen-display/tree/main/src/bin/layer_shell) | ✅ | ✅ |
 | **Sway** | [waywallen-display/layer_shell](https://github.com/waywallen/waywallen-display/tree/main/src/bin/layer_shell) | ✅ | ❌ |
 
+### 壁纸颜色
+
+从壁纸库中选择一张壁纸。在壁纸详情中，**壁纸颜色**位于**布局覆盖**正下方。打开**启用颜色调整**，即可调整着色、色相、饱和度、亮度和对比度。
+
+调整只对这张壁纸生效，所有显示这张壁纸的屏幕都会同步更新。即使壁纸本身没有颜色选项，也可以调整场景、视频和图片壁纸的颜色。
+
+关闭颜色调整即可查看原始颜色，已设定的参数会保留。**重置颜色**只会将这张壁纸的五项颜色参数恢复为默认值。如果客户端不支持颜色调整，请更新 `waywallen-display`。
+
 ### 命令行控制
 
 `waywallen-switch` 用于控制正在运行的 Waywallen 守护进程，无需打开图形界面。
