@@ -142,6 +142,7 @@ struct TargetDisplay {
     bool paused;
     bool manual_paused;
     u32 unsupported_window_exclusions {};
+    bool supports_color_transform {};
     Option<TargetRect> canvas_rect;
     LayoutOverride layout_override;
     Option<LayoutPreferences> display_layout;

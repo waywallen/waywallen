@@ -51,6 +51,14 @@ Waywallen is built by [Lito](https://github.com/litocpp/lito) (Please star it)
 | **COSMIC** | [waywallen-display/layer_shell](https://github.com/waywallen/waywallen-display/tree/main/src/bin/layer_shell) | ✅ | ✅ |
 | **Sway** | [waywallen-display/layer_shell](https://github.com/waywallen/waywallen-display/tree/main/src/bin/layer_shell) | ✅ | ❌ |
 
+### Wallpaper colors
+
+Choose a wallpaper from your library. In its details, **Wallpaper colors** appears just below **Layout override**. Turn on **Enable color adjustments** to change tint, hue, saturation, brightness and contrast.
+
+Changes apply only to this wallpaper, on every display that shows it. This works for scenes, videos and images even without built-in color controls.
+
+Switch adjustments off to see the original colors without losing your values. **Reset colors** restores the five defaults for this wallpaper only. If your display client lacks color adjustment support, update `waywallen-display`.
+
 ### Command-line control
 
 `waywallen-switch` controls a running Waywallen daemon. The UI does not need to be open.

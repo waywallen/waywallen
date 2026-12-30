@@ -250,6 +250,7 @@ auto project_display(const pb::M_DisplayInfo &entry) -> TargetDisplay {
         .paused = entry.f_effective_paused,
         .manual_paused = entry.f_manual_paused,
         .unsupported_window_exclusions = entry.f_unsupported_window_exclusions,
+        .supports_color_transform = entry.f_supports_color_transform,
         .canvas_rect = project_rect(entry.f_canvas_rect),
         .layout_override = project_override(entry.f_layout_override),
         .display_layout = project_layout_preferences(entry.f_display_layout),
